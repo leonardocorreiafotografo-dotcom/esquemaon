@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>EsquemaOn: baixar o app de encontros no local (Android)</title>
-<meta name="claude:search" content="Página de download do EsquemaOn, um app Android para encontros presenciais no mesmo lugar. Mostra o radar de pessoas por perto pelo Bluetooth, o mapa com quem está e quem está indo e o passo a passo do chat do rolê. Visual escuro com verde e roxo, com animações de radar, mapa e telas do app. Parecida com uma página de lançamento de app social.">
-<meta name="description" content="Baixe o EsquemaOn para Android: veja quem está por perto no mesmo lugar, mostre interesse, converse em etapas e combine o ponto de encontro. Sem nome real, só 18+, fotos que somem às 06:00.">
+<title>EsquemaOn: faça seu esquema quando chegar no local</title>
+<meta name="claude:search" content="Página de download do EsquemaOn, um app Android para encontros presenciais no mesmo lugar. Mostra no mapa quantas pessoas estão em cada lugar antes de chegar, o radar de pessoas por perto pelo Bluetooth ao chegar e o passo a passo do chat do rolê. Visual escuro com verde e roxo, com animações de radar, mapa e telas do app. Parecida com uma página de lançamento de app social.">
+<meta name="description" content="Baixe o EsquemaOn para Android. Antes de sair, veja no mapa quantas pessoas estão no lugar. Ao chegar, o radar mostra quem está por perto para você fazer seu esquema. Só 18+, fotos que somem às 06:00.">
 <meta name="keywords" content="EsquemaOn, app de encontros, encontro no local, radar Bluetooth, mapa de lotação, baixar app Android, Florianópolis">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#0D0E12">
@@ -13,10 +13,10 @@
 <meta property="og:type" content="website">
 <meta property="og:locale" content="pt_BR">
 <meta property="og:site_name" content="EsquemaOn">
-<meta property="og:title" content="EsquemaOn: veja quem está no rolê antes de chegar">
-<meta property="og:description" content="Radar por Bluetooth, mapa de quem está e de quem está indo, e chat do rolê em etapas. Para maiores de 18 anos. Android.">
+<meta property="og:title" content="EsquemaOn: faça seu esquema quando chegar no local">
+<meta property="og:description" content="Mapa com quantas pessoas estão no lugar, radar por Bluetooth ao chegar e chat do rolê em etapas. Para maiores de 18 anos. Android.">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="EsquemaOn: veja quem está no rolê antes de chegar">
+<meta name="twitter:title" content="EsquemaOn: faça seu esquema quando chegar no local">
 <meta name="twitter:description" content="Radar por Bluetooth, mapa de quem está e de quem está indo, e chat do rolê em etapas. Android, 18+.">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -34,7 +34,7 @@
       "operatingSystem": "Android 8.0 ou superior",
       "softwareVersion": "0.8.6",
       "inLanguage": "pt-BR",
-      "description": "App Android para encontros presenciais no mesmo lugar: radar de pessoas por perto pelo Bluetooth, mapa de quem está e de quem está indo, e chat do rolê em etapas. Exclusivo para maiores de 18 anos.",
+      "description": "App Android para encontros presenciais no mesmo lugar: mapa com a contagem de quem está e de quem está indo, radar de pessoas por perto pelo Bluetooth ao chegar no local e chat do rolê em etapas. Exclusivo para maiores de 18 anos.",
       "downloadUrl": "https://github.com/leonardocorreiafotografo-dotcom/esquemaon/releases/download/latest/EsquemaOn-release.apk",
       "fileSize": "12 MB",
       "contentRating": "Somente maiores de 18 anos",
@@ -44,6 +44,7 @@
     {
       "@type": "FAQPage",
       "mainEntity": [
+        { "@type": "Question", "name": "Dá para ver quem está no lugar antes de chegar?", "acceptedAnswer": { "@type": "Answer", "text": "Não. Antes de chegar você vê só a contagem anônima de quem está e de quem está indo. Foto e perfil aparecem no radar apenas quando você está no local, pelo Bluetooth." } },
         { "@type": "Question", "name": "O EsquemaOn é grátis?", "acceptedAnswer": { "@type": "Answer", "text": "Sim. Baixar e usar o app não tem custo para o usuário." } },
         { "@type": "Question", "name": "Preciso usar meu nome verdadeiro?", "acceptedAnswer": { "@type": "Answer", "text": "Não. Você escolhe um apelido e tira até 3 fotos na câmera do próprio app. O perfil da noite expira às 06:00." } },
         { "@type": "Question", "name": "Quem pode usar o app?", "acceptedAnswer": { "@type": "Answer", "text": "Somente maiores de 18 anos." } },
@@ -178,7 +179,9 @@ header.top { position: sticky; top: 0; z-index: 50; background: rgba(13,14,18,.8
 .step[aria-selected="true"] .bar.run { animation: fill var(--dur, 5s) linear forwards; }
 @keyframes fill { to { width: 100%; } }
 
-.phone-col { position: sticky; top: 92px; display: grid; justify-items: center; gap: 12px; }
+.phone-col { position: static; display: grid; justify-items: center; gap: 12px; }
+@media (max-width: 860px) { .phone { max-width: 250px; } }
+@media (min-width: 861px) { .phone-col { position: sticky; top: 92px; align-self: start; } }
 .phone { width: 100%; max-width: 320px; aspect-ratio: 9 / 18.5; background: #07080a; border-radius: 42px; padding: 11px; border: 2px solid #2a2d36; box-shadow: 0 50px 90px -30px rgba(124,77,255,.35), 0 20px 50px -20px rgba(0,0,0,.8); position: relative; }
 .phone::before { content: ""; position: absolute; top: 18px; left: 50%; width: 70px; height: 18px; margin-left: -35px; background: #000; border-radius: 12px; z-index: 3; }
 .screen { position: absolute; inset: 11px; border-radius: 32px; background: var(--bg); overflow: hidden; padding: 44px 14px 14px; display: none; flex-direction: column; gap: 10px; font-size: 13px; line-height: 1.4; }
@@ -337,8 +340,8 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 calc(40px + env(safe
   <div class="wrap hero-grid">
     <div>
       <p class="eyebrow rise">Encontros no local · Android · 18+</p>
-      <h1 id="h-hero" class="rise d1">Veja quem está no rolê <em>antes de chegar.</em></h1>
-      <p class="lead rise d2">O EsquemaOn mostra pelo Bluetooth quem está por perto, no mesmo lugar que você, e no mapa onde a noite está enchendo. Sem nome real e sem papo sem fim: é gente querendo se encontrar ali, agora.</p>
+      <h1 id="h-hero" class="rise d1">Chegou no rolê? <em>Faça seu próprio esquema.</em></h1>
+      <p class="lead rise d2">Antes de sair, o mapa mostra quantas pessoas já estão no lugar e quantas estão indo. Quando você chega, o radar mostra, pelo Bluetooth, quem está ali com você. Sem nome real e sem papo sem fim: é gente querendo se encontrar no local, agora.</p>
       <div class="cta-row rise d3">
         <a class="btn btn-on btn-lg" href="https://github.com/leonardocorreiafotografo-dotcom/esquemaon/releases/download/latest/EsquemaOn-release.apk" rel="noopener">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>
@@ -357,7 +360,7 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 calc(40px + env(safe
 
     <div class="radar-wrap" aria-hidden="false">
       <div>
-        <div class="radar" role="img" aria-label="Exemplo do radar: você no centro e pessoas por perto aparecendo como pontos, verdes para interesses compatíveis e roxos para apresentações de amigos">
+        <div class="radar" role="img" aria-label="Exemplo do radar ao chegar no local: você no centro e pessoas por perto aparecendo como pontos, verdes para interesses compatíveis e roxos para apresentações de amigos">
           <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span><span class="cross"></span>
           <span class="sweep"></span>
           <span class="blip b1">A</span>
@@ -366,7 +369,7 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 calc(40px + env(safe
           <span class="blip b4">L</span>
           <span class="blip f b5">J</span>
           <span class="me"></span>
-          <span class="radar-tag">Exemplo ilustrativo</span>
+          <span class="radar-tag">Ao chegar no local · exemplo</span>
         </div>
         <div class="legend"><span><i style="background:var(--on)"></i>Quem está por perto</span><span><i style="background:var(--friend)"></i>Esquema de Amigo</span><span><i style="background:#2979FF"></i>Você</span></div>
       </div>
@@ -377,7 +380,7 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 calc(40px + env(safe
 <!-- FATOS -->
 <section class="facts" aria-label="Em números">
   <div class="wrap facts-grid">
-    <div class="fact"><b>Bluetooth</b><span>mostra quem está por perto de verdade</span></div>
+    <div class="fact"><b>No local</b><span>o radar só mostra quem está ali com você</span></div>
     <div class="fact"><b>3 fotos</b><span>feitas na câmera, valem só pela noite</span></div>
     <div class="fact"><b>06:00</b><span>o perfil e as fotos da noite expiram</span></div>
     <div class="fact"><b>140</b><span>caracteres por mensagem no chat do rolê</span></div>
@@ -395,7 +398,7 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 calc(40px + env(safe
     <div class="how-grid">
       <ol class="steps" role="tablist" aria-label="Passos do EsquemaOn" id="steps">
         <li role="presentation"><button class="step" role="tab" aria-selected="true" aria-controls="scr1" id="tab1" data-i="0"><span class="n">1</span><h3>Fique ON</h3><p>Tire até 3 fotos na câmera (valem só hoje), escolha o que te interessa e toque em “Ficar ON”.</p><span class="bar"></span></button></li>
-        <li role="presentation"><button class="step" role="tab" aria-selected="false" aria-controls="scr2" id="tab2" data-i="1"><span class="n">2</span><h3>Veja o radar</h3><p>Pelo Bluetooth aparecem só as pessoas por perto e compatíveis com o seu interesse, com a faixa de distância.</p><span class="bar"></span></button></li>
+        <li role="presentation"><button class="step" role="tab" aria-selected="false" aria-controls="scr2" id="tab2" data-i="1"><span class="n">2</span><h3>Chegou? Veja o radar</h3><p>Só quando você está no local o Bluetooth mostra quem está ali e combina com o seu interesse, com a faixa de distância.</p><span class="bar"></span></button></li>
         <li role="presentation"><button class="step" role="tab" aria-selected="false" aria-controls="scr3" id="tab3" data-i="2"><span class="n">3</span><h3>Mostre interesse</h3><p>Escolha esperar 5, 10 ou 15 minutos. Até 3 interesses ao mesmo tempo. Se a pessoa recusar, nada é enviado.</p><span class="bar"></span></button></li>
         <li role="presentation"><button class="step" role="tab" aria-selected="false" aria-controls="scr4" id="tab4" data-i="3"><span class="n">4</span><h3>Aceitou? O chat abre</h3><p>Quando a pessoa aceita, o chat do rolê abre direto para os dois, e seus outros interesses pendentes são retirados.</p><span class="bar"></span></button></li>
         <li role="presentation"><button class="step" role="tab" aria-selected="false" aria-controls="scr5" id="tab5" data-i="4"><span class="n">5</span><h3>Converse em etapas</h3><p>Quebra-gelo, resposta, conversa, “bora agora?” e ponto de encontro. Sem textão: 140 caracteres por mensagem.</p><span class="bar"></span></button></li>
@@ -477,8 +480,8 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 calc(40px + env(safe
   <div class="wrap">
     <div class="sect-head">
       <p class="eyebrow">Mapa e aglomeração prévia</p>
-      <h2 id="h-mapa">Saiba para onde a noite está indo antes de sair de casa</h2>
-      <p class="lead">O mapa mostra, de forma anônima, quantas pessoas estão em cada lugar e quantas estão indo para lá. Arraste o horário para ver a noite encher.</p>
+      <h2 id="h-mapa">Antes de chegar, veja quanto o lugar está cheio</h2>
+      <p class="lead">Antes de chegar você vê só números, de forma anônima: quantas pessoas estão em cada lugar e quantas estão indo para lá. Quem está ali, com foto e perfil, só aparece no radar quando você chega. Arraste o horário para ver a noite encher.</p>
     </div>
     <div class="map-grid">
       <div class="map-card">
@@ -527,8 +530,8 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 calc(40px + env(safe
   <div class="wrap">
     <div class="sect-head">
       <p class="eyebrow">Radar</p>
-      <h2 id="h-radar">Quem está por perto, de verdade</h2>
-      <p class="lead">O radar não usa distância de cidade. Ele usa o Bluetooth do celular, então só aparece quem está dentro do mesmo ambiente que você.</p>
+      <h2 id="h-radar">Chegou no local? Aí o radar mostra quem está</h2>
+      <p class="lead">O radar não usa a distância da cidade. Ele usa o Bluetooth do celular, então só aparece quem está dentro do mesmo ambiente que você, e só enquanto você está lá.</p>
     </div>
     <div class="cards3">
       <article class="card"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg></div><h3>Perto de verdade</h3><p>O Bluetooth mostra quem está ao alcance. Saiu do lugar, saiu do radar.</p></article>
@@ -638,6 +641,7 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 calc(40px + env(safe
   <div class="wrap">
     <div class="sect-head"><p class="eyebrow">Dúvidas</p><h2 id="h-faq">Perguntas frequentes</h2></div>
     <div class="faq">
+      <details><summary>Dá para ver quem está no lugar antes de chegar?</summary><p>Não. Antes de chegar você vê só a contagem anônima de quem está e de quem está indo. Foto e perfil aparecem no radar apenas quando você está no local, pelo Bluetooth.</p></details>
       <details><summary>O EsquemaOn é grátis?</summary><p>Sim. Baixar e usar o app não tem custo para o usuário.</p></details>
       <details><summary>Preciso usar meu nome verdadeiro?</summary><p>Não. Você escolhe um apelido e tira até 3 fotos na câmera do próprio app. O perfil da noite expira às 06:00.</p></details>
       <details><summary>Quem pode usar o app?</summary><p>Somente maiores de 18 anos.</p></details>
