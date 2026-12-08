@@ -301,3 +301,37 @@ class CoupleModeTest {
         assertEquals(listOf(0, 1), Couple.pick(g, Couple.BOTH))
     }
 }
+
+class GeoTest {
+    @Test fun distanciaEProjecaoFecham() {
+        val d = Geo.km(-27.5954, -48.5480, -27.6000, -48.5400)
+        assertTrue(d in 0.8..1.1)
+        val x = Geo.worldX(-48.5, 15.0); val y = Geo.worldY(-27.6, 15.0)
+        assertTrue(Math.abs(Geo.lngAt(x, 15.0) + 48.5) < 1e-6)
+        assertTrue(Math.abs(Geo.latAt(y, 15.0) + 27.6) < 1e-6)
+    }
+
+    @Test fun lerListaDoServidorEAgrupaPontosProximos() {
+        val l = Geo.parse("""[{"id":"a1","n":"Bar","lat":-27.6,"lng":-48.5,"in":12,"go":9},{"id":"b2","n":"Pub","lat":-27.6001,"lng":-48.5,"in":1,"go":0}]""")
+        assertEquals(2, l.size); assertEquals(21, l[0].total)
+        assertTrue(l[0].total >= Geo.ROUTE_MIN)
+        val spots = listOf(Spot(l[0], 100.0, 100.0), Spot(l[1], 110.0, 105.0))
+        assertEquals(1, Geo.group(spots, 40.0).size)
+        assertEquals(2, Geo.group(spots, 5.0).size)
+        assertEquals(22, Geo.group(spots, 40.0)[0].total)
+        assertTrue(Geo.parse("lixo").isEmpty())
+    }
+
+    @Test fun cadaPessoaGanhaUmPontoEORotaSaiComoGeo() {
+        assertEquals(25, Geo.ring(25).size); assertEquals(0, Geo.ring(0).size)
+        assertEquals("geo:0,0?q=-27.600000,-48.500000", Geo.routeUri(-27.6, -48.5))
+    }
+
+    @Test fun qrDoLugarLevaOGps() {
+        val p = Place("k".repeat(32), "Bar", emptyList(), 5L, -27.6, -48.5)
+        val q = PlaceCode.decode(PlaceCode.encode(p))!!
+        assertTrue(q.hasGps); assertEquals(-27.6, q.lat, 1e-9)
+        assertEquals(p.mapId, q.mapId); assertEquals(12, q.mapId.length)
+        assertFalse(PlaceCode.decode(PlaceCode.encode(Place("k".repeat(32), "Bar", emptyList(), 5L)))!!.hasGps)
+    }
+}

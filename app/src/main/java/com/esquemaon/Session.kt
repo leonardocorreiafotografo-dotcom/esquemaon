@@ -93,11 +93,12 @@ object Session {
         val e = engine ?: return false
         fillMe(e, profile); e.visible = true; on = true
         e.sendPresence(); tick++
+        Places.beat()
         return true
     }
 
     /** Some do radar dos outros (para de anunciar). Os interesses em andamento continuam. */
-    fun goOff() { on = false; engine?.visible = false; tick++ }
+    fun goOff() { Places.left(place); on = false; engine?.visible = false; tick++ }
 
     /** Depois de mudar o perfil com ON ligado, atualiza o que os outros veem. */
     fun refreshMe() { val e = engine ?: return; if (on) { fillMe(e, profile); e.sendPresence() } }
@@ -105,15 +106,17 @@ object Session {
     fun joinPlace(p: Place) {
         val e = engine ?: return
         place = p; e.switchGroup(); MeshHub.swap(p.key, e); tick++
+        if (on) Places.beat()
     }
 
     fun leavePlace() {
         val e = engine ?: return
+        Places.left(place)
         place = null; e.switchGroup(); MeshHub.swap(Mesh.RADAR_KEY, e); tick++
     }
 
     /** A casa anuncia o lugar no radar (aparece como ponto maior para quem está perto). */
-    fun host(p: Place?) { engine?.hosting = p; engine?.sendPresence(); tick++ }
+    fun host(p: Place?) { engine?.hosting = p; engine?.sendPresence(); tick++; if (p != null) Places.register(p) }
 
     fun stopAll() {
         MeshHub.stop(); MeshService.stop(app)

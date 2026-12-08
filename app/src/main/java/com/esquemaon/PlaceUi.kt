@@ -74,7 +74,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private fun btPerms(): Array<String> {
+fun btPerms(): Array<String> {
     val l = ArrayList<String>()
     if (Build.VERSION.SDK_INT >= 31) { l += Manifest.permission.BLUETOOTH_SCAN; l += Manifest.permission.BLUETOOTH_ADVERTISE; l += Manifest.permission.BLUETOOTH_CONNECT }
     else l += Manifest.permission.ACCESS_FINE_LOCATION
@@ -249,6 +249,18 @@ private fun HostDialog(onClose: () -> Unit) {
     var name by remember { mutableStateOf(Prefs.getString("host_name", "")) }
     var zones by remember { mutableStateOf(Prefs.getString("host_zones", "Entrada, Bar, Pista, Banheiro")) }
     var place by remember { mutableStateOf<Place?>(null) }
+    val ctx = LocalContext.current
+    var locating by remember { mutableStateOf(false) }
+    fun create() {
+        Prefs.putString("host_name", name); Prefs.putString("host_zones", zones)
+        val z = zones.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(10)
+        locating = true
+        Places.locate(ctx) { l ->
+            locating = false
+            place = Place(PlaceCode.newKey(), name.ifBlank { "Meu lugar" }, z, ProfileStore.today(), l?.first ?: Double.NaN, l?.second ?: Double.NaN)
+        }
+    }
+    val locPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { create() }
     Dialog(onDismissRequest = onClose) {
         EoCard {
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -260,15 +272,16 @@ private fun HostDialog(onClose: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(zones, { zones = it.take(160) }, label = { Text("Pontos, separados por vírgula") }, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(12.dp))
-                    EoButton("Criar lugar da noite", {
-                        Prefs.putString("host_name", name); Prefs.putString("host_zones", zones)
-                        val z = zones.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(10)
-                        place = Place(PlaceCode.newKey(), name.ifBlank { "Meu lugar" }, z, ProfileStore.today())
-                    }, Modifier.fillMaxWidth(), enabled = name.isNotBlank())
+                    Text("Faça isso estando no lugar: o GPS do seu celular marca o ponto no mapa.", color = Eo.Text2, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    EoButton(if (locating) "Pegando a localização…" else "Criar lugar da noite", {
+                        if (Places.hasPerm(ctx)) create() else locPerm.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))
+                    }, Modifier.fillMaxWidth(), enabled = name.isNotBlank() && !locating)
                 } else {
                     val bmp = remember(pl) { QrUtils.make(PlaceCode.encode(pl)) }
                     val live = Session.engine?.hosting == pl
                     Text(pl.name, color = Eo.On, fontSize = 16.sp)
+                    if (!pl.hasGps) Text("Sem localização: o lugar não aparece no mapa. Ligue o GPS e gere outro.", color = Eo.Danger, fontSize = 12.sp)
                     androidx.compose.foundation.Image(bmp.asImageBitmap(), "QR do lugar", Modifier.fillMaxWidth().padding(8.dp))
                     Text("O QR vale só nesta noite. Quem estiver perto também vê o lugar no radar como um ponto maior.", color = Eo.Text2, fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))

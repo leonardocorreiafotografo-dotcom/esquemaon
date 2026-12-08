@@ -6,7 +6,7 @@ const { server } = require('./relay.js');
 
 function req(port, method, path, body) {
   return new Promise((ok, no) => {
-    const r = http.request({ port, method, path, host: '127.0.0.1' }, (res) => { res.resume(); res.on('end', () => ok(res)); });
+    const r = http.request({ port, method, path, host: '127.0.0.1' }, (res) => { const cs = []; res.on('data', (c) => cs.push(c)); res.on('end', () => { res.body = Buffer.concat(cs); ok(res); }); });
     r.on('error', no); if (body) r.write(body); r.end();
   });
 }
@@ -48,6 +48,22 @@ server.listen(0, '127.0.0.1', async () => {
   const got2 = [];
   const A2 = await stream(port, `/v1/stream?p=aaaaaaaa&t=${tokA}`, (b) => got2.push(b));
   await wait(150); assert.strictEqual(got2.length, 1);
+  // lugares: registro, presença anônima e contagem
+  const tokC = 'c'.repeat(24), tokD = 'd'.repeat(24), id = 'abcdef012345';
+  r = await req(port, 'POST', `/v1/here?p=cccccccc&t=${tokC}&id=${id}&s=in`); assert.strictEqual(r.statusCode, 404);   // lugar ainda não existe
+  r = await req(port, 'POST', `/v1/here?p=cccccccc&t=${tokC}&id=${id}&s=reg&lat=-27.59&lng=-48.55&n=Bar%20Teste`); assert.strictEqual(r.statusCode, 204);
+  r = await req(port, 'POST', `/v1/here?p=cccccccc&t=${tokC}&id=${id}&s=in`); assert.strictEqual(r.statusCode, 204);
+  r = await req(port, 'POST', `/v1/here?p=dddddddd&t=${tokD}&id=${id}&s=going`); assert.strictEqual(r.statusCode, 204);
+  r = await req(port, 'GET', `/v1/places?lat=-27.6&lng=-48.5&r=30`);
+  let lst = JSON.parse(r.body.toString()); assert.strictEqual(lst.length, 1);
+  assert.strictEqual(lst[0].in, 1); assert.strictEqual(lst[0].go, 1); assert.strictEqual(lst[0].n, 'Bar Teste');
+  assert.ok(!JSON.stringify(lst).includes('cccccccc'));                      // nenhuma identificação sai
+  r = await req(port, 'POST', `/v1/here?p=dddddddd&t=${tokD}&id=${id}&s=in`);   // quem ia agora chegou
+  lst = JSON.parse((await req(port, 'GET', `/v1/places?lat=-27.6&lng=-48.5`)).body.toString()); assert.strictEqual(lst[0].in, 2); assert.strictEqual(lst[0].go, 0);
+  r = await req(port, 'POST', `/v1/here?p=dddddddd&t=${tokD}&id=${id}&s=out`);
+  lst = JSON.parse((await req(port, 'GET', `/v1/places?lat=-27.6&lng=-48.5`)).body.toString()); assert.strictEqual(lst[0].in, 1);
+  lst = JSON.parse((await req(port, 'GET', `/v1/places?lat=10&lng=10&r=30`)).body.toString()); assert.strictEqual(lst.length, 0);   // longe
+  r = await req(port, 'POST', `/v1/here?p=cccccccc&t=${tokC}&id=${id}&s=reg&lat=999&lng=0&n=x`); assert.strictEqual(r.statusCode, 400);
   // limite de ritmo
   let last = 0;
   for (let i = 0; i < 70; i++) { r = await req(port, 'POST', `/v1/send?to=aaaaaaaa&p=bbbbbbbb&t=${tokB}`, pkt); last = r.statusCode; }

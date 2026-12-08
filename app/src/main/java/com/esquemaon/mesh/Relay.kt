@@ -77,5 +77,13 @@ class Relay(private val base: String, private val pseudo: String, private val to
         } catch (_: Exception) { onFail() }
     }
 
-    companion object { const val DEFAULT_URL = "https://srv2189090.hstgr.cloud" }
+    companion object {
+        const val DEFAULT_URL = "https://srv2189090.hstgr.cloud"
+        fun baseUrl(): String = com.esquemaon.Prefs.getString("relay_url", DEFAULT_URL)
+        /** Segredo do aparelho: prova que o apelido da noite é dele. Fica só neste celular. */
+        fun token(): String = com.esquemaon.Prefs.getString("relay_token", "").ifEmpty {
+            ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { b -> "%02x".format(b) }
+                .also { v -> com.esquemaon.Prefs.putString("relay_token", v) }
+        }
+    }
 }

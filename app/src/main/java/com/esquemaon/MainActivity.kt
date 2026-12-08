@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Settings
@@ -21,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -50,6 +53,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String, val icon: ImageVector) {
+    MAP("Mapa", Icons.Outlined.Map),
     PLACE("Radar", Icons.Outlined.Place),
     INBOX("Recebidos", Icons.Outlined.FavoriteBorder),
     PROFILE("Perfil", Icons.Outlined.Person),
@@ -57,9 +61,19 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
+private fun EsquemaSurface(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize().statusBarsPadding()) { content() }
+}
+
+@Composable
 fun AppRoot() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    androidx.compose.runtime.LaunchedEffect(Session.goTab) { if (Session.goTab >= 0) { tab = Session.goTab; Session.goTab = -1 } }
+    var wizard by rememberSaveable { mutableStateOf(true) }
+    // Session.goTab conta a partir do Radar (0); o Mapa é a primeira aba da barra
+    androidx.compose.runtime.LaunchedEffect(Session.goTab) { if (Session.goTab >= 0) { tab = Session.goTab + 1; Session.goTab = -1 } }
+    androidx.compose.runtime.LaunchedEffect(Session.on) { if (Session.on) { wizard = false; tab = 1 } }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); Places.beat() } }
+    if (wizard && !Session.on && !Session.offToday()) { EsquemaSurface { StartScreen { wizard = false } }; return }
     val tabs = Tab.values()
     Scaffold(
         containerColor = Eo.Bg,
@@ -93,6 +107,7 @@ fun AppRoot() {
         Box(Modifier.fillMaxSize().padding(padding)) {
             Session.tick.let { }
             if (Session.engine?.role != null) RoleScreen() else when (tabs[tab]) {
+                Tab.MAP -> MapScreen()
                 Tab.PLACE -> PlaceScreen()
                 Tab.INBOX -> InboxScreen()
                 Tab.PROFILE -> ProfileScreen()

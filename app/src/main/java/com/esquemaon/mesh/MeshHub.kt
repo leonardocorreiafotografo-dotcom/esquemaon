@@ -39,10 +39,8 @@ object MeshHub : Wire {
         engine = e
         running = true
         transport = MeshTransport(c.applicationContext).also { it.start() }
-        val tok = Prefs.getString("relay_token", "").ifEmpty {
-            ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { b -> "%02x".format(b) }.also { v -> Prefs.putString("relay_token", v) }
-        }
-        relay = Relay(Prefs.getString("relay_url", Relay.DEFAULT_URL), e.me.pseudo, tok) { onFrame(it) }.also { it.start() }
+        val tok = Relay.token()
+        relay = Relay(Relay.baseUrl(), e.me.pseudo, tok) { onFrame(it) }.also { it.start() }
         main.post { lastPresence = System.currentTimeMillis(); e.sendPresence() }
         main.postDelayed(loop, 1000)
     }
