@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -87,6 +90,16 @@ fun ProfileScreen() {
     }
     var showCode by remember { mutableStateOf(false) }
 
+    fun finish() {
+        Session.save()
+        if (Session.goOn()) Session.goTab = 0
+        else Toast.makeText(ctx, "Faltam itens do perfil.", Toast.LENGTH_SHORT).show()
+    }
+    val btPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        if (r.filterKeys { it != Manifest.permission.POST_NOTIFICATIONS }.values.all { it }) { Session.startRadar(); finish() }
+        else Toast.makeText(ctx, "Sem Bluetooth o radar não funciona.", Toast.LENGTH_LONG).show()
+    }
+
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Meu perfil da noite", color = Eo.Text, fontSize = 24.sp)
 
@@ -155,6 +168,39 @@ fun ProfileScreen() {
                     EoGhostButton("Mostrar meu código", { showCode = true }, icon = Icons.Outlined.QrCode2)
                     EoGhostButton("Ler código do par", { scan.launch(ScanOptions().setPrompt("Aponte para o código do seu par").setBeepEnabled(false).setOrientationLocked(false)) }, icon = Icons.Outlined.QrCodeScanner)
                 }
+            }
+        }
+        // ----- conclusão do perfil
+        val photoDone = ProfileStore.photoOk(ctx, p)
+        val steps = listOf(
+            "Foto de hoje" to photoDone,
+            "Apelido" to p.nick.isNotBlank(),
+            "Tenho 18 anos ou mais" to p.adult,
+            "Me interesso por" to p.interests.isNotEmpty(),
+        )
+        val done = steps.count { it.second }
+        EoCard(elevated = true) {
+            SectionTitle("Conclusão do perfil", Icons.Outlined.Check)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { done / steps.size.toFloat() }, modifier = Modifier.weight(1f).height(8.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp)),
+                    color = Eo.On, trackColor = Eo.Border,
+                )
+                Spacer(Modifier.width(10.dp))
+                Text("$done/${steps.size}", color = if (done == steps.size) Eo.On else Eo.Text2, fontSize = 14.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            steps.forEach { (label, ok) ->
+                Text((if (ok) "✓  " else "○  ") + label, color = if (ok) Eo.On else Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 2.dp))
+            }
+            Spacer(Modifier.height(12.dp))
+            val ready = Session.canGoOn()
+            when {
+                Session.offToday() -> EoGhostButton("Você saiu do radar hoje · volta às 06:00", { }, Modifier.fillMaxWidth(), enabled = false)
+                Session.on -> EoButton("Salvar", { Session.save(); Session.refreshMe(); Toast.makeText(ctx, "Perfil salvo.", Toast.LENGTH_SHORT).show() }, Modifier.fillMaxWidth())
+                else -> EoButton("Salvar e ficar ON", {
+                    if (Session.started) finish() else btPermLauncher.launch(btPerms())
+                }, Modifier.fillMaxWidth(), enabled = ready)
             }
         }
         Spacer(Modifier.height(24.dp))
