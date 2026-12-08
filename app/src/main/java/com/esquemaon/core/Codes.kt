@@ -1,0 +1,86 @@
+package com.esquemaon.core
+
+/** Códigos fixos (vão no pacote como 1 byte). Os rótulos ficam só no app. */
+enum class Gender(val code: Int, val label: String) {
+    HOMEM(1, "Homem"), MULHER(2, "Mulher"), OUTRO(3, "Outro");
+    companion object { fun of(c: Int): Gender = entries.firstOrNull { it.code == c } ?: OUTRO }
+}
+
+/** Tipo de perfil. */
+enum class Kind(val code: Int, val label: String) {
+    INDIVIDUAL(0, "Individual"), CASAL(1, "Casal");
+    companion object { fun of(c: Int): Kind = entries.firstOrNull { it.code == c } ?: INDIVIDUAL }
+}
+
+/** "Me interesso por": filtro interno, nunca transmitido. */
+enum class Interest(val code: Int, val label: String) {
+    HOMEM(1, "Homem"), MULHER(2, "Mulher"), CASAIS(3, "Casais"), OUTRO(4, "Outro");
+    companion object { fun of(c: Int): Interest? = entries.firstOrNull { it.code == c } }
+}
+
+enum class AgeBand(val code: Int, val label: String) {
+    A18_25(1, "18–25"), A26_35(2, "26–35"), A36_45(3, "36–45"), A46_55(4, "46–55"), A56(5, "56+");
+    companion object { fun of(c: Int): AgeBand = entries.firstOrNull { it.code == c } ?: A18_25 }
+}
+
+/** Intenção do momento (sem opções de natureza sexual). */
+enum class Intent(val code: Int, val label: String) {
+    CONVERSAR(1, "Conversar"), BEBER(2, "Companhia pra beber"), DANCAR(3, "Dançar"), AMIZADE(4, "Fazer amizade");
+    companion object { fun of(c: Int): Intent = entries.firstOrNull { it.code == c } ?: CONVERSAR }
+}
+
+/** Tom da aproximação, escolhido por quem aceitou. Sem nenhuma opção de contato físico. */
+enum class Tone(val code: Int, val label: String) {
+    EDUCADO(1, "Educado"), ROMANTICO(2, "Romântico"), BRINCALHAO(3, "Brincalhão"), DIRETO(4, "Direto");
+    companion object { fun of(c: Int): Tone = entries.firstOrNull { it.code == c } ?: EDUCADO }
+}
+
+/** O que dá para ver de outra pessoa (cartão) para decidir se aparece na grade. */
+data class CardInfo(
+    val pseudo: String,
+    val kind: Kind,
+    val gender: Gender,
+    val age: AgeBand,
+    val intent: Intent,
+)
+
+/** Filtros que a pessoa escolhe na grade. Conjunto vazio = sem filtro. */
+data class GridFilter(
+    val genders: Set<Gender> = emptySet(),
+    val ages: Set<AgeBand> = emptySet(),
+    val intents: Set<Intent> = emptySet(),
+)
+
+object Filters {
+    /** O interesse de quem olha cobre este cartão? Casal só aparece para quem marcou "Casais". */
+    fun matchesInterest(mine: Set<Interest>, other: CardInfo): Boolean {
+        if (other.kind == Kind.CASAL) return Interest.CASAIS in mine
+        return when (other.gender) {
+            Gender.HOMEM -> Interest.HOMEM in mine
+            Gender.MULHER -> Interest.MULHER in mine
+            Gender.OUTRO -> Interest.OUTRO in mine
+        }
+    }
+
+    /** Aparece na minha grade? Interesse e filtros (o interesse de gênero nunca sai do aparelho). */
+    fun visibleInGrid(mine: Set<Interest>, f: GridFilter, other: CardInfo): Boolean =
+        matchesInterest(mine, other) &&
+            (f.genders.isEmpty() || other.gender in f.genders) &&
+            (f.ages.isEmpty() || other.age in f.ages) &&
+            (f.intents.isEmpty() || other.intent in f.intents)
+
+    /** Ao receber um interesse: se o remetente não combina com o meu interesse, descarta em silêncio. */
+    fun acceptsInterestFrom(mine: Set<Interest>, sender: CardInfo): Boolean = matchesInterest(mine, sender)
+}
+
+/** O "dia da noite" conta a partir das 6h: uma festa que vai até as 5h pertence à noite anterior. */
+object Night {
+    const val ROLLOVER_MS = 6 * 3600_000L
+    fun day(nowMs: Long, tzOffsetMs: Long): Long = Math.floorDiv(nowMs + tzOffsetMs - ROLLOVER_MS, 86_400_000L)
+}
+
+/** Perfil: só entra no lugar com foto do dia e "me interesso por" preenchido. */
+object Gate {
+    fun canEnter(photoDay: Long, today: Long, interests: Set<Interest>, adult: Boolean): Boolean =
+        adult && interests.isNotEmpty() && photoDay == today
+}

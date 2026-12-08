@@ -1,0 +1,221 @@
+package com.esquemaon.core
+
+/** Relógio injetado, para testar sem esperar. */
+fun interface Clock { fun now(): Long }
+
+object Rules {
+    const val MAX_ACTIVE = 3                       // interesses ativos ao mesmo tempo
+    const val MAX_PER_NIGHT = 12                   // teto de envios por noite (a confirmar)
+    val WAITS_MIN = listOf(5, 10, 15)              // tempos de espera possíveis
+    const val ACCEPT_TAP_MS = 5 * 60_000L          // quem enviou tem 5 min para tocar em "Quero conhecer"
+    const val RECEIVER_MARGIN_MS = 10_000L         // quem recebe expira 10 s antes de quem enviou
+    const val MIN_ROLE_MS = 10 * 60_000L           // só dá para encerrar o rolê 10 min depois de abrir
+    const val AUTO_END_MS = 3 * 3600_000L          // encerramento automático
+    const val INTRO_TTL_MS = 5 * 60_000L           // pedido de apresentação vale 5 min
+}
+
+enum class OutState { ENVIADO, ACEITO, ROLE, EXPIRADO }
+
+/** Um interesse enviado por mim. */
+class Outgoing(
+    val id: String,
+    val target: String,
+    var waitMs: Long,
+    val sentAt: Long,
+    val required: Int,                 // 1 = pessoa, 2 = casal (os dois precisam aceitar)
+    val viaFriend: String? = null,     // pseudônimo de quem fez o esquema, se houver
+) {
+    var state: OutState = OutState.ENVIADO
+    val accepted: MutableSet<Int> = HashSet()
+    var acceptedAt: Long = 0L
+    var roleAt: Long = 0L
+}
+
+enum class AcceptResult { IGNORED, WAITING_PARTNER, COMPLETE }
+
+/** Lado de quem envia: limites, expiração e aceite. */
+class SenderBook(private val clock: Clock) {
+    private val items = LinkedHashMap<String, Outgoing>()
+    var sentTonight: Int = 0
+        private set
+
+    fun list(): List<Outgoing> = items.values.toList()
+    fun get(id: String): Outgoing? = items[id]
+    fun activeCount(): Int = items.values.count { it.state == OutState.ENVIADO || it.state == OutState.ACEITO }
+    fun inRole(): Outgoing? = items.values.firstOrNull { it.state == OutState.ROLE }
+
+    fun canSend(): Boolean = inRole() == null && activeCount() < Rules.MAX_ACTIVE && sentTonight < Rules.MAX_PER_NIGHT
+
+    /** null se não pode (limite, já há interesse ativo para esta pessoa, tempo inválido). */
+    fun send(id: String, target: String, waitMin: Int, required: Int = 1, viaFriend: String? = null): Outgoing? {
+        if (!canSend()) return null
+        if (waitMin !in Rules.WAITS_MIN) return null
+        if (items.values.any { it.target == target && (it.state == OutState.ENVIADO || it.state == OutState.ACEITO) }) return null
+        if (items.containsKey(id)) return null
+        val o = Outgoing(id, target, waitMin * 60_000L, clock.now(), required.coerceIn(1, 2), viaFriend)
+        items[id] = o
+        sentTonight++
+        return o
+    }
+
+    /** Muda o tempo de espera enquanto o interesse está pendente. */
+    fun changeWait(id: String, waitMin: Int): Boolean {
+        val o = items[id] ?: return false
+        if (o.state != OutState.ENVIADO || waitMin !in Rules.WAITS_MIN) return false
+        o.waitMs = waitMin * 60_000L
+        return true
+    }
+
+    /** Chegou um aceite. Só vale se o interesse ainda está pendente (quem envia manda no prazo). */
+    fun onAccept(id: String, member: Int): AcceptResult {
+        val o = items[id] ?: return AcceptResult.IGNORED
+        if (o.state != OutState.ENVIADO) return AcceptResult.IGNORED
+        if (clock.now() - o.sentAt >= o.waitMs) { o.state = OutState.EXPIRADO; return AcceptResult.IGNORED }
+        o.accepted += if (o.required == 1) 1 else member.coerceIn(1, 2)
+        if (o.accepted.size < o.required) return AcceptResult.WAITING_PARTNER
+        o.state = OutState.ACEITO
+        o.acceptedAt = clock.now()
+        return AcceptResult.COMPLETE
+    }
+
+    /** Roda a cada segundo. Devolve o que acabou de expirar. */
+    fun tick(): List<Outgoing> {
+        val now = clock.now()
+        val out = ArrayList<Outgoing>()
+        for (o in items.values) {
+            val dead = (o.state == OutState.ENVIADO && now - o.sentAt >= o.waitMs) ||
+                (o.state == OutState.ACEITO && now - o.acceptedAt >= Rules.ACCEPT_TAP_MS)
+            if (dead) { o.state = OutState.EXPIRADO; out += o }
+        }
+        return out
+    }
+
+    /** Toquei em "Quero conhecer": entra no rolê e retira os outros interesses pendentes (devolvidos para avisar). */
+    fun enterRole(id: String): List<Outgoing>? {
+        val o = items[id] ?: return null
+        if (o.state != OutState.ACEITO) return null
+        o.state = OutState.ROLE
+        o.roleAt = clock.now()
+        val withdrawn = ArrayList<Outgoing>()
+        for (x in items.values) {
+            if (x !== o && (x.state == OutState.ENVIADO || x.state == OutState.ACEITO)) { x.state = OutState.EXPIRADO; withdrawn += x }
+        }
+        return withdrawn
+    }
+
+    fun endRole() { items.values.removeAll { it.state == OutState.ROLE } }
+
+    /** Só os expirados antigos saem da lista, para ela não crescer. */
+    fun prune() { items.values.removeAll { it.state == OutState.EXPIRADO } }
+
+    fun resetNight() { items.clear(); sentTonight = 0 }
+}
+
+/** Um interesse que chegou para mim. */
+class Incoming(
+    val id: String,
+    val from: String,
+    val receivedAt: Long,
+    val waitMs: Long,
+    val member: Int,                 // qual cópia (1 ou 2) se eu sou parte de um casal
+    val viaFriend: String? = null,
+    val introFicha: Int = -1,
+)
+
+/** Lado de quem recebe: cartões que expiram sozinhos, sem resposta. Recusar = apagar o cartão. */
+class Inbox(private val clock: Clock) {
+    private val items = LinkedHashMap<String, Incoming>()
+    private val blocked = HashSet<String>()
+    var accepted: Incoming? = null
+        private set
+
+    /** false se descartou em silêncio (bloqueado, em rolê, repetido ou fora do meu interesse). */
+    fun onInterest(inc: Incoming, mine: Set<Interest>, sender: CardInfo): Boolean {
+        if (accepted != null) return false
+        if (inc.from in blocked) return false
+        if (items.containsKey(inc.id)) return false
+        if (!Filters.acceptsInterestFrom(mine, sender)) return false
+        items[inc.id] = inc
+        return true
+    }
+
+    /** Cartões ainda válidos. O relógio de quem recebe termina um pouco antes do de quem enviou. */
+    fun visible(): List<Incoming> {
+        val now = clock.now()
+        return items.values.filter { now - it.receivedAt < it.waitMs - Rules.RECEIVER_MARGIN_MS }
+    }
+
+    /** Aceita: some todo o resto da tela e o aceite vai para quem enviou. */
+    fun accept(id: String): Incoming? {
+        val inc = visible().firstOrNull { it.id == id } ?: return null
+        accepted = inc
+        items.clear()
+        return inc
+    }
+
+    /** Recusar é só apagar o cartão deste aparelho. Nada é enviado. */
+    fun decline(id: String) { items.remove(id) }
+
+    /** O remetente desistiu (ele entrou em outro rolê): o cartão some. */
+    fun withdraw(id: String) { items.remove(id) }
+
+    fun block(pseudo: String) {
+        blocked += pseudo
+        items.values.removeAll { it.from == pseudo }
+    }
+
+    fun tick() {
+        val now = clock.now()
+        items.values.removeAll { now - it.receivedAt >= it.waitMs - Rules.RECEIVER_MARGIN_MS }
+    }
+
+    fun endRole() { accepted = null }
+    fun resetNight() { items.clear(); accepted = null }
+}
+
+/** Encontro combinado (Rolê). Quem aceitou escolhe local e tom. */
+class RoleSession(
+    val id: String,
+    val peer: String,
+    val startedAt: Long,
+    val iAccepted: Boolean,
+) {
+    var zone: Int = -1
+    var tone: Tone? = null
+    var myRecog: String = ""
+    var peerRecog: String = ""
+    var ended: Boolean = false
+
+    fun canEnd(now: Long): Boolean = now - startedAt >= Rules.MIN_ROLE_MS
+    fun shouldAutoEnd(now: Long): Boolean = now - startedAt >= Rules.AUTO_END_MS
+}
+
+/** Pedido de apresentação (Esquema de Amigo) que chegou ao amigo B e espera a autorização dele. */
+class Intro(
+    val id: String,
+    val friend: String,       // quem quer apresentar (A)
+    val target: String,       // pseudônimo do alvo
+    val ficha: Int,           // índice da ficha de apresentação
+    val createdAt: Long,
+)
+
+class IntroBook(private val clock: Clock) {
+    private val items = LinkedHashMap<String, Intro>()
+
+    fun add(i: Intro): Boolean {
+        if (items.containsKey(i.id)) return false
+        items[i.id] = i
+        return true
+    }
+
+    fun pending(): List<Intro> {
+        val now = clock.now()
+        return items.values.filter { now - it.createdAt < Rules.INTRO_TTL_MS }
+    }
+
+    /** B autoriza: o aparelho de B é quem envia o interesse. */
+    fun authorize(id: String): Intro? = pending().firstOrNull { it.id == id }?.also { items.remove(id) }
+
+    fun decline(id: String) { items.remove(id) }
+    fun tick() { val now = clock.now(); items.values.removeAll { now - it.createdAt >= Rules.INTRO_TTL_MS } }
+}

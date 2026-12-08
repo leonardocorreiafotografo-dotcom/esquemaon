@@ -1,0 +1,245 @@
+package com.esquemaon.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class FakeClock(var t: Long = 1_000_000L) : Clock {
+    override fun now(): Long = t
+    fun min(m: Int) { t += m * 60_000L }
+    fun sec(s: Int) { t += s * 1_000L }
+}
+
+private fun card(p: String, kind: Kind = Kind.INDIVIDUAL, g: Gender = Gender.MULHER, a: AgeBand = AgeBand.A26_35, i: Intent = Intent.BEBER) =
+    CardInfo(p, kind, g, a, i)
+
+class FiltersTest {
+    @Test fun casalSoApareceParaQuemMarcouCasais() {
+        val casal = card("c", kind = Kind.CASAL, g = Gender.HOMEM)
+        assertFalse(Filters.matchesInterest(setOf(Interest.HOMEM, Interest.MULHER), casal))
+        assertTrue(Filters.matchesInterest(setOf(Interest.CASAIS), casal))
+    }
+
+    @Test fun generoSegueOInteresse() {
+        assertTrue(Filters.matchesInterest(setOf(Interest.MULHER), card("a", g = Gender.MULHER)))
+        assertFalse(Filters.matchesInterest(setOf(Interest.HOMEM), card("a", g = Gender.MULHER)))
+        assertTrue(Filters.matchesInterest(setOf(Interest.OUTRO), card("a", g = Gender.OUTRO)))
+    }
+
+    @Test fun filtrosDaGradeSomamSeAoInteresse() {
+        val mine = setOf(Interest.MULHER)
+        val c = card("a", g = Gender.MULHER, a = AgeBand.A26_35, i = Intent.DANCAR)
+        assertTrue(Filters.visibleInGrid(mine, GridFilter(), c))
+        assertTrue(Filters.visibleInGrid(mine, GridFilter(ages = setOf(AgeBand.A26_35), intents = setOf(Intent.DANCAR)), c))
+        assertFalse(Filters.visibleInGrid(mine, GridFilter(ages = setOf(AgeBand.A18_25)), c))
+        assertFalse(Filters.visibleInGrid(mine, GridFilter(intents = setOf(Intent.BEBER)), c))
+    }
+
+    @Test fun diaDaNoiteViraAsSeisHoras() {
+        val tz = -3 * 3600_000L
+        val dia = 20_000L * 86_400_000L
+        val noite = Night.day(dia + 23 * 3600_000L - tz, tz)          // 23h
+        val madrugada = Night.day(dia + 86_400_000L + 3 * 3600_000L - tz, tz) // 3h do dia seguinte
+        val manha = Night.day(dia + 86_400_000L + 7 * 3600_000L - tz, tz)     // 7h do dia seguinte
+        assertEquals(noite, madrugada)
+        assertEquals(noite + 1, manha)
+    }
+
+    @Test fun portaoExigeFotoDoDiaEInteresse() {
+        assertTrue(Gate.canEnter(5, 5, setOf(Interest.HOMEM), true))
+        assertFalse(Gate.canEnter(4, 5, setOf(Interest.HOMEM), true))
+        assertFalse(Gate.canEnter(5, 5, emptySet(), true))
+        assertFalse(Gate.canEnter(5, 5, setOf(Interest.HOMEM), false))
+    }
+}
+
+class SenderBookTest {
+    @Test fun limiteDeTresAtivos() {
+        val c = FakeClock(); val s = SenderBook(c)
+        assertNotNull(s.send("a1", "p1", 5))
+        assertNotNull(s.send("a2", "p2", 5))
+        assertNotNull(s.send("a3", "p3", 5))
+        assertNull(s.send("a4", "p4", 5))
+        assertEquals(3, s.activeCount())
+    }
+
+    @Test fun expirarLiberaVaga() {
+        val c = FakeClock(); val s = SenderBook(c)
+        s.send("a1", "p1", 5); s.send("a2", "p2", 10); s.send("a3", "p3", 15)
+        c.min(5)
+        val dead = s.tick()
+        assertEquals(1, dead.size)
+        assertEquals("a1", dead[0].id)
+        assertNotNull(s.send("a4", "p4", 5))
+    }
+
+    @Test fun tempoDeEsperaSoAceitaCincoDezQuinze() {
+        val s = SenderBook(FakeClock())
+        assertNull(s.send("a1", "p1", 7))
+        assertNotNull(s.send("a1", "p1", 10))
+    }
+
+    @Test fun naoEnviaDoisParaAMesmaPessoa() {
+        val s = SenderBook(FakeClock())
+        assertNotNull(s.send("a1", "p1", 5))
+        assertNull(s.send("a2", "p1", 5))
+    }
+
+    @Test fun tetoPorNoite() {
+        val c = FakeClock(); val s = SenderBook(c)
+        for (i in 0 until Rules.MAX_PER_NIGHT) {
+            assertNotNull(s.send("id$i", "p$i", 5))
+            c.min(5); s.tick()
+        }
+        assertFalse(s.canSend())
+        assertNull(s.send("extra", "pz", 5))
+    }
+
+    @Test fun aceiteDentroDoPrazoAbreAVezDeTocar() {
+        val c = FakeClock(); val s = SenderBook(c)
+        s.send("a1", "p1", 5)
+        c.min(2)
+        assertEquals(AcceptResult.COMPLETE, s.onAccept("a1", 1))
+        assertEquals(OutState.ACEITO, s.get("a1")!!.state)
+    }
+
+    @Test fun aceiteDepoisDoPrazoEIgnorado() {
+        val c = FakeClock(); val s = SenderBook(c)
+        s.send("a1", "p1", 5)
+        c.min(6)
+        assertEquals(AcceptResult.IGNORED, s.onAccept("a1", 1))
+        assertEquals(OutState.EXPIRADO, s.get("a1")!!.state)
+    }
+
+    @Test fun casalPrecisaDosDoisAceites() {
+        val c = FakeClock(); val s = SenderBook(c)
+        s.send("a1", "p1", 10, required = 2)
+        assertEquals(AcceptResult.WAITING_PARTNER, s.onAccept("a1", 1))
+        assertEquals(OutState.ENVIADO, s.get("a1")!!.state)
+        assertEquals(AcceptResult.WAITING_PARTNER, s.onAccept("a1", 1)) // o mesmo membro de novo não conta
+        assertEquals(AcceptResult.COMPLETE, s.onAccept("a1", 2))
+    }
+
+    @Test fun naoTocarEmCincoMinutosExpira() {
+        val c = FakeClock(); val s = SenderBook(c)
+        s.send("a1", "p1", 15)
+        s.onAccept("a1", 1)
+        c.min(6)
+        assertEquals(1, s.tick().size)
+        assertNull(s.enterRole("a1"))
+    }
+
+    @Test fun entrarNoRoleRetiraOsOutrosEBloqueiaNovosEnvios() {
+        val c = FakeClock(); val s = SenderBook(c)
+        s.send("a1", "p1", 15); s.send("a2", "p2", 15); s.send("a3", "p3", 15)
+        s.onAccept("a2", 1)
+        val retirados = s.enterRole("a2")!!
+        assertEquals(setOf("a1", "a3"), retirados.map { it.id }.toSet())
+        assertFalse(s.canSend())
+        s.endRole()
+        s.prune()
+        assertTrue(s.canSend())
+    }
+
+    @Test fun mudarOTempoSoEnquantoPendente() {
+        val c = FakeClock(); val s = SenderBook(c)
+        s.send("a1", "p1", 5)
+        assertTrue(s.changeWait("a1", 15))
+        assertFalse(s.changeWait("a1", 9))
+        c.min(6)
+        assertTrue(s.tick().isEmpty())     // continua válido por causa dos 15 min
+    }
+}
+
+class InboxTest {
+    private fun inc(id: String, from: String, c: FakeClock, waitMin: Int = 5) = Incoming(id, from, c.t, waitMin * 60_000L, 1)
+
+    @Test fun recusarSoApagaOCartao() {
+        val c = FakeClock(); val ib = Inbox(c)
+        assertTrue(ib.onInterest(inc("i1", "p1", c), setOf(Interest.MULHER), card("p1")))
+        assertEquals(1, ib.visible().size)
+        ib.decline("i1")
+        assertTrue(ib.visible().isEmpty())
+    }
+
+    @Test fun cartaoExpiraDezSegundosAntesDoRemetente() {
+        val c = FakeClock(); val ib = Inbox(c)
+        ib.onInterest(inc("i1", "p1", c, 5), setOf(Interest.MULHER), card("p1"))
+        c.sec(289)
+        assertEquals(1, ib.visible().size)
+        c.sec(2)
+        assertTrue(ib.visible().isEmpty())
+    }
+
+    @Test fun foraDoMeuInteresseDescartaEmSilencio() {
+        val c = FakeClock(); val ib = Inbox(c)
+        assertFalse(ib.onInterest(inc("i1", "p1", c), setOf(Interest.HOMEM), card("p1", g = Gender.MULHER)))
+        assertTrue(ib.visible().isEmpty())
+    }
+
+    @Test fun repetidoEBloqueadoNaoEntram() {
+        val c = FakeClock(); val ib = Inbox(c)
+        val mine = setOf(Interest.MULHER)
+        assertTrue(ib.onInterest(inc("i1", "p1", c), mine, card("p1")))
+        assertFalse(ib.onInterest(inc("i1", "p1", c), mine, card("p1")))
+        ib.block("p1")
+        assertTrue(ib.visible().isEmpty())
+        assertFalse(ib.onInterest(inc("i2", "p1", c), mine, card("p1")))
+    }
+
+    @Test fun aceitarLimpaAsOutrasEBarraNovas() {
+        val c = FakeClock(); val ib = Inbox(c)
+        val mine = setOf(Interest.MULHER)
+        ib.onInterest(inc("i1", "p1", c), mine, card("p1"))
+        ib.onInterest(inc("i2", "p2", c), mine, card("p2"))
+        assertNotNull(ib.accept("i2"))
+        assertTrue(ib.visible().isEmpty())
+        assertFalse(ib.onInterest(inc("i3", "p3", c), mine, card("p3")))
+        ib.endRole()
+        assertTrue(ib.onInterest(inc("i4", "p4", c), mine, card("p4")))
+    }
+
+    @Test fun naoAceitaCartaoVencido() {
+        val c = FakeClock(); val ib = Inbox(c)
+        ib.onInterest(inc("i1", "p1", c), setOf(Interest.MULHER), card("p1"))
+        c.min(5)
+        assertNull(ib.accept("i1"))
+    }
+
+    @Test fun retiradaDoRemetenteApagaOCartao() {
+        val c = FakeClock(); val ib = Inbox(c)
+        ib.onInterest(inc("i1", "p1", c), setOf(Interest.MULHER), card("p1"))
+        ib.withdraw("i1")
+        assertTrue(ib.visible().isEmpty())
+    }
+}
+
+class RoleAndIntroTest {
+    @Test fun roleSoEncerraDepoisDeDezMinutos() {
+        val r = RoleSession("r", "p", 0L, true)
+        assertFalse(r.canEnd(9 * 60_000L))
+        assertTrue(r.canEnd(10 * 60_000L))
+        assertFalse(r.shouldAutoEnd(2 * 3600_000L))
+        assertTrue(r.shouldAutoEnd(3 * 3600_000L))
+    }
+
+    @Test fun apresentacaoPrecisaDaAutorizacaoEExpira() {
+        val c = FakeClock(); val b = IntroBook(c)
+        assertTrue(b.add(Intro("x1", "amigoA", "alvo", 0, c.t)))
+        assertFalse(b.add(Intro("x1", "amigoA", "alvo", 0, c.t)))
+        assertNotNull(b.authorize("x1"))
+        assertNull(b.authorize("x1"))            // já usado
+        b.add(Intro("x2", "amigoA", "alvo", 1, c.t))
+        c.min(6)
+        assertNull(b.authorize("x2"))            // venceu
+    }
+
+    @Test fun fichasExistemParaTodaIntencaoESemTextoFora() {
+        for (i in Intent.entries) assertTrue(Fichas.quebraGelo(i).size >= 3)
+        for (t in Tone.entries) assertTrue(Fichas.tom(t).isNotEmpty())
+        assertEquals("Interesse expirado.", Fichas.EXPIRADO)
+    }
+}
