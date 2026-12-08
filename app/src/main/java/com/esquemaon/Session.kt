@@ -40,6 +40,8 @@ object Session {
     /** "Não deu certo": quem passou por isso fica fora do radar até as 06:00. */
     fun offToday() = Prefs.getLong("off_day", -1) == ProfileStore.today()
     fun blockToday() { Prefs.putLong("off_day", ProfileStore.today()); goOff() }
+    /** Libera o radar de novo antes das 06:00 (útil nos testes). */
+    fun clearBlock() { Prefs.putLong("off_day", -1); tick++ }
     @Volatile var foreground = false
 
     fun canGoOn() = !offToday() && Gate.canEnter(if (photoOk()) ProfileStore.today() else -1, ProfileStore.today(), profile.interests, profile.adult) && profile.nick.isNotBlank()

@@ -134,6 +134,12 @@ fun SettingsScreen() {
             SectionTitle("Modo demonstração", Icons.Outlined.Refresh)
             var demoOn by remember { mutableStateOf(Demo.on) }
             Text("Põe pessoas de mentira no seu radar e lugares de mentira no mapa, para você testar interesse, aceite, chat e \"indo/lá\" sozinho. Nada sai do celular.", color = Eo.Text2, fontSize = 13.sp)
+            if (Session.offToday()) {
+                Gap(10)
+                Text("Você saiu do radar hoje (\"Não deu certo\"). Volta sozinho às 06:00.", color = Eo.Danger, fontSize = 13.sp)
+                Gap(6)
+                EoGhostButton("Voltar ao radar agora", { Session.clearBlock(); Toast.makeText(ctx, "Liberado. Aperte Ficar ON.", Toast.LENGTH_LONG).show() }, Modifier.fillMaxWidth())
+            }
             Gap(10)
             if (!demoOn) EoButton("Ligar demonstração", {
                 if (Demo.start()) { demoOn = true; Places.refresh(ctx); Toast.makeText(ctx, "Demonstração ligada. Fique ON no Radar.", Toast.LENGTH_LONG).show() }
