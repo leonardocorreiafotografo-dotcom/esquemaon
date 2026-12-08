@@ -129,10 +129,24 @@ class MeshTest {
         assertTrue(leo.sendMsg(MsgKind.NO))                         // "agora não": acaba para os dois
         assertNull(ana.role); assertNull(leo.role)
         assertTrue("ana:nok" in ev && "leo:nok" in ev)
-        // desistir em qualquer momento também
+        // os dois somem da vista um do outro, mas o radar continua com os outros
+        assertTrue(ana.present().none { it.pseudo == "leo" }); assertTrue(leo.present().none { it.pseudo == "ana" })
+        ana.sendPresence(); leo.sendPresence()
+        assertTrue(ana.present().none { it.pseudo == "leo" }); assertTrue(leo.present().none { it.pseudo == "ana" })
+        val bia = net.add(me("bia", Gender.MULHER, setOf(Interest.HOMEM)), clk); bia.sendPresence(); leo.sendPresence()
+        assertTrue(leo.present().any { it.pseudo == "bia" })
+    }
+
+    @Test fun desistirEmQualquerMomentoTambemEscondeOsDois() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.sendPresence(); leo.sendPresence()
         leo.sendInterest(leo.peers["ana"]!!, 5)
-        val id2 = ana.inbox.visible().firstOrNull()?.id
-        if (id2 != null) { ana.accept(id2); leo.wantToMeet(id2); ana.giveUp(); assertNull(leo.role) }
+        val id = ana.inbox.visible()[0].id; ana.accept(id); leo.wantToMeet(id)
+        ana.giveUp()
+        assertNull(leo.role); assertNull(ana.role)
+        assertTrue(leo.present().none { it.pseudo == "ana" }); assertTrue(ana.present().none { it.pseudo == "leo" })
     }
 
     @Test fun mensagemRepetidaOuForaDeOrdemEIgnorada() {

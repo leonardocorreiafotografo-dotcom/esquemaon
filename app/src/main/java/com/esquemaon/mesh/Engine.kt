@@ -72,6 +72,9 @@ class Engine(
     var expiredNotice = 0L
     var coupleNotice: Pair<String, Long>? = null
     private val coupleAccepted = HashSet<String>()           // hora do último "Interesse expirado."
+    /** Quem encerrou um chamado comigo ('não deu certo'): some da minha vista e eu da dele, só nesta noite. */
+    val hidden = HashSet<String>()
+    var onHide: () -> Unit = {}
     var onChange: () -> Unit = {}
     /** Avisos para a notificação do sistema: "int", "amg", "acc", "go". */
     var onEvent: (String) -> Unit = {}
@@ -84,7 +87,7 @@ class Engine(
 
     fun present(): List<Peer> {
         val now = clock.now()
-        return peers.values.filter { now - it.seenAt < PRESENT_MS }
+        return peers.values.filter { now - it.seenAt < PRESENT_MS && it.pseudo !in hidden }
     }
 
     /** Pessoas que aparecem na minha grade (interesse + filtros); casais aparecem uma vez só. */
@@ -145,7 +148,7 @@ class Engine(
     }
 
     private fun onPres(j: JSONObject) {
-        val p = j.optString("p"); if (p.isEmpty() || p == me.pseudo) return
+        val p = j.optString("p"); if (p.isEmpty() || p == me.pseudo || p in hidden) return
         val dv = j.optString("dv")
         if (dv.isNotEmpty()) {
             if (dv == me.dv) return                                     // eu mesmo com apelido interno antigo
@@ -228,7 +231,7 @@ class Engine(
             "end" -> { if (role?.id == inner.optString("id")) closeRole() }
             "msg" -> onMsg(from, inner)
             "ack" -> role?.msgs?.firstOrNull { it.mid == inner.optString("mid") && it.mine }?.let { it.status = maxOf(it.status, inner.optInt("s", 2)) }
-            "nok" -> if (role?.id == inner.optString("id")) { closeRole(); onEvent("nok") }
+            "nok" -> if (role?.id == inner.optString("id")) { hidePeers(); closeRole(); onEvent("nok") }
             "amg" -> if (intros.add(Intro(inner.optString("id"), from.pseudo, inner.optString("t"), inner.optInt("fi"), clock.now()))) onEvent("amg")
         }
     }
@@ -333,7 +336,7 @@ class Engine(
         val m = ChatMsg(newId(), true, kind, tx, clock.now())
         r.record(m)
         sendToRole(JSONObject().put("k", "msg").put("id", r.id).put("mid", m.mid).put("mk", kind.code).put("t", tx))
-        if (kind == MsgKind.NO) { closeRole(); onEvent("nok") }
+        if (kind == MsgKind.NO) { hidePeers(); closeRole(); onEvent("nok") }
         onChange(); return true
     }
 
@@ -346,7 +349,7 @@ class Engine(
         if (!r.allowed(kind, text, senderAcceptor = !r.iAccepted)) return // fora de ordem: ignora
         r.record(ChatMsg(mid, false, kind, text, clock.now()))
         dm(from, JSONObject().put("k", "ack").put("mid", mid).put("s", 2))   // recebida
-        if (kind == MsgKind.NO) { closeRole(); onEvent("nok") } else onEvent("msg")
+        if (kind == MsgKind.NO) { hidePeers(); closeRole(); onEvent("nok") } else onEvent("msg")
     }
 
     /** A tela do chat está aberta: avisa que as mensagens foram lidas. */
@@ -361,7 +364,7 @@ class Engine(
     fun giveUp() {
         val r = role ?: return
         sendToRole(JSONObject().put("k", "nok").put("id", r.id))
-        closeRole(); onEvent("nok")
+        hidePeers(); closeRole(); onEvent("nok")
     }
 
     /** Só com o ponto combinado. */
@@ -370,6 +373,13 @@ class Engine(
         if (!force && !r.canEnd()) return false
         roleTargets.forEach { t -> peers[t]?.let { dm(it, JSONObject().put("k", "end").put("id", r.id)) } }
         closeRole(); return true
+    }
+
+    private fun hidePeers() {
+        val r = role ?: return
+        val ps = (roleTargets + r.peer).toSet()
+        hidden += ps; ps.forEach { peers.remove(it) }
+        onHide()
     }
 
     private fun closeRole() {

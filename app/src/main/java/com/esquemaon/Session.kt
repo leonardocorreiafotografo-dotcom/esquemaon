@@ -84,7 +84,13 @@ object Session {
         val me = Me(ps, Kind.INDIVIDUAL, Gender.OUTRO, AgeBand.A18_25, Intent.CONVERSAR, "", emptySet(), ByteArray(0), emptyList(), dv = dv)
         val e = Engine(me, kp, Clock { System.currentTimeMillis() }, MeshHub)
         e.onChange = { tick++; checkIncoming() }
-        e.onEvent = { k -> if (k == "nok") blockToday() else { Notify.show(app, k); if (k == "go") goTab = 0 } }
+        val day = ProfileStore.today()
+        if (Prefs.getLong("hidden_day", -1) == day) e.hidden.addAll(Prefs.getString("hidden_list", "").split(",").filter { it.isNotEmpty() })
+        e.onHide = { Prefs.putLong("hidden_day", day); Prefs.putString("hidden_list", e.hidden.joinToString(",")) }
+        e.onEvent = { k ->
+            if (k == "nok") android.widget.Toast.makeText(app, "Encontro encerrado. Vocês não se veem mais esta noite; o radar segue com os outros.", android.widget.Toast.LENGTH_LONG).show()
+            else { Notify.show(app, k); if (k == "go") goTab = 0 }
+        }
         engine = e; started = true
         MeshService.start(app)
         MeshHub.start(app, place?.key ?: Mesh.RADAR_KEY, e)

@@ -129,7 +129,7 @@ fun RoleScreen() {
         androidx.compose.ui.window.Dialog(onDismissRequest = { confirmGiveUp = false }) {
             EoCard(elevated = true) {
                 Text("Não deu certo?", color = Eo.Text, fontSize = 18.sp)
-                Text("O chamado termina para os dois e vocês saem do radar até as 06:00.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                Text("O chamado termina para os dois. Vocês deixam de se ver nesta noite, mas continuam no radar com as outras pessoas.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     EoButton("Encerrar", { confirmGiveUp = false; e.giveUp() })
                     EoGhostButton("Voltar", { confirmGiveUp = false })
