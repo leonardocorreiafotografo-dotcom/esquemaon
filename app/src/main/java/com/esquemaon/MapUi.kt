@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -148,6 +149,7 @@ fun MapScreen() {
 
     val places = Places.nearby
     val pulse by rememberInfiniteTransition(label = "hot").animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "pulse")
+    val dest = places.firstOrNull { it.id == Places.goingId }
     val hot = Places.loc?.let { Geo.hot(places, it.first, it.second) } ?: Geo.hot(places, -27.5954, -48.5480, 1e6)
     val sc = 2.0.pow(zoom - W0) * density
 
@@ -225,6 +227,17 @@ fun MapScreen() {
                     val m = measurer.measure(label, TextStyle(color = Color.White, fontSize = 12.sp))
                     drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y + rad + 2f * density))
                 }
+                // destino marcado: anel roxo e linha pontilhada saindo de mim
+                if (dest != null) {
+                    val dx = (size.width / 2.0 + (Geo.worldX(dest.lng, W0) - cxw) * sc).toFloat(); val dy = (size.height / 2.0 + (Geo.worldY(dest.lat, W0) - cyw) * sc).toFloat()
+                    Places.loc?.let { (la, lo) ->
+                        val x = (size.width / 2.0 + (Geo.worldX(lo, W0) - cxw) * sc).toFloat(); val y = (size.height / 2.0 + (Geo.worldY(la, W0) - cyw) * sc).toFloat()
+                        drawLine(Eo.Friend, Offset(x, y), Offset(dx, dy), strokeWidth = 3f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f * density, 10f * density)))
+                    }
+                    drawCircle(Eo.Friend, 26f * density, Offset(dx, dy), style = Stroke(4f * density))
+                    val m = measurer.measure("Estou indo", TextStyle(color = Color.White, fontSize = 12.sp))
+                    drawText(m, topLeft = Offset(dx - m.size.width / 2f, dy - 26f * density - m.size.height - 4f * density))
+                }
             }
         } else {
             val me = Places.loc
@@ -251,6 +264,13 @@ fun MapScreen() {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 EoGhostButton(if (list) "Ver mapa" else "Ver lista", { list = !list; selected = emptySet() })
                 EoGhostButton("Minha posição", { Places.locate(ctx) { l -> if (l != null) center(l.first, l.second, 15.0) else perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) } })
+            }
+            if (dest != null && !list) Box(
+                Modifier.clip(RoundedCornerShape(20.dp)).background(Eo.Friend.copy(alpha = 0.25f)).clickable { center(dest.lat, dest.lng, 15.0); selected = setOf(dest.id) }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                val d = Places.loc?.let { Geo.distLabel(Geo.km(it.first, it.second, dest.lat, dest.lng)) }
+                Text("Indo para o ponto marcado" + (d?.let { " · $it" } ?: "") + " · toque para ver", color = Color.White, fontSize = 13.sp)
             }
             if (hot.isNotEmpty() && !list) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 hot.forEach { p ->
