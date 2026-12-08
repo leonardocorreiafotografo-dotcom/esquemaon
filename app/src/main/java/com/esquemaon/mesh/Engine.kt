@@ -294,9 +294,9 @@ class Engine(
     }
 
     /** Só depois de 10 min do rolê aberto. */
-    fun endRole(): Boolean {
+    fun endRole(force: Boolean = false): Boolean {
         val r = role ?: return false
-        if (!r.canEnd(clock.now())) return false
+        if (!force && !r.canEnd(clock.now())) return false
         roleTargets.forEach { t -> peers[t]?.let { dm(it, JSONObject().put("k", "end").put("id", r.id)) } }
         closeRole(); return true
     }

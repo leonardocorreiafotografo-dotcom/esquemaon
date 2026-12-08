@@ -138,8 +138,10 @@ private fun RadarScreen() {
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.logo_esquemaon), "EsquemaOn", Modifier.size(34.dp).clip(CircleShape))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(place?.name?.ifBlank { "Lugar" } ?: "Radar", color = Eo.Text, fontSize = 20.sp)
+                Text(place?.name?.ifBlank { "Lugar" } ?: "EsquemaOn", color = Eo.Text, fontSize = 20.sp)
                 val online = MeshState.meshOnline.value
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (online) Icons.Outlined.Bluetooth else Icons.Outlined.BluetoothDisabled, null, tint = if (online) Eo.On else Eo.Danger, modifier = Modifier.size(16.dp))
@@ -173,7 +175,7 @@ private fun RadarScreen() {
         val people = if (on) e.grid(filter) else e.present()
         Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
             MapView(place, people, !on, if (place == null) e.nearbyPlaces() else emptyList(), onOpen = { open = it.pseudo }, onPlace = { placeDlg = it },
-                selfThumb = ProfileStore.thumb(ctx), selfOn = on, onSelf = { Session.goTab = 1 })
+                selfThumb = ProfileStore.thumb(ctx), selfOn = on, onSelf = { Session.goTab = 2 })
             if (!on) Text(
                 if (people.isEmpty()) "Radar ligado. Aperte \"Ficar ON\" para aparecer e ver as fotos de quem estiver por perto."
                 else "Aperte \"Ficar ON\" para ver as fotos.", color = Eo.Text2, fontSize = 14.sp,
@@ -181,7 +183,16 @@ private fun RadarScreen() {
             )
             else if (people.isEmpty()) Text("Ninguém por perto ainda. Quem chegar aparece aqui.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.align(Alignment.Center).padding(32.dp))
         }
-        if (on) Panel()
+        if (on) {
+            val nIn = e.inbox.visible().size + e.intros.pending().size
+            val nOut = e.sender.activeCount()
+            if (nIn > 0 || nOut > 0 || e.inbox.accepted != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                EoButton(
+                    if (nIn > 0) "$nIn recebido(s) · ver agora" else "$nOut interesse(s) aguardando",
+                    { Session.goTab = 1 }, Modifier.fillMaxWidth(), icon = Icons.Outlined.FavoriteBorder, friend = e.intros.pending().isNotEmpty(),
+                )
+            }
+        }
     }
 
     open?.let { id ->
@@ -212,7 +223,7 @@ private fun RadarScreen() {
                 Req("\"Me interesso por\" escolhido", p.interests.isNotEmpty())
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EoButton("Ir ao Perfil", { needProfile = false; Session.goTab = 1 })
+                    EoButton("Ir ao Perfil", { needProfile = false; Session.goTab = 2 })
                     EoGhostButton("Depois", { needProfile = false })
                 }
             }
@@ -294,11 +305,13 @@ private fun MapView(
     val pulse by t.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart), label = "pulse")
     BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)).background(Eo.Bg).border(BorderStroke(1.dp, Eo.Border), RoundedCornerShape(28.dp))) {
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
-            val step = 44.dp.toPx()
-            var gx = 0f
-            while (gx < size.width) { drawLine(Eo.Border.copy(alpha = 0.35f), androidx.compose.ui.geometry.Offset(gx, 0f), androidx.compose.ui.geometry.Offset(gx, size.height)); gx += step }
-            var gy = 0f
-            while (gy < size.height) { drawLine(Eo.Border.copy(alpha = 0.35f), androidx.compose.ui.geometry.Offset(0f, gy), androidx.compose.ui.geometry.Offset(size.width, gy)); gy += step }
+            val step = 22.dp.toPx()
+            var gx = step / 2
+            while (gx < size.width) {
+                var gy = step / 2
+                while (gy < size.height) { drawCircle(Eo.Border, 1.4.dp.toPx(), androidx.compose.ui.geometry.Offset(gx, gy)); gy += step }
+                gx += step
+            }
             val c = androidx.compose.ui.geometry.Offset(size.width / 2, size.height - 84.dp.toPx())
             for (k in 0..2) {
                 val f = (pulse + k / 3f) % 1f
@@ -363,7 +376,7 @@ private fun MapView(
 // ===================================================================== painel de baixo
 
 @Composable
-private fun Panel() {
+fun InboxContent(full: Boolean) {
     val e = Session.engine ?: return
     val now = System.currentTimeMillis()
     val incoming = e.inbox.visible()
@@ -372,9 +385,12 @@ private fun Panel() {
     val accepted = e.inbox.accepted
     val expired = now - e.expiredNotice < 6_000L
     val coupleMsg = e.coupleNotice?.takeIf { now - it.second < 8_000L }?.first
-    if (incoming.isEmpty() && outs.isEmpty() && intros.isEmpty() && accepted == null && !expired && coupleMsg == null) return
+    if (incoming.isEmpty() && outs.isEmpty() && intros.isEmpty() && accepted == null && !expired && coupleMsg == null) {
+        if (full) Text("Nada por aqui ainda. Quando alguém se interessar por você, o cartão aparece aqui.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
+        return
+    }
     Column(
-        Modifier.fillMaxWidth().padding(12.dp).verticalScroll(rememberScrollState()).height(220.dp),
+        Modifier.fillMaxWidth().padding(12.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (coupleMsg != null) Text(coupleMsg, color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
@@ -403,7 +419,7 @@ private fun Panel() {
         for (inc in incoming) {
             val p = e.peers[inc.from]
             val left = inc.waitMs - Rules.RECEIVER_MARGIN_MS - (now - inc.receivedAt)
-            EoCard {
+            EoCard(elevated = true) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(p?.thumb, p?.nick ?: "?", 56.dp, if (inc.viaFriend != null) Eo.Friend else Eo.On)
                     Spacer(Modifier.width(10.dp))
@@ -411,7 +427,7 @@ private fun Panel() {
                         Text("${p?.nick ?: "Alguém"} · ${p?.card?.age?.label ?: ""}", color = Eo.Text, fontSize = 15.sp)
                         Text("${p?.card?.intent?.label ?: ""} · ${fmt(left)}", color = Eo.Text2, fontSize = 13.sp)
                         if (e.me.coupleId.isNotEmpty()) Text(
-                            if (inc.mode == Couple.BOTH) "Interesse no casal. Quem responder primeiro decide." else "Interesse só em você.",
+                            if (inc.mode == Couple.BOTH) "Interesse no casal · vale o que for primeiro: quem responder decide pelos dois." else "Interesse só em você.",
                             color = Eo.Text2, fontSize = 12.sp,
                         )
                         if (inc.viaFriend != null) {
@@ -424,7 +440,7 @@ private fun Panel() {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     EoButton("Quero conhecer", { e.accept(inc.id) }, icon = Icons.Outlined.Check)
-                    EoGhostButton("Dispensar", { e.decline(inc.id) })
+                    EoGhostButton("Descartar", { e.decline(inc.id) }, icon = Icons.Outlined.Close)
                 }
             }
         }
@@ -465,13 +481,13 @@ private fun PeerSheet(peer: Peer, filter: GridFilter, onClose: () -> Unit) {
     Session.tick.let { }
     val group = e.members(peer)
     var wait by remember { mutableStateOf(10) }
-    var mode by remember { mutableStateOf(Couple.BOTH) }
+    var mode by remember { mutableStateOf(Prefs.getInt(Prefs.COUPLE_MODE, Couple.BOTH)) }
     var friendStep by remember { mutableStateOf(0) }      // 0 = nada, 1 = escolher amigo, 2 = escolher ficha
     var friend by remember { mutableStateOf<Peer?>(null) }
     androidx.compose.runtime.LaunchedEffect(peer.pseudo) { group.forEach { e.askPhotos(it, true) } }
 
     Dialog(onDismissRequest = onClose) {
-        EoCard {
+        EoCard(elevated = true) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when (friendStep) {
                     1 -> {
@@ -513,16 +529,20 @@ private fun PeerSheet(peer: Peer, filter: GridFilter, onClose: () -> Unit) {
                             Spacer(Modifier.height(10.dp))
                         }
                         if (group.size > 1) {
+                            Text("CASAL", color = Eo.Bg, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Eo.Text).padding(horizontal = 8.dp, vertical = 2.dp))
+                            Spacer(Modifier.height(6.dp))
                             Text("Casal: gostar de casal define quem aparece. Aqui você escolhe com quem é o interesse. Qualquer um dos dois pode responder primeiro.", color = Eo.Text2, fontSize = 13.sp)
                             Spacer(Modifier.height(6.dp))
-                            ChipGroup(Couple.options(group.map { it.card.gender }), setOf(mode), { Couple.label(it) }, { mode = it })
+                            ChipGroup(Couple.options(group.map { it.card.gender }), setOf(mode.takeIf { it in Couple.options(group.map { g -> g.card.gender }) } ?: Couple.BOTH), { Couple.label(it) }, { mode = it })
                         }
                         Text("Esperar resposta por:", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                         ChipGroup(Rules.WAITS_MIN, setOf(wait), { "$it min" }, { wait = it })
                         Spacer(Modifier.height(10.dp))
                         val can = e.sender.canSend()
+                        Text("Ativos: ${e.sender.activeCount()} de ${Rules.MAX_ACTIVE} · Hoje: ${e.sender.sentTonight} de ${Rules.MAX_PER_NIGHT}", color = Eo.Text2, fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
                         EoButton("Marcar interesse", {
-                            if (e.sendInterest(peer, wait, mode = mode)) { Toast.makeText(ctx, "Interesse enviado.", Toast.LENGTH_SHORT).show(); onClose() }
+                            if (e.sendInterest(peer, wait, mode = if (group.size > 1 && mode in Couple.options(group.map { it.card.gender })) mode else Couple.BOTH)) { Toast.makeText(ctx, "Interesse enviado.", Toast.LENGTH_SHORT).show(); onClose() }
                             else Toast.makeText(ctx, "Não foi possível agora.", Toast.LENGTH_SHORT).show()
                         }, Modifier.fillMaxWidth(), icon = Icons.Outlined.FavoriteBorder, enabled = can)
                         if (!can) Text(

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -97,7 +98,10 @@ fun ProfileScreen() {
                 color = if (ok) Eo.On else Eo.Text2, fontSize = 14.sp,
             )
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { photos.forEachIndexed { i, b -> Avatar(b, "${i + 1}", 72.dp) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                photos.forEachIndexed { i, b -> Avatar(b, "${i + 1}", 72.dp) }
+                repeat(3 - photos.size) { Avatar(null, "+", 72.dp, ring = Eo.Border) }
+            }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 EoButton(if (photos.isEmpty()) "Tirar foto" else "Mais uma", { camPerm.launch(Manifest.permission.CAMERA) }, icon = Icons.Outlined.CameraAlt, enabled = photos.size < 3)
@@ -123,6 +127,18 @@ fun ProfileScreen() {
             OutlinedTextField(p.clothing, { upd { clothing = it.take(120) } }, label = { Text("Como me reconhecer (só aparece depois do aceite)") }, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             EoSwitchRow("Tenho 18 anos ou mais", "O app é só para maiores de idade.", p.adult) { upd { adult = it } }
+        }
+
+        EoCard {
+            SectionTitle("Preferências do encontro", Icons.Outlined.Tune)
+            var cm by remember { mutableIntStateOf(Prefs.getInt(Prefs.COUPLE_MODE, Couple.BOTH)) }
+            var za by remember { mutableStateOf(Prefs.getBool(Prefs.ZONE_AUTO, false)) }
+            Text("Gostar de casais define quem aparece no seu radar. Ao marcar interesse num casal, você escolhe com quem é a interação. Este é o padrão:", color = Eo.Text2, fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            ChipGroup(listOf(Couple.BOTH, Couple.SHE, Couple.HE), setOf(cm), { Couple.label(it) }, { cm = it; Prefs.putInt(Prefs.COUPLE_MODE, it) })
+            Label("Ponto de encontro")
+            ChipGroup(listOf(false, true), setOf(za), { if (it) "Automático" else "Manual" }, { za = it; Prefs.putBool(Prefs.ZONE_AUTO, it) })
+            Text(if (za) "Quando você aceitar, o app já sugere o primeiro ponto do lugar. Dá para trocar." else "Você escolhe o ponto do lugar no rolê.", color = Eo.Text2, fontSize = 12.sp)
         }
 
         EoCard {

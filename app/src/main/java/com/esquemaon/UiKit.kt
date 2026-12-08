@@ -32,12 +32,13 @@ import androidx.compose.ui.unit.sp
 
 /** Bloco (card) padrão: fundo #181A20 com borda sutil #262932. */
 @Composable
-fun EoCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun EoCard(modifier: Modifier = Modifier, elevated: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Eo.Card),
-        border = BorderStroke(1.dp, Eo.Border),
+        colors = CardDefaults.cardColors(containerColor = if (elevated) Eo.Elev else Eo.Card),
+        border = BorderStroke(1.dp, if (elevated) Eo.On.copy(alpha = 0.18f) else Eo.Border),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (elevated) 10.dp else 3.dp),
     ) {
         Column(modifier = Modifier.padding(16.dp), content = content)
     }

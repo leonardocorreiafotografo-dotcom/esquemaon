@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 object Eo {
     val Bg = Color(0xFF0D0E12)
     val Card = Color(0xFF181A20)
+    val Elev = Color(0xFF20232B)      // superfície elevada (folhas, diálogos, item ativo)
     val Border = Color(0xFF262932)
     val On = Color(0xFF00E676)        // destaque "ON" e botões principais (texto escuro #0D0E12)
     val Friend = Color(0xFF7C4DFF)    // destaque "Esquema de Amigo"

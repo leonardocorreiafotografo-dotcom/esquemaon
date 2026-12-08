@@ -38,6 +38,10 @@ fun RoleScreen() {
     val peer = e.peers[r.peer]
     val now = System.currentTimeMillis()
     var recog by remember { mutableStateOf(Session.profile.clothing) }
+    var confirmExit by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(r.id) {
+        if (r.iAccepted && r.zone < 0 && Prefs.getBool(Prefs.ZONE_AUTO, false) && zones.isNotEmpty()) e.updateRole(zone = 0)
+    }
 
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Marcar encontro", color = Eo.Text, fontSize = 24.sp)
@@ -96,6 +100,20 @@ fun RoleScreen() {
 
         val left = Rules.MIN_ROLE_MS - (now - r.startedAt)
         EoButton(if (r.canEnd(now)) "Encerrar encontro" else "Encerrar em ${fmt(left)}", { e.endRole() }, Modifier.fillMaxWidth(), enabled = r.canEnd(now))
+        EoGhostButton("Sair do rolê agora", { confirmExit = true }, Modifier.fillMaxWidth())
+        Text("Se algo não estiver legal, saia a qualquer momento. A outra pessoa só vê que o encontro terminou.", color = Eo.Text2, fontSize = 12.sp)
         Spacer(Modifier.height(24.dp))
+    }
+    if (confirmExit) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { confirmExit = false }) {
+            EoCard(elevated = true) {
+                Text("Sair do rolê?", color = Eo.Text, fontSize = 18.sp)
+                Text("O encontro termina para os dois e você volta ao radar.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EoButton("Sair", { confirmExit = false; e.endRole(force = true) })
+                    EoGhostButton("Ficar", { confirmExit = false })
+                }
+            }
+        }
     }
 }

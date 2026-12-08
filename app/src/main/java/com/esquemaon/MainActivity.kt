@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Settings
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     PLACE("Radar", Icons.Outlined.Place),
+    INBOX("Recebidos", Icons.Outlined.FavoriteBorder),
     PROFILE("Perfil", Icons.Outlined.Person),
     SETTINGS("Ajustes", Icons.Outlined.Settings),
 }
@@ -56,7 +58,12 @@ fun AppRoot() {
                     NavigationBarItem(
                         selected = tab == i,
                         onClick = { tab = i },
-                        icon = { Icon(t.icon, contentDescription = t.label) },
+                        icon = {
+                            val n = if (t == Tab.INBOX) (Session.engine?.let { it.inbox.visible().size + it.intros.pending().size } ?: 0) else 0
+                            androidx.compose.material3.BadgedBox(badge = { if (n > 0) androidx.compose.material3.Badge(containerColor = Eo.On, contentColor = Eo.Bg) { Text("$n") } }) {
+                                Icon(t.icon, contentDescription = t.label)
+                            }
+                        },
                         label = { Text(t.label) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Eo.Bg,
@@ -74,6 +81,7 @@ fun AppRoot() {
             Session.tick.let { }
             if (Session.engine?.role != null) RoleScreen() else when (tabs[tab]) {
                 Tab.PLACE -> PlaceScreen()
+                Tab.INBOX -> InboxScreen()
                 Tab.PROFILE -> ProfileScreen()
                 Tab.SETTINGS -> SettingsScreen()
             }

@@ -130,7 +130,19 @@ fun SettingsScreen() {
 
         // ---------------- Bluetooth e bateria
         EoCard {
-            SectionTitle("Bluetooth e bateria", Icons.Outlined.BatteryChargingFull)
+            SectionTitle("Conexão e bateria", Icons.Outlined.BatteryChargingFull)
+            val online = com.esquemaon.mesh.MeshState.meshOnline.value
+            val err = com.esquemaon.mesh.MeshState.meshError.value
+            Text(
+                when {
+                    !Session.started -> "Radar desligado"
+                    err == "bt.off" -> "Bluetooth desligado: ligue para ver quem está perto"
+                    online -> "Funcionando · ${com.esquemaon.mesh.MeshState.meshNeighbors.intValue} aparelho(s) ao alcance"
+                    else -> "Procurando aparelhos…"
+                },
+                color = if (online) Eo.On else Eo.Text, fontSize = 14.sp,
+            )
+            Gap(6)
             Text(
                 "O app precisa ficar ligado para ver quem está perto. Em vários celulares o Android encerra apps em segundo plano; liberar a otimização de bateria evita isso.",
                 color = Eo.Text2, fontSize = 13.sp,
@@ -186,6 +198,19 @@ fun SettingsScreen() {
                 icon = Icons.Outlined.Delete,
                 modifier = Modifier.fillMaxWidth(),
             )
+        }
+
+        // ---------------- Regras
+        EoCard {
+            SectionTitle("Como funciona", Icons.Outlined.Info)
+            listOf(
+                "Só maiores de 18. Fotos tiradas na hora, que expiram às 06:00.",
+                "Até ${com.esquemaon.core.Rules.MAX_ACTIVE} interesses ativos e ${com.esquemaon.core.Rules.MAX_PER_NIGHT} por noite.",
+                "Recusa e tempo esgotado aparecem igual: \"Interesse expirado.\"",
+                "Roupa e ponto de encontro só aparecem depois do aceite.",
+                "Em casal, vale o que for primeiro: quem responder decide pelos dois.",
+                "Esquema de amigo só sai com a autorização do amigo.",
+            ).forEach { Text("• $it", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp)) }
         }
 
         // ---------------- Sobre
