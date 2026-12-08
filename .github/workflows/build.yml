@@ -1,0 +1,64 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Preparar Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
+          yes | $SDKM --licenses > /dev/null || true
+          $SDKM "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Preparar assinatura de release (se os segredos existirem)
+        env:
+          KS_B64: ${{ secrets.ESQUEMAON_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > app/esquemaon-release.jks
+            echo "Keystore de release decodificada ($(wc -c < app/esquemaon-release.jks) bytes)."
+          else
+            echo "Sem segredo de keystore: release será assinado com a chave de desenvolvimento."
+          fi
+      - name: Testes automáticos (JVM)
+        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
+      - name: Compilar APK
+        env:
+          ESQUEMAON_STORE_FILE: ${{ secrets.ESQUEMAON_KEYSTORE_B64 != '' && 'esquemaon-release.jks' || '' }}
+          ESQUEMAON_STORE_PASSWORD: ${{ secrets.ESQUEMAON_STORE_PASSWORD }}
+          ESQUEMAON_KEY_ALIAS: ${{ secrets.ESQUEMAON_KEY_ALIAS || 'esquemaon' }}
+          ESQUEMAON_KEY_PASSWORD: ${{ secrets.ESQUEMAON_KEY_PASSWORD }}
+        run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
+      - name: Renomear
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk out/EsquemaOn-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk out/EsquemaOn-release.apk
+          CODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
+          NAME=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          echo "{\"code\":$CODE,\"name\":\"$NAME\"}" > out/version.json
+          cat out/version.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EsquemaOn-apk
+          path: out/*.apk
+      - name: Publicar APK em Release (só no branch principal)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest -y --cleanup-tag || true
+          gh release create latest out/*.apk out/version.json -t "EsquemaOn (último build)" -n "Build ${GITHUB_SHA::7}" --latest
