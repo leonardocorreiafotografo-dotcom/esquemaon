@@ -15,6 +15,7 @@ object MeshHub : Wire {
     private var engine: Engine? = null
     private var ctx: Context? = null
     private var store = PacketStore()
+    private var relay: Relay? = null
     private var running = false
     private var bytesToday = 0L
     private var dayStamp = 0L
@@ -38,6 +39,10 @@ object MeshHub : Wire {
         engine = e
         running = true
         transport = MeshTransport(c.applicationContext).also { it.start() }
+        val tok = Prefs.getString("relay_token", "").ifEmpty {
+            ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { b -> "%02x".format(b) }.also { v -> Prefs.putString("relay_token", v) }
+        }
+        relay = Relay(Prefs.getString("relay_url", Relay.DEFAULT_URL), e.me.pseudo, tok) { onFrame(it) }.also { it.start() }
         main.post { lastPresence = System.currentTimeMillis(); e.sendPresence() }
         main.postDelayed(loop, 1000)
     }
@@ -52,17 +57,28 @@ object MeshHub : Wire {
         running = false
         main.removeCallbacks(loop)
         transport?.stop(); transport = null
+        relay?.stop(); relay = null
         engine = null; crypto = null
     }
 
     fun isRunning() = running
+    fun relayOnline() = relay?.connected == true
 
     // ----- chamados pelo Engine (thread principal)
     override fun send(type: Int, json: JSONObject, blob: ByteArray, ephemeral: Boolean) {
         val c = crypto ?: return
         val p = try { c.seal(type, json, blob, ephemeral = ephemeral) } catch (_: Exception) { return }
         store.markSeen(p.idHex)
-        store.keep(p, true)
+        val local = type == Mesh.T_PRES || type == Mesh.T_PLACE           // presença: só Bluetooth, alcance curto
+        val to = json.optString("to")
+        val r = relay
+        if (!local && to.isNotEmpty() && r != null && r.connected) {
+            // ações, fotos e conversa: pela internet, direto ao destinatário; se falhar, cai para o Bluetooth
+            r.send(to, p.encode()) { main.post { store.keep(p, true); transport?.kick() } }
+            return
+        }
+        // presença sai com ttl 1: só quem está ao alcance do Bluetooth vê, e ninguém repassa
+        store.keep(if (local) Packet(p.flags, 1, p.hops, p.id, p.ts, p.body) else p, true)
         transport?.kick()
     }
 

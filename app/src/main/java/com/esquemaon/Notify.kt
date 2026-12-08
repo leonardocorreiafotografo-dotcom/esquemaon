@@ -22,6 +22,7 @@ object Notify {
             "amgint" -> "Te fizeram um esquema" to "Um amigo apresentou alguém pra você. Veja em Recebidos."
             "amg" -> "Pedido de esquema de amigo" to "Um amigo quer te apresentar a alguém. Você decide."
             "acc" -> "Aceitaram seu interesse!" to "Toque em Quero conhecer para marcar o encontro."
+            "msg" -> { if (Session.foreground) return; "Nova mensagem" to "Abra o app para responder o encontro." }
             "go" -> "Encontro confirmado" to "Abra o app para combinar o ponto."
             else -> return
         }

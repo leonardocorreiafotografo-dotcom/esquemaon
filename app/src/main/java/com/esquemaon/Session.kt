@@ -37,7 +37,12 @@ object Session {
     fun photoOk() = ProfileStore.photoOk(app, profile)
 
     /** Só liga com 18+, apelido, foto do dia e "me interesso por" preenchido. */
-    fun canGoOn() = Gate.canEnter(if (photoOk()) ProfileStore.today() else -1, ProfileStore.today(), profile.interests, profile.adult) && profile.nick.isNotBlank()
+    /** "Não deu certo": quem passou por isso fica fora do radar até as 06:00. */
+    fun offToday() = Prefs.getLong("off_day", -1) == ProfileStore.today()
+    fun blockToday() { Prefs.putLong("off_day", ProfileStore.today()); goOff() }
+    @Volatile var foreground = false
+
+    fun canGoOn() = !offToday() && Gate.canEnter(if (photoOk()) ProfileStore.today() else -1, ProfileStore.today(), profile.interests, profile.adult) && profile.nick.isNotBlank()
 
     /** Apelido interno e chaves fixos durante a noite (mesmo reabrindo o app): sem bolinhas fantasmas. */
     private fun nightIdentity(): Triple<String, java.security.KeyPair, String> {
@@ -77,7 +82,7 @@ object Session {
         val me = Me(ps, Kind.INDIVIDUAL, Gender.OUTRO, AgeBand.A18_25, Intent.CONVERSAR, "", emptySet(), ByteArray(0), emptyList(), dv = dv)
         val e = Engine(me, kp, Clock { System.currentTimeMillis() }, MeshHub)
         e.onChange = { tick++; checkIncoming() }
-        e.onEvent = { k -> Notify.show(app, k); if (k == "go") goTab = 0 }
+        e.onEvent = { k -> if (k == "nok") blockToday() else { Notify.show(app, k); if (k == "go") goTab = 0 } }
         engine = e; started = true
         MeshService.start(app)
         MeshHub.start(app, place?.key ?: Mesh.RADAR_KEY, e)

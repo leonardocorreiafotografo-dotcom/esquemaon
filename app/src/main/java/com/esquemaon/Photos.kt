@@ -7,12 +7,12 @@ import android.media.ExifInterface
 import java.io.ByteArrayOutputStream
 import java.io.File
 
-/** Foto tirada na hora pela câmera: vira um quadrado pequeno (192 px, até 9 KB) e uma miniatura (64 px, até 2 KB). Sem EXIF, sem local. */
+/** Foto tirada na hora pela câmera: vira um quadrado de 500 px (até 100 KB) e uma miniatura de 128 px (até 8 KB). Sem EXIF, sem local. */
 object Photos {
-    const val BIG = 192
-    const val BIG_MAX = 9_000
-    const val THUMB = 64
-    const val THUMB_MAX = 2_000
+    const val BIG = 500
+    const val BIG_MAX = 100_000
+    const val THUMB = 128
+    const val THUMB_MAX = 8_000
 
     class Result(val big: ByteArray, val thumb: ByteArray)
 
@@ -38,7 +38,7 @@ object Photos {
 
     private fun squeeze(src: Bitmap, size: Int, max: Int): ByteArray? {
         var s = size
-        while (s >= 32) {
+        while (s >= 64) {
             val b = Bitmap.createScaledBitmap(src, s, s, true)
             var q = 85
             while (q >= 25) {
@@ -47,7 +47,7 @@ object Photos {
                 if (o.size() <= max) return o.toByteArray()
                 q -= 10
             }
-            s -= 16
+            s -= 24
         }
         return null
     }

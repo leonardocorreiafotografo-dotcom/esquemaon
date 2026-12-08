@@ -218,12 +218,29 @@ class InboxTest {
 }
 
 class RoleAndIntroTest {
-    @Test fun roleSoEncerraDepoisDeDezMinutos() {
-        val r = RoleSession("r", "p", 0L, true)
-        assertFalse(r.canEnd(9 * 60_000L))
-        assertTrue(r.canEnd(10 * 60_000L))
-        assertFalse(r.shouldAutoEnd(2 * 3600_000L))
-        assertTrue(r.shouldAutoEnd(3 * 3600_000L))
+    @Test fun chatSegueAsEtapasEOLimiteDe140() {
+        val a = RoleSession("r", "p", 0L, true)       // quem aceitou
+        val s = RoleSession("r", "q", 0L, false)      // quem enviou o interesse
+        assertTrue(a.canSend(MsgKind.ICE)); assertFalse(s.canSend(MsgKind.ICE))
+        assertFalse(a.canSend(MsgKind.TEXT, "oi"))     // antes do quebra-gelo ninguém escreve
+        a.record(ChatMsg("1", true, MsgKind.ICE, "Oi!", 1)); s.record(ChatMsg("1", false, MsgKind.ICE, "Oi!", 1))
+        assertEquals(Stage.REPLY, a.stage)
+        assertFalse(a.canSend(MsgKind.TEXT, "oi"))     // quem aceitou espera a resposta
+        assertFalse(s.canSend(MsgKind.TEXT, "x".repeat(141)))
+        assertFalse(s.canSend(MsgKind.TEXT, "   "))
+        assertTrue(s.canSend(MsgKind.TEXT, "x".repeat(140)))
+        a.record(ChatMsg("2", false, MsgKind.TEXT, "oi", 2)); s.record(ChatMsg("2", true, MsgKind.TEXT, "oi", 2))
+        assertEquals(Stage.TALK, a.stage)
+        assertFalse(a.canSend(MsgKind.ASK))            // precisa escrever também
+        a.record(ChatMsg("3", true, MsgKind.TEXT, "tudo bem?", 3)); s.record(ChatMsg("3", false, MsgKind.TEXT, "tudo bem?", 3))
+        assertTrue(a.canSend(MsgKind.ASK)); assertFalse(s.canSend(MsgKind.ASK))
+        assertFalse(a.canEnd())
+        a.record(ChatMsg("4", true, MsgKind.ASK, "", 4)); s.record(ChatMsg("4", false, MsgKind.ASK, "", 4))
+        assertTrue(s.canSend(MsgKind.YES)); assertFalse(a.canSend(MsgKind.YES))
+        a.record(ChatMsg("5", false, MsgKind.YES, "", 5)); assertEquals(Stage.POINT, a.stage)
+        assertTrue(a.canEnd())
+        val n = RoleSession("r", "p", 0L, true); n.stage = Stage.ASKED
+        n.record(ChatMsg("6", false, MsgKind.NO, "", 6)); assertEquals(Stage.DEAD, n.stage)
     }
 
     @Test fun apresentacaoPrecisaDaAutorizacaoEExpira() {

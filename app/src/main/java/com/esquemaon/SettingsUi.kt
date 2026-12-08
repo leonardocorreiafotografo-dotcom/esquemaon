@@ -148,6 +148,11 @@ fun SettingsScreen() {
                 color = Eo.Text2, fontSize = 13.sp,
             )
             Gap(10)
+            Text(
+                if (com.esquemaon.mesh.MeshHub.relayOnline()) "Internet: conectado ao repasse (ações rápidas)" else "Internet: sem repasse (as ações vão pelo Bluetooth, mais devagar)",
+                color = if (com.esquemaon.mesh.MeshHub.relayOnline()) Eo.On else Eo.Text2, fontSize = 13.sp,
+            )
+            Gap(10)
             EoGhostButton(
                 if (batteryDone) "Otimização de bateria já liberada" else "Liberar otimização de bateria",
                 onClick = { askBattery(ctx); batteryDone = batteryOk(ctx) },

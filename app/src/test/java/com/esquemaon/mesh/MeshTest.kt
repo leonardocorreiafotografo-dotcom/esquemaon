@@ -93,11 +93,72 @@ class MeshTest {
         assertEquals(Tone.BRINCALHAO, leo.role!!.tone)
         assertEquals("camisa vermelha", leo.role!!.peerRecog)
 
-        // não encerra antes de 10 min
-        assertFalse(leo.endRole())
-        clk.t += 10 * 60_000L
-        assertTrue(leo.endRole())
+        // conversa guiada: ana (quem aceitou) abre com o quebra-gelo padrão
+        assertFalse(ana.sendMsg(MsgKind.TEXT, "oi"))
+        assertTrue(ana.sendMsg(MsgKind.ICE, "Bora dançar essa?"))
+        assertEquals(Stage.REPLY, leo.role!!.stage)
+        assertFalse(ana.sendMsg(MsgKind.TEXT, "e aí"))             // espera a resposta
+        assertTrue(leo.sendMsg(MsgKind.TEXT, "Bora! Onde você tá?"))
+        assertTrue(ana.sendMsg(MsgKind.TEXT, "perto do palco"))
+        assertTrue(leo.sendMsg(MsgKind.TEXT, "já vou"))
+        assertTrue(ana.sendMsg(MsgKind.ASK))
+        // enviada -> recebida -> lida
+        val m = ana.role!!.msgs.first()
+        assertEquals(2, m.status)
+        leo.markRead()
+        assertEquals(3, m.status)
+        assertFalse(ana.endRole())                                  // sem ponto combinado não encerra
+        assertTrue(leo.sendMsg(MsgKind.YES))
+        assertEquals(Stage.POINT, ana.role!!.stage)
+        assertTrue(leo.sendMsg(MsgKind.TEXT, "x".repeat(140)))
+        assertFalse(leo.sendMsg(MsgKind.TEXT, "x".repeat(141)))
+        assertTrue(ana.endRole())
+        assertNull(ana.role); assertNull(leo.role)                  // os dois voltam ao radar
+    }
+
+    @Test fun naoDeuCertoFechaParaOsDoisEAvisa() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.sendPresence(); leo.sendPresence()
+        val ev = ArrayList<String>(); ana.onEvent = { ev += "ana:$it" }; leo.onEvent = { ev += "leo:$it" }
+        leo.sendInterest(leo.peers["ana"]!!, 5)
+        val id = ana.inbox.visible()[0].id; ana.accept(id); leo.wantToMeet(id)
+        ana.sendMsg(MsgKind.ICE, "oi"); leo.sendMsg(MsgKind.TEXT, "oi"); ana.sendMsg(MsgKind.TEXT, "e aí"); leo.sendMsg(MsgKind.TEXT, "tudo")
+        ana.sendMsg(MsgKind.ASK)
+        assertTrue(leo.sendMsg(MsgKind.NO))                         // "agora não": acaba para os dois
         assertNull(ana.role); assertNull(leo.role)
+        assertTrue("ana:nok" in ev && "leo:nok" in ev)
+        // desistir em qualquer momento também
+        leo.sendInterest(leo.peers["ana"]!!, 5)
+        val id2 = ana.inbox.visible().firstOrNull()?.id
+        if (id2 != null) { ana.accept(id2); leo.wantToMeet(id2); ana.giveUp(); assertNull(leo.role) }
+    }
+
+    @Test fun mensagemRepetidaOuForaDeOrdemEIgnorada() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.sendPresence(); leo.sendPresence()
+        leo.sendInterest(leo.peers["ana"]!!, 5)
+        val id = ana.inbox.visible()[0].id; ana.accept(id); leo.wantToMeet(id)
+        ana.sendMsg(MsgKind.ICE, "oi")
+        assertEquals(1, leo.role!!.msgs.size)
+        ana.role!!.stage = Stage.ICE                                // força reenvio do ICE (fora de ordem para o leo)
+        ana.sendMsg(MsgKind.ICE, "oi de novo")
+        assertEquals(1, leo.role!!.msgs.size)
+    }
+
+    @Test fun fotoGrandeChegaEmPedacos() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val big = ByteArray(95_000) { (it % 251).toByte() }
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)).also { it.photos = listOf(big, ByteArray(30_000) { 7 }) }, clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.sendPresence(); leo.sendPresence()
+        leo.askPhotos(leo.peers["ana"]!!, true)
+        assertEquals(2, leo.peers["ana"]!!.photos.size)
+        assertTrue(leo.peers["ana"]!!.photos[0].contentEquals(big))
+        assertEquals(30_000, leo.peers["ana"]!!.photos[1].size)
     }
 
     @Test fun interesseForaDoInteresseDoRemetenteNaoApareceNemRespondeNada() {

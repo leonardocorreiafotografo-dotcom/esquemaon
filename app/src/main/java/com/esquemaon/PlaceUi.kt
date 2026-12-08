@@ -165,6 +165,7 @@ private fun RadarScreen() {
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
             if (on) EoGhostButton("ON · Visível no local", { Session.goOff() }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Check)
+            else if (Session.offToday()) EoGhostButton("Você saiu do radar hoje · volta às 06:00", { }, Modifier.fillMaxWidth(), enabled = false)
             else EoButton("Ficar ON", { if (Session.canGoOn()) Session.goOn() else needProfile = true }, Modifier.fillMaxWidth())
         }
         if (place == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {

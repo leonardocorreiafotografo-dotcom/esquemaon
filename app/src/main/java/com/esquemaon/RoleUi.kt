@@ -1,33 +1,40 @@
 package com.esquemaon
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.esquemaon.core.*
 
-/** Tela exclusiva de marcar encontro: fichas, local, tom e "como me reconhecer". Só fecha ao encerrar. */
+/** Chamado em formato de conversa (estilo WhatsApp): quebra-gelo → resposta → papo → "bora agora?" → ponto de encontro. */
 @Composable
 fun RoleScreen() {
     Session.tick.let { }
@@ -36,82 +43,96 @@ fun RoleScreen() {
     val place = Session.place
     val zones = place?.withZonesOrDefault() ?: Fichas.zonasPadrao
     val peer = e.peers[r.peer]
-    val now = System.currentTimeMillis()
-    var recog by remember { mutableStateOf(Session.profile.clothing) }
-    var confirmExit by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(r.id) {
-        if (r.iAccepted && r.zone < 0 && Prefs.getBool(Prefs.ZONE_AUTO, false) && zones.isNotEmpty()) e.updateRole(zone = 0)
+    var text by remember { mutableStateOf("") }
+    var confirmGiveUp by remember { mutableStateOf(false) }
+    val list = rememberLazyListState()
+    val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+
+    LaunchedEffect(r.msgs.size, Session.tick) {
+        e.markRead()
+        if (r.msgs.isNotEmpty()) list.animateScrollToItem(r.msgs.size - 1)
     }
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Marcar encontro", color = Eo.Text, fontSize = 24.sp)
-        EoCard {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(peer?.thumb, peer?.nick ?: "?", 64.dp)
-                Spacer(Modifier.width(12.dp))
-                Column {
-                    Text(peer?.nick ?: "Seu encontro", color = Eo.Text, fontSize = 18.sp)
-                    Text(peer?.card?.intent?.label ?: "", color = Eo.Text2, fontSize = 13.sp)
-                    if (r.acceptedBy.isNotEmpty()) {
-                        val who = if (r.acceptedBy == e.me.pseudo) "você" else (e.peers[r.acceptedBy]?.nick?.ifBlank { null } ?: "o par")
-                        Text("Aceitou primeiro: $who", color = Eo.On, fontSize = 13.sp)
+    val canText = r.allowed(MsgKind.TEXT, "x", r.iAccepted)
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().background(Eo.Card).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Avatar(peer?.thumb, peer?.nick ?: "?", 44.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(peer?.nick ?: "Seu encontro", color = Eo.Text, fontSize = 17.sp)
+                Text(peer?.card?.intent?.label ?: "", color = Eo.Text2, fontSize = 12.sp)
+            }
+            EoGhostButton("Não deu certo", { confirmGiveUp = true })
+        }
+
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            item { Spacer(Modifier.padding(2.dp)) }
+            items(r.msgs.toList(), key = { it.mid }) { m ->
+                val label = when (m.kind) {
+                    MsgKind.ASK -> "Bora se encontrar agora?"
+                    MsgKind.YES -> "Bora!"
+                    MsgKind.NO -> "Agora não"
+                    else -> m.text
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (m.mine) Arrangement.End else Arrangement.Start) {
+                    Column(
+                        Modifier.widthIn(max = 280.dp).clip(RoundedCornerShape(14.dp))
+                            .background(if (m.mine) Eo.On.copy(alpha = 0.22f) else Eo.Elev).padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Text(label, color = Eo.Text, fontSize = 15.sp)
+                        Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                            Text(fmt.format(java.util.Date(m.ts)), color = Eo.Text2, fontSize = 10.sp)
+                            if (m.mine) {
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (m.status >= 2) "✓✓" else "✓", color = if (m.status >= 3) Eo.On else Eo.Text2, fontSize = 11.sp)
+                            }
+                        }
                     }
                 }
             }
         }
 
-        EoCard {
-            SectionTitle("Quebra-gelo", Icons.Outlined.Send)
-            val me = e.me.intent
-            Fichas.quebraGelo(me).forEachIndexed { i, t ->
-                EoGhostButton(if (r.ice == i) "✓ $t" else t, { e.updateRole(ice = i) }, Modifier.fillMaxWidth().padding(vertical = 3.dp))
+        Column(Modifier.fillMaxWidth().background(Eo.Card).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (r.stage) {
+                Stage.ICE -> if (r.iAccepted) {
+                    Text("Escolha o quebra-gelo:", color = Eo.Text2, fontSize = 12.sp)
+                    Fichas.quebraGelo(e.me.intent).forEach { t -> EoGhostButton(t, { e.sendMsg(MsgKind.ICE, t) }, Modifier.fillMaxWidth()) }
+                } else Text("Aguardando o quebra-gelo de ${peer?.nick ?: "quem aceitou"}…", color = Eo.Text2, fontSize = 13.sp)
+                Stage.REPLY -> if (r.iAccepted) Text("Aguardando a resposta…", color = Eo.Text2, fontSize = 13.sp)
+                Stage.TALK -> if (r.iAccepted && r.canSend(MsgKind.ASK)) EoButton("Bora se encontrar agora?", { e.sendMsg(MsgKind.ASK) }, Modifier.fillMaxWidth())
+                Stage.ASKED -> if (!r.iAccepted) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EoButton("Bora!", { e.sendMsg(MsgKind.YES) }, Modifier.weight(1f))
+                    EoGhostButton("Agora não", { e.sendMsg(MsgKind.NO) }, Modifier.weight(1f))
+                } else Text("Aguardando a resposta…", color = Eo.Text2, fontSize = 13.sp)
+                Stage.POINT -> {
+                    if (r.iAccepted) ChipGroup(zones.indices.toList(), setOf(r.zone), { zones[it] }, { e.updateRole(zone = it) })
+                    else if (r.zone >= 0) Text("Ponto: ${zones.getOrElse(r.zone) { "—" }}", color = Eo.On, fontSize = 15.sp)
+                    else Text("Definam o ponto de encontro por aqui.", color = Eo.Text2, fontSize = 13.sp)
+                    EoButton("Encerrar e voltar ao radar", { e.endRole() }, Modifier.fillMaxWidth())
+                }
+                Stage.DEAD -> { }
             }
-            if (r.peerIce >= 0) {
-                Spacer(Modifier.height(8.dp))
-                Text("${peer?.nick ?: "Ela(e)"}: ${Fichas.quebraGelo(peer?.card?.intent ?: me).getOrElse(r.peerIce) { "" }}", color = Eo.On, fontSize = 14.sp)
-            }
-        }
-
-        EoCard {
-            SectionTitle("Onde e como", Icons.Outlined.LocationOn)
-            if (r.iAccepted) {
-                Text("Você escolhe o ponto e o jeito de chegar.", color = Eo.Text2, fontSize = 13.sp)
-                Spacer(Modifier.height(6.dp))
-                ChipGroup(zones.indices.toList(), setOf(r.zone), { zones[it] }, { e.updateRole(zone = it) })
-                Spacer(Modifier.height(6.dp))
-                ChipGroup(Tone.entries, setOfNotNull(r.tone), { it.label }, { e.updateRole(tone = it) })
-            } else {
-                if (r.zone < 0) Text("Aguardando a pessoa escolher o ponto…", color = Eo.Text2, fontSize = 14.sp)
-                else Text("Ponto: ${zones.getOrElse(r.zone) { "—" }}", color = Eo.On, fontSize = 16.sp)
-                r.tone?.let { Text(Fichas.tom(it), color = Eo.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp)) }
-            }
-        }
-
-        EoCard {
-            SectionTitle("Como me reconhecer", Icons.Outlined.Check)
-            OutlinedTextField(recog, { recog = it.take(120) }, label = { Text("Ex.: camisa vermelha, perto do bar") }, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            EoGhostButton(if (r.myRecog.isNotEmpty()) "Enviado ✓" else "Enviar", { e.updateRole(recog = recog) }, enabled = recog.isNotBlank())
-            if (r.peerRecog.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text("${peer?.nick ?: "A pessoa"}: ${r.peerRecog}", color = Eo.On, fontSize = 14.sp)
+            if (canText) Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    text, { text = it.take(Rules.MAX_TEXT) }, Modifier.weight(1f),
+                    placeholder = { Text("Mensagem") }, colors = eoFieldColors(), maxLines = 3,
+                    supportingText = { Text("${text.length}/${Rules.MAX_TEXT}", color = Eo.Text2, fontSize = 10.sp) },
+                )
+                IconButton(onClick = { if (e.sendMsg(MsgKind.TEXT, text)) text = "" }, enabled = text.isNotBlank()) {
+                    Icon(Icons.Outlined.Send, contentDescription = "Enviar", tint = if (text.isNotBlank()) Eo.On else Eo.Text2)
+                }
             }
         }
-
-        val left = Rules.MIN_ROLE_MS - (now - r.startedAt)
-        EoButton(if (r.canEnd(now)) "Encerrar encontro" else "Encerrar em ${fmt(left)}", { e.endRole() }, Modifier.fillMaxWidth(), enabled = r.canEnd(now))
-        EoGhostButton("Sair do rolê agora", { confirmExit = true }, Modifier.fillMaxWidth())
-        Text("Se algo não estiver legal, saia a qualquer momento. A outra pessoa só vê que o encontro terminou.", color = Eo.Text2, fontSize = 12.sp)
-        Spacer(Modifier.height(24.dp))
     }
-    if (confirmExit) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { confirmExit = false }) {
+    if (confirmGiveUp) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { confirmGiveUp = false }) {
             EoCard(elevated = true) {
-                Text("Sair do rolê?", color = Eo.Text, fontSize = 18.sp)
-                Text("O encontro termina para os dois e você volta ao radar.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                Text("Não deu certo?", color = Eo.Text, fontSize = 18.sp)
+                Text("O chamado termina para os dois e vocês saem do radar até as 06:00.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EoButton("Sair", { confirmExit = false; e.endRole(force = true) })
-                    EoGhostButton("Ficar", { confirmExit = false })
+                    EoButton("Encerrar", { confirmGiveUp = false; e.giveUp() })
+                    EoGhostButton("Voltar", { confirmGiveUp = false })
                 }
             }
         }

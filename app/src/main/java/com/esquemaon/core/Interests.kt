@@ -11,6 +11,7 @@ object Rules {
     const val RECEIVER_MARGIN_MS = 10_000L         // quem recebe expira 10 s antes de quem enviou
     const val MIN_ROLE_MS = 10 * 60_000L           // só dá para encerrar o rolê 10 min depois de abrir
     const val AUTO_END_MS = 3 * 3600_000L          // encerramento automático
+    const val MAX_TEXT = 140                       // texto do chat do rolê
     const val INTRO_TTL_MS = 5 * 60_000L           // pedido de apresentação vale 5 min
 }
 
@@ -193,7 +194,38 @@ class RoleSession(
     var peerRecog: String = ""
     var ended: Boolean = false
 
-    fun canEnd(now: Long): Boolean = now - startedAt >= Rules.MIN_ROLE_MS
+    // ---- conversa guiada (estilo WhatsApp): ICE -> REPLY -> TALK -> ASKED -> POINT
+    var stage: Stage = Stage.ICE
+    val msgs = ArrayList<ChatMsg>()
+
+    private fun byAcceptor(m: ChatMsg) = m.mine == iAccepted
+
+    /** A mensagem é permitida agora? [senderAcceptor] = quem manda é quem aceitou. */
+    fun allowed(kind: MsgKind, text: String, senderAcceptor: Boolean): Boolean = when (kind) {
+        MsgKind.ICE -> stage == Stage.ICE && senderAcceptor
+        MsgKind.TEXT -> text.isNotBlank() && text.length <= Rules.MAX_TEXT &&
+            ((stage == Stage.REPLY && !senderAcceptor) || stage == Stage.TALK || stage == Stage.POINT)
+        MsgKind.ASK -> stage == Stage.TALK && senderAcceptor &&
+            msgs.any { byAcceptor(it) && it.kind == MsgKind.TEXT } && msgs.any { !byAcceptor(it) && it.kind == MsgKind.TEXT }
+        MsgKind.YES, MsgKind.NO -> stage == Stage.ASKED && !senderAcceptor
+    }
+
+    fun canSend(kind: MsgKind, text: String = ""): Boolean = allowed(kind, text, iAccepted)
+
+    fun record(m: ChatMsg) {
+        msgs += m
+        stage = when {
+            m.kind == MsgKind.ICE -> Stage.REPLY
+            m.kind == MsgKind.TEXT && stage == Stage.REPLY -> Stage.TALK
+            m.kind == MsgKind.ASK -> Stage.ASKED
+            m.kind == MsgKind.YES -> Stage.POINT
+            m.kind == MsgKind.NO -> Stage.DEAD
+            else -> stage
+        }
+    }
+
+    /** Só dá para encerrar com o ponto combinado; "não deu certo" é outro botão. */
+    fun canEnd(now: Long = 0L): Boolean = stage == Stage.POINT
     fun shouldAutoEnd(now: Long): Boolean = now - startedAt >= Rules.AUTO_END_MS
 }
 
@@ -225,4 +257,16 @@ class IntroBook(private val clock: Clock) {
 
     fun decline(id: String) { items.remove(id) }
     fun tick() { val now = clock.now(); items.values.removeAll { now - it.createdAt >= Rules.INTRO_TTL_MS } }
+}
+
+enum class MsgKind(val code: Int) {
+    ICE(1), TEXT(2), ASK(3), YES(4), NO(5);
+    companion object { fun of(c: Int): MsgKind? = entries.firstOrNull { it.code == c } }
+}
+
+enum class Stage { ICE, REPLY, TALK, ASKED, POINT, DEAD }
+
+/** Mensagem do rolê. status: 1 enviada, 2 recebida, 3 lida. */
+class ChatMsg(val mid: String, val mine: Boolean, val kind: MsgKind, val text: String, val ts: Long) {
+    var status: Int = if (mine) 1 else 2
 }

@@ -31,6 +31,7 @@ class Peer(val pseudo: String, var card: CardInfo, var phrase: String, var pk: S
     var photos: MutableList<ByteArray> = ArrayList()
     var nick: String = ""
     var dv: String = ""
+    val parts = HashMap<Int, Array<ByteArray?>>()   // fotos grandes chegam em pedaços
     var photosAsked = 0L
     var thumbAsked = 0L
 }
@@ -46,6 +47,7 @@ class Engine(
     private val wire: Wire,
 ) {
     companion object {
+        const val CHUNK = 12_000
         const val PRESENT_MS = 90_000L
         const val PROXIMITY_MS = 3 * 60_000L
         private val rnd = SecureRandom()
@@ -166,7 +168,11 @@ class Engine(
             wire.send(Mesh.T_FOTOS, JSONObject().put("f", me.pseudo).put("to", to).put("w", "t").put("i", 0).put("n", 1), me.thumb, true)
         } else {
             me.photos.forEachIndexed { i, b ->
-                wire.send(Mesh.T_FOTOS, JSONObject().put("f", me.pseudo).put("to", to).put("w", "f").put("i", i).put("n", me.photos.size), b, true)
+                val k = (b.size + CHUNK - 1) / CHUNK
+                for (c in 0 until k) {
+                    wire.send(Mesh.T_FOTOS, JSONObject().put("f", me.pseudo).put("to", to).put("w", "f").put("i", i)
+                        .put("n", me.photos.size).put("c", c).put("k", k), b.copyOfRange(c * CHUNK, minOf(b.size, (c + 1) * CHUNK)), true)
+                }
             }
         }
     }
@@ -174,11 +180,16 @@ class Engine(
     private fun onFotos(j: JSONObject, blob: ByteArray) {
         if (j.optString("to") != me.pseudo) return
         val p = peers[j.optString("f")] ?: return
-        if (j.optString("w") == "t") p.thumb = blob
-        else {
-            val i = j.optInt("i")
+        if (j.optString("w") == "t") { p.thumb = blob; return }
+        val i = j.optInt("i"); val k = j.optInt("k", 1).coerceIn(1, 20); val c = j.optInt("c", 0)
+        if (c !in 0 until k || i !in 0..2) return
+        val arr = p.parts.getOrPut(i) { arrayOfNulls(k) }
+        if (arr.size != k) return
+        arr[c] = blob
+        if (arr.all { it != null }) {
+            val out = java.io.ByteArrayOutputStream(); arr.forEach { out.write(it!!) }
             while (p.photos.size <= i) p.photos.add(ByteArray(0))
-            p.photos[i] = blob
+            p.photos[i] = out.toByteArray(); p.parts.remove(i)
         }
     }
 
@@ -215,6 +226,9 @@ class Engine(
             "go" -> if (inbox.accepted?.id == inner.optString("id") || inner.optString("id") in coupleAccepted) startRole(inner.optString("id"), from.pseudo, false, null, null, inner.optString("by"))
             "rol" -> onRol(inner)
             "end" -> { if (role?.id == inner.optString("id")) closeRole() }
+            "msg" -> onMsg(from, inner)
+            "ack" -> role?.msgs?.firstOrNull { it.mid == inner.optString("mid") && it.mine }?.let { it.status = maxOf(it.status, inner.optInt("s", 2)) }
+            "nok" -> if (role?.id == inner.optString("id")) { closeRole(); onEvent("nok") }
             "amg" -> if (intros.add(Intro(inner.optString("id"), from.pseudo, inner.optString("t"), inner.optInt("fi"), clock.now()))) onEvent("amg")
         }
     }
@@ -307,10 +321,53 @@ class Engine(
         onChange()
     }
 
-    /** Só depois de 10 min do rolê aberto. */
+    // ---------------------------------------------------------------- chat do rolê
+
+    private fun sendToRole(inner: JSONObject) { roleTargets.forEach { t -> peers[t]?.let { dm(it, inner) } } }
+
+    /** Manda uma mensagem do chat (respeita as etapas e os 140 caracteres). */
+    fun sendMsg(kind: MsgKind, text: String = ""): Boolean {
+        val r = role ?: return false
+        val tx = if (kind == MsgKind.TEXT || kind == MsgKind.ICE) text.trim() else ""
+        if (!r.canSend(kind, tx)) return false
+        val m = ChatMsg(newId(), true, kind, tx, clock.now())
+        r.record(m)
+        sendToRole(JSONObject().put("k", "msg").put("id", r.id).put("mid", m.mid).put("mk", kind.code).put("t", tx))
+        if (kind == MsgKind.NO) { closeRole(); onEvent("nok") }
+        onChange(); return true
+    }
+
+    private fun onMsg(from: Peer, j: JSONObject) {
+        val r = role ?: return
+        if (j.optString("id") != r.id) return
+        val kind = MsgKind.of(j.optInt("mk")) ?: return
+        val mid = j.optString("mid"); val text = j.optString("t")
+        if (r.msgs.any { it.mid == mid }) return                         // repetida: ignora
+        if (!r.allowed(kind, text, senderAcceptor = !r.iAccepted)) return // fora de ordem: ignora
+        r.record(ChatMsg(mid, false, kind, text, clock.now()))
+        dm(from, JSONObject().put("k", "ack").put("mid", mid).put("s", 2))   // recebida
+        if (kind == MsgKind.NO) { closeRole(); onEvent("nok") } else onEvent("msg")
+    }
+
+    /** A tela do chat está aberta: avisa que as mensagens foram lidas. */
+    fun markRead() {
+        val r = role ?: return
+        val unread = r.msgs.filter { !it.mine && it.status < 3 }
+        if (unread.isEmpty()) return
+        unread.forEach { it.status = 3; roleTargets.forEach { t -> peers[t]?.let { p -> dm(p, JSONObject().put("k", "ack").put("mid", it.mid).put("s", 3)) } } }
+    }
+
+    /** "Não deu certo": o chamado acaba para os dois e os dois saem do radar neste dia. */
+    fun giveUp() {
+        val r = role ?: return
+        sendToRole(JSONObject().put("k", "nok").put("id", r.id))
+        closeRole(); onEvent("nok")
+    }
+
+    /** Só com o ponto combinado. */
     fun endRole(force: Boolean = false): Boolean {
         val r = role ?: return false
-        if (!force && !r.canEnd(clock.now())) return false
+        if (!force && !r.canEnd()) return false
         roleTargets.forEach { t -> peers[t]?.let { dm(it, JSONObject().put("k", "end").put("id", r.id)) } }
         closeRole(); return true
     }
