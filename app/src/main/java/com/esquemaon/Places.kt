@@ -29,6 +29,8 @@ object Places {
     var nearby by mutableStateOf<List<NearPlace>>(emptyList())
     var loc by mutableStateOf<Pair<Double, Double>?>(null)
     var goingId by mutableStateOf(Prefs.getString("going_id", ""))
+    var dest by mutableStateOf<Pair<Double, Double>?>(Prefs.getString("dest", "").split(",").let { if (it.size == 2) it[0].toDoubleOrNull()?.let { a -> it[1].toDoubleOrNull()?.let { b -> a to b } } else null })
+    private var inId = ""
     var loading by mutableStateOf(false)
     var error by mutableStateOf("")
     private val io = Executors.newFixedThreadPool(2)
@@ -91,18 +93,45 @@ object Places {
         locate(c) { l ->
             val (lat, lng) = l ?: loc ?: (-27.5954 to -48.5480)
             call("GET", "/v1/places?lat=$lat&lng=$lng&r=40", onBody = { b -> nearby = Geo.parse(b); loading = false },
-                onFail = { loading = false; error = "Sem conexão com o servidor." })
+                onFail = { m -> loading = false; error = if (m.contains("404")) "Servidor desatualizado: atualize o servidor na VPS." else "Sem conexão com o servidor." })
         }
     }
 
-    fun setGoing(p: NearPlace) { goingId = p.id; Prefs.putString("going_id", p.id); here(p.id, "going"); bump() }
-    fun cancelGoing() { val id = goingId; if (id.isEmpty()) return; goingId = ""; Prefs.putString("going_id", ""); here(id, "out"); bump() }
+    private fun setDest(lat: Double, lng: Double) { dest = lat to lng; Prefs.putString("dest", "$lat,$lng") }
 
-    /** Quem está no lugar (ON e dentro do grupo) é contado como "lá"; a casa renova o lugar no mapa. */
+    /** Marca um lugar já existente como destino. */
+    fun setGoing(p: NearPlace) { goingId = p.id; Prefs.putString("going_id", p.id); setDest(p.lat, p.lng); here(p.id, "going", cellExtra(p.lat, p.lng)); bump() }
+
+    /** Marca qualquer ponto do mapa como destino (vira uma célula de ~110 m). */
+    fun setGoingAt(lat: Double, lng: Double) {
+        val c = Geo.cell(lat, lng)
+        goingId = c.first; Prefs.putString("going_id", c.first); setDest(c.second.toDouble(), c.third.toDouble())
+        here(c.first, "going", "&la=${c.second}&lo=${c.third}"); bump()
+    }
+
+    fun cancelGoing() {
+        val id = goingId; if (id.isEmpty()) return
+        goingId = ""; dest = null; Prefs.putString("going_id", ""); Prefs.putString("dest", ""); here(id, "out"); bump()
+    }
+
+    private fun cellExtra(lat: Double, lng: Double): String { val c = Geo.cell(lat, lng); return "&la=${c.second}&lo=${c.third}" }
+
+    /** A cada minuto: com ON e GPS, conta você como "lá" na sua célula (ou no lugar da casa); renova o "indo". */
     fun beat() {
+        if (hasPerm(Session.app)) locate(Session.app) { beatNow() } else beatNow()
+    }
+
+    private fun beatNow() {
         val pl: Place? = Session.place
-        if (pl != null && Session.on && pl.hasGps) here(pl.mapId, "in")
-        else if (goingId.isNotEmpty()) here(goingId, "going")
+        val l = loc
+        val d = dest
+        val arrived = Session.on && l != null && d != null && Geo.km(l.first, l.second, d.first, d.second) < 0.15
+        if (Session.on && pl != null && pl.hasGps) { inId = pl.mapId; here(inId, "in") }
+        else if (Session.on && l != null) { val c = Geo.cell(l.first, l.second); inId = c.first; here(c.first, "in", "&la=${c.second}&lo=${c.third}") }
+        if (goingId.isNotEmpty()) {
+            val extra = d?.let { cellExtra(it.first, it.second) } ?: ""
+            if (arrived) here(goingId, "in", extra) else here(goingId, "going", extra)
+        }
         val h = Session.engine?.hosting
         if (h != null && h.hasGps) register(h)
     }
@@ -112,7 +141,8 @@ object Places {
         here(h.mapId, "reg", "&lat=${h.lat}&lng=${h.lng}&n=" + java.net.URLEncoder.encode(h.name.take(40), "UTF-8"))
     }
 
-    fun left(p: Place?) { if (p != null && p.hasGps) here(p.mapId, "out") }
+    /** Saiu do radar: deixa de contar como "lá". */
+    fun leave() { if (inId.isNotEmpty()) { here(inId, "out"); inId = "" } }
 
     private fun bump() { Session.tick++ }
 }

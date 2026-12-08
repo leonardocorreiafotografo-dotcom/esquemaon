@@ -346,3 +346,12 @@ class HotTest {
         assertEquals(listOf("b", "c"), h.map { it.id })     // A tem 7, D está longe
     }
 }
+
+class CellTest {
+    @Test fun celulaBateComOServidor() {
+        val c = Geo.cell(-27.5003, -48.4001)
+        assertEquals("-27.500", c.second); assertEquals("-48.400", c.third)
+        assertEquals("dbdc7ed5cee6", c.first)               // mesmo valor calculado pelo servidor (Node)
+        assertEquals(c.first, Geo.cell(-27.5004, -48.3996).first)
+    }
+}

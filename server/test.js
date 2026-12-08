@@ -64,6 +64,15 @@ server.listen(0, '127.0.0.1', async () => {
   lst = JSON.parse((await req(port, 'GET', `/v1/places?lat=-27.6&lng=-48.5`)).body.toString()); assert.strictEqual(lst[0].in, 1);
   lst = JSON.parse((await req(port, 'GET', `/v1/places?lat=10&lng=10&r=30`)).body.toString()); assert.strictEqual(lst.length, 0);   // longe
   r = await req(port, 'POST', `/v1/here?p=cccccccc&t=${tokC}&id=${id}&s=reg&lat=999&lng=0&n=x`); assert.strictEqual(r.statusCode, 400);
+  // ponto da comunidade: só aparece com 2+ pessoas, id precisa bater com a célula
+  const cid = require('crypto').createHash('sha256').update('EOCELL|-27.500|-48.400').digest('hex').slice(0, 12);
+  r = await req(port, 'POST', `/v1/here?p=cccccccc&t=${tokC}&id=${cid}&s=going&la=-27.500&lo=-48.400`); assert.strictEqual(r.statusCode, 204);
+  lst = JSON.parse((await req(port, 'GET', `/v1/places?lat=-27.5&lng=-48.4`)).body.toString()); assert.ok(!lst.some((x) => x.id === cid));   // 1 pessoa: invisível
+  r = await req(port, 'POST', `/v1/here?p=dddddddd&t=${tokD}&id=${cid}&s=in&la=-27.500&lo=-48.400`); assert.strictEqual(r.statusCode, 204);
+  lst = JSON.parse((await req(port, 'GET', `/v1/places?lat=-27.5&lng=-48.4`)).body.toString());
+  const cp = lst.find((x) => x.id === cid); assert.ok(cp); assert.strictEqual(cp.in, 1); assert.strictEqual(cp.go, 1);
+  r = await req(port, 'POST', `/v1/here?p=cccccccc&t=${tokC}&id=aaaaaaaaaaaa&s=going&la=-27.500&lo=-48.400`); assert.strictEqual(r.statusCode, 400);  // id falso
+  console.log('hash-js', cid);
   // limite de ritmo
   let last = 0;
   for (let i = 0; i < 70; i++) { r = await req(port, 'POST', `/v1/send?to=aaaaaaaa&p=bbbbbbbb&t=${tokB}`, pkt); last = r.statusCode; }

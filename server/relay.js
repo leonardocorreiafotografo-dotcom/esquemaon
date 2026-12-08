@@ -5,6 +5,7 @@
  *   GET  /v1/stream?p=<apelido>&t=<segredo>      fluxo de eventos (SSE): cada "data:" é um pacote em base64
  *   POST /v1/send?to=<apelido>&p=<eu>&t=<segredo> corpo = bytes do pacote (até 24 KB)
  *   POST /v1/here?p&t&id&s=reg|in|going|out[&lat&lng&n]  presença anônima num lugar (reg cria/renova o lugar)
+ *     (in/going num lugar que não existe: com &la=&lo= cria um ponto da comunidade de ~110 m)
  *   GET  /v1/places?lat&lng&r=<km>                       lugares perto com contagem (sem nenhuma identificação)
  *   GET  /health
  */
@@ -70,6 +71,9 @@ function push(to, d) {
   return false;
 }
 
+const CELL = /^-?\d{1,3}\.\d{3}$/;
+const cellId = (la, lo) => crypto.createHash('sha256').update(`EOCELL|${la}|${lo}`).digest('hex').slice(0, 12);
+
 function setPresence(id, p, s) {
   const old = whereIs.get(p);
   if (old && old !== id) { const o = places.get(old); if (o) o.who.delete(p); whereIs.delete(p); }
@@ -77,6 +81,7 @@ function setPresence(id, p, s) {
   if (!pl) return false;
   if (s === 'out') { pl.who.delete(p); whereIs.delete(p); return true; }
   pl.who.set(p, { s, at: Date.now() }); whereIs.set(p, id);
+  if (pl.c) pl.at = Date.now();
   return true;
 }
 
@@ -122,6 +127,15 @@ const server = http.createServer((req, res) => {
       pl.n = n; pl.lat = Math.round(lat * 1e5) / 1e5; pl.lng = Math.round(lng * 1e5) / 1e5; pl.at = Date.now();
       res.writeHead(204); return res.end();
     }
+    if ((s === 'in' || s === 'going') && !places.has(id)) {
+      // ponto da comunidade: célula de ~110 m criada por quem está lá ou está indo; só aparece com 2+ pessoas
+      const la = u.searchParams.get('la'), lo = u.searchParams.get('lo');
+      if (!CELL.test(la || '') || !CELL.test(lo || '')) return bad(res, 404, 'lugar');
+      const lat = parseFloat(la), lng = parseFloat(lo);
+      if (!(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) || id !== cellId(la, lo)) return bad(res, 400, 'id');
+      if (places.size >= MAX_PLACES) return bad(res, 503, 'cheio');
+      places.set(id, { id, n: 'Ponto', lat, lng, at: Date.now(), c: true, who: new Map() });
+    }
     if (!setPresence(id, p, s)) return bad(res, 404, 'lugar');
     res.writeHead(204); return res.end();
   }
@@ -136,6 +150,7 @@ const server = http.createServer((req, res) => {
       if (now - pl.at > PLACE_TTL_MS) { places.delete(id); continue; }
       if (km(lat, lng, pl.lat, pl.lng) > r) continue;
       const c = counts(pl, now);
+      if (pl.c && c.i + c.g < 2) continue;                       // ninguém aparece sozinho no mapa
       out.push({ id, n: pl.n, lat: pl.lat, lng: pl.lng, in: c.i, go: c.g });
     }
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -187,6 +202,7 @@ setInterval(() => {                                // bate-coração e limpeza
     queued -= q.length - keep.length;
     if (keep.length) queues.set(p, keep); else queues.delete(p);
   }
+  for (const [id, pl] of places) if (pl.c && counts(pl, now).i + counts(pl, now).g === 0 && now - pl.at > 3600_000) places.delete(id);
   for (const [p, o] of owners) if (now - o.at > OWNER_TTL_MS) owners.delete(p);
   for (const [p, r] of rate) if (now - r.t > RATE_WINDOW_MS) rate.delete(p);
   for (const [k, r] of ipRate) if (now - r.t > 60_000) ipRate.delete(k);

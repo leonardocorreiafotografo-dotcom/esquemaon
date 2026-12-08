@@ -34,6 +34,13 @@ object Geo {
     fun placeId(key: String): String =
         java.security.MessageDigest.getInstance("SHA-256").digest("EOPID|$key".toByteArray()).take(6).joinToString("") { "%02x".format(it) }
 
+    /** Célula de ~110 m: o mapa nunca mostra a posição exata de ninguém. Devolve (id, lat, lng) com 3 casas. */
+    fun cell(lat: Double, lng: Double): Triple<String, String, String> {
+        val la = String.format(java.util.Locale.US, "%.3f", lat); val lo = String.format(java.util.Locale.US, "%.3f", lng)
+        val id = java.security.MessageDigest.getInstance("SHA-256").digest("EOCELL|$la|$lo".toByteArray()).take(6).joinToString("") { "%02x".format(it) }
+        return Triple(id, la, lo)
+    }
+
     fun km(aLat: Double, aLng: Double, bLat: Double, bLng: Double): Double {
         val r = PI / 180
         val x = (bLat - aLat) * r
