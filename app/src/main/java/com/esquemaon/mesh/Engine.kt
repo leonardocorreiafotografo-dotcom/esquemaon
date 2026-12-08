@@ -98,6 +98,14 @@ class Engine(
         }
     }
 
+    /** Atualiza quem está perto sem desligar nada: esquece quem sumiu, pede de novo as fotos que faltam e anuncia de novo. */
+    fun refreshPeers() {
+        val now = clock.now()
+        peers.values.removeAll { now - it.seenAt > PRESENT_MS }
+        if (visible) present().filter { it.thumb == null }.forEach { it.thumbAsked = 0L; askPhotos(it, false) }
+        sendPresence(); onChange()
+    }
+
     fun members(p: Peer): List<Peer> =
         if (p.coupleId.isEmpty()) listOf(p) else present().filter { it.coupleId == p.coupleId }.sortedBy { it.member }
 

@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.BluetoothDisabled
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
@@ -157,6 +158,7 @@ private fun RadarScreen() {
                     )
                 }
             }
+            IconButton(onClick = { Session.refreshRadar() }) { Icon(Icons.Outlined.Refresh, "Atualizar pessoas por perto", tint = Eo.Text2) }
             if (on) IconButton(onClick = { showFilter = !showFilter }) { Icon(Icons.Outlined.Tune, "Filtros", tint = if (showFilter) Eo.On else Eo.Text2) }
             if (place == null) {
                 IconButton(onClick = { scan.launch(ScanOptions().setPrompt("Aponte para o QR do lugar").setBeepEnabled(false).setOrientationLocked(false)) }) { Icon(Icons.Outlined.QrCodeScanner, "Ler QR do lugar", tint = Eo.Text2) }

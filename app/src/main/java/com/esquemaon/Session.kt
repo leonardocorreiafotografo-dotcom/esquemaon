@@ -88,7 +88,7 @@ object Session {
         if (Prefs.getLong("hidden_day", -1) == day) e.hidden.addAll(Prefs.getString("hidden_list", "").split(",").filter { it.isNotEmpty() })
         e.onHide = { Prefs.putLong("hidden_day", day); Prefs.putString("hidden_list", e.hidden.joinToString(",")) }
         e.onEvent = { k ->
-            if (k == "nok") android.widget.Toast.makeText(app, "Encontro encerrado. Vocês não se veem mais esta noite; o radar segue com os outros.", android.widget.Toast.LENGTH_LONG).show()
+            if (k == "nok") { android.widget.Toast.makeText(app, "Encontro encerrado. Vocês não se veem mais esta noite; o radar segue com os outros.", android.widget.Toast.LENGTH_LONG).show(); refreshRadar() }
             else { Notify.show(app, k); if (k == "go") goTab = 0 }
         }
         engine = e; started = true
@@ -110,6 +110,9 @@ object Session {
 
     /** Depois de mudar o perfil com ON ligado, atualiza o que os outros veem. */
     fun refreshMe() { val e = engine ?: return; if (on) { fillMe(e, profile); e.sendPresence() } }
+
+    /** Atualiza as pessoas por perto sem sair do radar nem mexer no ON/OFF. */
+    fun refreshRadar() { val e = engine ?: return; MeshHub.refreshRadar(); e.refreshPeers(); tick++ }
 
     fun joinPlace(p: Place) {
         val e = engine ?: return

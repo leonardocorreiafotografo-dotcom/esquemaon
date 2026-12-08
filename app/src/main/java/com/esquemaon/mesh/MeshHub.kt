@@ -103,6 +103,9 @@ object MeshHub : Wire {
     fun onLinkUp() { main.post { lastPresence = System.currentTimeMillis(); engine?.sendPresence() } }
     fun presenceNow() = onLinkUp()
 
+    /** Atualizar o radar: reinicia a busca de Bluetooth (se parada há mais de 30 s) e anuncia na hora. */
+    fun refreshRadar() { transport?.refresh(); onLinkUp() }
+
     /** Repassar pacotes de outros: respeita "só carregando" e o limite diário dos Ajustes. */
     private fun allowForeign(): Boolean {
         val c = ctx ?: return true

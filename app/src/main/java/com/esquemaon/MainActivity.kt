@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
-    override fun onResume() { super.onResume(); Session.foreground = true }
+    override fun onResume() { super.onResume(); Session.foreground = true; if (Session.started) Session.refreshRadar() }
     override fun onPause() { super.onPause(); Session.foreground = false }
 
     override fun onNewIntent(intent: android.content.Intent) {

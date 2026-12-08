@@ -252,6 +252,24 @@ class MeshTest {
         assertFalse(leo.cancelInterest(id))
     }
 
+    @Test fun naoDeuCertoEscondeOsDoisMasORadarSegueComOsOutros() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val bia = net.add(me("bia", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        listOf(ana, bia, leo).forEach { it.sendPresence() }
+        leo.sendInterest(leo.peers["ana"]!!, 5)
+        val id = ana.inbox.visible()[0].id; ana.accept(id)
+        assertNotNull(leo.role)
+        leo.giveUp()
+        assertNull(ana.role); assertNull(leo.role)
+        listOf(ana, bia, leo).forEach { it.sendPresence() }
+        assertEquals(listOf("bia"), leo.grid(GridFilter()).map { it.pseudo })   // leo não vê ana, vê bia
+        assertTrue(ana.grid(GridFilter()).isEmpty())                            // ana não vê leo
+        leo.refreshPeers()
+        assertTrue(leo.sendInterest(leo.peers["bia"]!!, 5))                     // novos interesses seguem funcionando
+    }
+
     @Test fun goDeEstranhoNaoAbreEncontro() {
         val clk = Clk(); val net = Net(MeshCrypto("n"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
