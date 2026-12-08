@@ -65,7 +65,9 @@ class Engine(
     /** Se este aparelho é a casa: anuncia o lugar no radar. */
     var hosting: Place? = null
     val places = LinkedHashMap<String, Pair<Place, Long>>()
-    var expiredNotice = 0L           // hora do último "Interesse expirado."
+    var expiredNotice = 0L
+    var coupleNotice: Pair<String, Long>? = null
+    private val coupleAccepted = HashSet<String>()           // hora do último "Interesse expirado."
     var onChange: () -> Unit = {}
 
     private val pub = E2E.pubToString(keys.public)
@@ -184,11 +186,20 @@ class Engine(
         when (inner.optString("k")) {
             "int" -> onInterest(from, inner)
             "acc" -> {
-                val r = sender.onAccept(inner.optString("id"), inner.optInt("m", 1))
-                if (r == AcceptResult.IGNORED) return
+                // vale o primeiro que responder; respostas repetidas ou atrasadas são ignoradas
+                val r = sender.onAccept(inner.optString("id"), 1)
+                if (r == AcceptResult.COMPLETE) sender.get(inner.optString("id"))?.acceptedBy = from.pseudo
+            }
+            "tkn" -> {
+                // meu par já respondeu: o cartão some daqui sem nada ir para quem enviou
+                if (me.coupleId.isNotEmpty() && from.coupleId == me.coupleId && inbox.visible().any { it.id == inner.optString("id") }) {
+                    inbox.withdraw(inner.optString("id"))
+                    if (inner.optInt("d") != 1) coupleAccepted += inner.optString("id")
+                    coupleNotice = (if (inner.optInt("d") == 1) "Seu par dispensou." else "Seu par já aceitou.") to clock.now()
+                }
             }
             "ret" -> inbox.withdraw(inner.optString("id"))
-            "go" -> startRole(inner.optString("id"), from.pseudo, false, inner.optJSONArray("w")?.let { a -> (0 until a.length()).map { a.getString(it) } })
+            "go" -> if (inbox.accepted?.id == inner.optString("id") || inner.optString("id") in coupleAccepted) startRole(inner.optString("id"), from.pseudo, false, null, null, inner.optString("by"))
             "rol" -> onRol(inner)
             "end" -> { if (role?.id == inner.optString("id")) closeRole() }
             "amg" -> intros.add(Intro(inner.optString("id"), from.pseudo, inner.optString("t"), inner.optInt("fi"), clock.now()))
@@ -201,20 +212,22 @@ class Engine(
         val wait = j.optInt("w", 5)
         if (wait !in Rules.WAITS_MIN) return
         val via = j.optString("via").ifEmpty { null }
-        val inc = Incoming(j.optString("id"), from.pseudo, clock.now(), wait * 60_000L, j.optInt("m", 1), via, j.optInt("fi", -1))
+        val inc = Incoming(j.optString("id"), from.pseudo, clock.now(), wait * 60_000L, j.optInt("m", 1), via, j.optInt("fi", -1), j.optInt("md", 0))
         inbox.onInterest(inc, me.interests, from.card)
     }
 
     // ---------------------------------------------------------------- ações do usuário
 
-    /** Demonstrar interesse (em casal vai para os dois membros). Devolve false se não pôde. */
-    fun sendInterest(target: Peer, waitMin: Int, viaFriend: String? = null, ficha: Int = -1): Boolean {
+    /** Demonstrar interesse. Num casal, [mode] diz com quem (Couple.BOTH / SHE / HE). Devolve false se não pôde. */
+    fun sendInterest(target: Peer, waitMin: Int, viaFriend: String? = null, ficha: Int = -1, mode: Int = Couple.BOTH): Boolean {
         if (clock.now() - target.seenAt > PRESENT_MS) return false     // só quem está no radar agora
         val group = members(target)
+        val chosen = Couple.pick(group.map { it.card.gender }, if (group.size > 1) mode else Couple.BOTH).map { group[it] }
         val id = newId()
-        val o = sender.send(id, target.pseudo, waitMin, required = if (group.size > 1) 2 else 1, viaFriend = viaFriend) ?: return false
-        group.forEachIndexed { idx, p ->
-            dm(p, JSONObject().put("k", "int").put("id", o.id).put("w", waitMin).put("m", if (group.size > 1) p.member else 1)
+        val o = sender.send(id, target.pseudo, waitMin, required = 1, viaFriend = viaFriend) ?: return false
+        o.recipients = chosen.map { it.pseudo }; o.mode = if (group.size > 1) mode else Couple.BOTH
+        chosen.forEach { p ->
+            dm(p, JSONObject().put("k", "int").put("id", o.id).put("w", waitMin).put("md", o.mode)
                 .apply { if (viaFriend != null) put("via", viaFriend).put("fi", ficha) })
         }
         onChange(); return true
@@ -227,25 +240,34 @@ class Engine(
         val inc = inbox.accept(id) ?: return false
         val from = peers[inc.from] ?: return false
         dm(from, JSONObject().put("k", "acc").put("id", id).put("m", if (me.coupleId.isNotEmpty()) me.member else 1))
+        tellPartner(id, false)
         onChange(); return true
     }
 
-    fun decline(id: String) { inbox.decline(id); onChange() }       // silêncio total
+    /** Recusar é só apagar o cartão; o par (se houver) também deixa de ver, e a primeira decisão vale. */
+    fun decline(id: String) { inbox.decline(id); tellPartner(id, true); onChange() }
+
+    private fun tellPartner(id: String, discard: Boolean) {
+        if (me.coupleId.isEmpty()) return
+        present().filter { it.coupleId == me.coupleId }.forEach { p ->
+            dm(p, JSONObject().put("k", "tkn").put("id", id).put("d", if (discard) 1 else 0))
+        }
+    }
 
     /** Quem enviou toca em "Quero conhecer": abre o rolê dos dois lados e retira os outros interesses. */
     fun wantToMeet(id: String): Boolean {
         val o = sender.get(id) ?: return false
         val withdrawn = sender.enterRole(id) ?: return false
         for (w in withdrawn) peers[w.target]?.let { t -> members(t).forEach { dm(it, JSONObject().put("k", "ret").put("id", w.id)) } }
-        val targets = members(peers[o.target] ?: return false)
-        targets.forEach { dm(it, JSONObject().put("k", "go").put("id", id)) }
-        startRole(id, o.target, true, null, targets.map { it.pseudo })
+        val targets = o.recipients.mapNotNull { peers[it] }.ifEmpty { members(peers[o.target] ?: return false) }
+        targets.forEach { dm(it, JSONObject().put("k", "go").put("id", id).put("by", o.acceptedBy)) }
+        startRole(id, o.acceptedBy.ifEmpty { o.target }, true, null, targets.map { it.pseudo }, o.acceptedBy)
         onChange(); return true
     }
 
-    private fun startRole(id: String, peer: String, iStarted: Boolean, others: List<String>?, targets: List<String>? = null) {
+    private fun startRole(id: String, peer: String, iStarted: Boolean, others: List<String>?, targets: List<String>? = null, by: String = "") {
         if (role != null) return
-        role = RoleSession(id, peer, clock.now(), !iStarted)
+        role = RoleSession(id, peer, clock.now(), !iStarted).also { it.acceptedBy = by }
         roleTargets = targets ?: (listOf(peer) + (others ?: emptyList())).distinct()
         inbox.resetNight()
     }

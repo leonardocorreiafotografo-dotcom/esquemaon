@@ -270,3 +270,17 @@ class PlaceTest {
         assertEquals(Fichas.zonasPadrao, Place("k".repeat(16), "x", emptyList(), 1).withZonesOrDefault())
     }
 }
+
+class CoupleModeTest {
+    @Test fun opcoesDependemDosGeneros() {
+        assertEquals(listOf(0, 1, 2), Couple.options(listOf(Gender.MULHER, Gender.HOMEM)))
+        assertEquals(listOf(0), Couple.options(listOf(Gender.MULHER, Gender.MULHER)))
+        assertEquals(listOf(0, 2), Couple.options(listOf(Gender.OUTRO, Gender.HOMEM)))
+    }
+    @Test fun escolheOMembroCerto() {
+        val g = listOf(Gender.HOMEM, Gender.MULHER)
+        assertEquals(listOf(1), Couple.pick(g, Couple.SHE))
+        assertEquals(listOf(0), Couple.pick(g, Couple.HE))
+        assertEquals(listOf(0, 1), Couple.pick(g, Couple.BOTH))
+    }
+}

@@ -109,22 +109,70 @@ class MeshTest {
         assertTrue(ana.inbox.visible().isEmpty())       // ana só se interessa por mulheres: some sem aviso
     }
 
-    @Test fun casalPrecisaDosDois() {
+    @Test fun casalValeOPrimeiroQueResponder() {
         val clk = Clk(); val net = Net(MeshCrypto("n"))
         val c1 = net.add(me("c1", Gender.MULHER, setOf(Interest.HOMEM), Kind.CASAL, "cc", 1), clk)
         val c2 = net.add(me("c2", Gender.HOMEM, setOf(Interest.HOMEM), Kind.CASAL, "cc", 2), clk)
         val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.CASAIS)), clk)
         listOf(c1, c2, leo).forEach { it.sendPresence() }
         assertEquals(1, leo.grid(GridFilter()).size)    // casal aparece uma vez
-        assertTrue(leo.sendInterest(leo.grid(GridFilter())[0], 10))
+        assertEquals(listOf(Couple.BOTH, Couple.SHE, Couple.HE), Couple.options(listOf(Gender.MULHER, Gender.HOMEM)))
+        assertTrue(leo.sendInterest(leo.grid(GridFilter())[0], 10, mode = Couple.BOTH))
         val id = c1.inbox.visible()[0].id
         assertEquals(1, c2.inbox.visible().size)
-        c1.accept(id)
-        assertEquals(OutState.ENVIADO, leo.sender.get(id)!!.state)   // falta o outro
-        c2.accept(id)
+        c2.accept(id)                                   // o par aceitou primeiro
         assertEquals(OutState.ACEITO, leo.sender.get(id)!!.state)
+        assertEquals("c2", leo.sender.get(id)!!.acceptedBy)
+        assertTrue(c1.inbox.visible().isEmpty())        // o outro vê que o par já respondeu
+        assertNotNull(c1.coupleNotice)
+        assertEquals(AcceptResult.IGNORED, leo.sender.onAccept(id, 1))   // resposta repetida é ignorada
         assertTrue(leo.wantToMeet(id))
-        assertNotNull(c1.role); assertNotNull(c2.role)
+        assertNotNull(c1.role); assertNotNull(c2.role)  // um único encontro, os dois no mesmo
+        assertEquals("c2", c1.role!!.acceptedBy)
+        assertEquals("c2", leo.role!!.acceptedBy)
+    }
+
+    @Test fun casalDescarteDoPrimeiroTambemValeParaOPar() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val c1 = net.add(me("c1", Gender.MULHER, setOf(Interest.HOMEM), Kind.CASAL, "cc", 1), clk)
+        val c2 = net.add(me("c2", Gender.HOMEM, setOf(Interest.HOMEM), Kind.CASAL, "cc", 2), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.CASAIS)), clk)
+        listOf(c1, c2, leo).forEach { it.sendPresence() }
+        leo.sendInterest(leo.grid(GridFilter())[0], 10)
+        val id = c1.inbox.visible()[0].id
+        val antes = net.sentTypes.size
+        c1.decline(id)
+        assertTrue(c2.inbox.visible().isEmpty())
+        assertEquals(OutState.ENVIADO, leo.sender.get(id)!!.state)       // quem enviou não fica sabendo
+        assertEquals(antes + 1, net.sentTypes.size)                      // só o aviso ao par, nada para quem enviou
+    }
+
+    @Test fun soComElaSoChegaParaElaEOEncontroNaoVaiParaOOutro() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ela = net.add(me("ela", Gender.MULHER, setOf(Interest.HOMEM), Kind.CASAL, "cc", 1), clk)
+        val ele = net.add(me("ele", Gender.HOMEM, setOf(Interest.HOMEM), Kind.CASAL, "cc", 2), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.CASAIS)), clk)
+        listOf(ela, ele, leo).forEach { it.sendPresence() }
+        assertTrue(leo.sendInterest(leo.grid(GridFilter())[0], 10, mode = Couple.SHE))
+        assertEquals(1, ela.inbox.visible().size)
+        assertEquals(0, ele.inbox.visible().size)
+        assertEquals(Couple.SHE, ela.inbox.visible()[0].mode)
+        val id = ela.inbox.visible()[0].id
+        ela.accept(id); leo.wantToMeet(id)
+        assertNotNull(ela.role); assertNull(ele.role)
+    }
+
+    @Test fun goDeEstranhoNaoAbreEncontro() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.sendPresence(); leo.sendPresence()
+        leo.sendInterest(leo.peers["ana"]!!, 5)
+        val id = ana.inbox.visible()[0].id
+        // ana ainda não aceitou: um "go" forjado não deve abrir encontro
+        leo.sender.onAccept(id, 1)
+        leo.wantToMeet(id)
+        assertNull(ana.role)
     }
 
     @Test fun esquemaDeAmigoPrecisaDaAutorizacaoDeB() {

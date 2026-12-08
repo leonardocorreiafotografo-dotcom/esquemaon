@@ -84,3 +84,27 @@ object Gate {
     fun canEnter(photoDay: Long, today: Long, interests: Set<Interest>, adult: Boolean): Boolean =
         adult && interests.isNotEmpty() && photoDay == today
 }
+
+/** Com quem o interesse em um casal acontece. */
+object Couple {
+    const val BOTH = 0      // com o casal (conjunto)
+    const val SHE = 1       // só com ela
+    const val HE = 2        // só com ele
+
+    /** Opções disponíveis: "só ela / só ele" só existem quando há exatamente uma mulher / um homem no casal. */
+    fun options(genders: List<Gender>): List<Int> {
+        val o = arrayListOf(BOTH)
+        if (genders.count { it == Gender.MULHER } == 1) o += SHE
+        if (genders.count { it == Gender.HOMEM } == 1) o += HE
+        return o
+    }
+
+    fun label(mode: Int) = when (mode) { SHE -> "Só com ela"; HE -> "Só com ele"; else -> "Com o casal" }
+
+    /** Índices (na ordem dos membros) que recebem o interesse. */
+    fun pick(genders: List<Gender>, mode: Int): List<Int> = when (mode) {
+        SHE -> genders.indexOf(Gender.MULHER).takeIf { it >= 0 }?.let { listOf(it) } ?: genders.indices.toList()
+        HE -> genders.indexOf(Gender.HOMEM).takeIf { it >= 0 }?.let { listOf(it) } ?: genders.indices.toList()
+        else -> genders.indices.toList()
+    }
+}

@@ -28,6 +28,9 @@ class Outgoing(
     var state: OutState = OutState.ENVIADO
     val accepted: MutableSet<Int> = HashSet()
     var acceptedAt: Long = 0L
+    var acceptedBy: String = ""          // quem, do casal, respondeu primeiro
+    var recipients: List<String> = emptyList()
+    var mode: Int = 0
     var roleAt: Long = 0L
 }
 
@@ -120,6 +123,7 @@ class Incoming(
     val member: Int,                 // qual cópia (1 ou 2) se eu sou parte de um casal
     val viaFriend: String? = null,
     val introFicha: Int = -1,
+    val mode: Int = 0,               // Couple.BOTH / SHE / HE (só vale se eu sou de um casal)
 )
 
 /** Lado de quem recebe: cartões que expiram sozinhos, sem resposta. Recusar = apagar o cartão. */
@@ -182,6 +186,7 @@ class RoleSession(
 ) {
     var zone: Int = -1
     var tone: Tone? = null
+    var acceptedBy: String = ""
     var ice: Int = -1
     var peerIce: Int = -1
     var myRecog: String = ""

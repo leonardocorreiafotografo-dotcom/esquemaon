@@ -89,11 +89,11 @@ fun ProfileScreen() {
         Text("Meu perfil da noite", color = Eo.Text, fontSize = 24.sp)
 
         EoCard {
-            SectionTitle("Foto do dia", Icons.Outlined.CameraAlt)
+            SectionTitle("Fotos da noite", Icons.Outlined.CameraAlt)
             val photos = remember(rev) { ProfileStore.photos(ctx) }
             val ok = ProfileStore.photoOk(ctx, p)
             Text(
-                if (ok) "Foto de hoje pronta (${photos.size}/3). Amanhã ela some e você tira outra." else "Tire uma foto agora, direto da câmera. Sem galeria.",
+                if (ok) "Fotos de hoje prontas (${photos.size}/3). Elas expiram às 06:00 e você tira outras na próxima noite." else "Até 3 fotos tiradas agora, direto da câmera, sem galeria. Expiram às 06:00.",
                 color = if (ok) Eo.On else Eo.Text2, fontSize = 14.sp,
             )
             Spacer(Modifier.height(10.dp))
@@ -112,12 +112,12 @@ fun ProfileScreen() {
             OutlinedTextField(p.phrase, { upd { phrase = it.take(60) } }, label = { Text("Frase de efeito") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(12.dp))
             Label("Gênero (você define)")
-            ChipGroup(Gender.entries, setOf(p.gender), { it.label }, { upd { gender = it } })
+            ChipGroup(listOf(Gender.HOMEM, Gender.MULHER, Gender.OUTRO), setOf(p.gender), { it.label }, { upd { gender = it } })
             Label("Faixa de idade")
             ChipGroup(AgeBand.entries, setOf(p.age), { it.label }, { upd { age = it } })
             Label("Quero nesse momento")
             ChipGroup(Intent.entries, setOf(p.intent), { it.label }, { upd { intent = it } })
-            Label("Me interesso por (só você sabe)")
+            Label(if (p.interests.isEmpty()) "Me interesso por · obrigatório (só você sabe)" else "Me interesso por (só você sabe)", if (p.interests.isEmpty()) Eo.Danger else Eo.Text2)
             ChipGroup(Interest.entries, p.interests, { it.label }, { x -> upd { interests = if (x in interests) interests - x else interests + x } })
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(p.clothing, { upd { clothing = it.take(120) } }, label = { Text("Como me reconhecer (só aparece depois do aceite)") }, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
@@ -157,4 +157,4 @@ fun ProfileScreen() {
 }
 
 @Composable
-private fun Label(t: String) { Text(t, color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)) }
+private fun Label(t: String, c: androidx.compose.ui.graphics.Color = Eo.Text2) { Text(t, color = c, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)) }

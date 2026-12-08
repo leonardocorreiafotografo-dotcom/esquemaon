@@ -48,6 +48,10 @@ fun RoleScreen() {
                 Column {
                     Text(peer?.nick ?: "Seu encontro", color = Eo.Text, fontSize = 18.sp)
                     Text(peer?.card?.intent?.label ?: "", color = Eo.Text2, fontSize = 13.sp)
+                    if (r.acceptedBy.isNotEmpty()) {
+                        val who = if (r.acceptedBy == e.me.pseudo) "você" else (e.peers[r.acceptedBy]?.nick?.ifBlank { null } ?: "o par")
+                        Text("Aceitou primeiro: $who", color = Eo.On, fontSize = 13.sp)
+                    }
                 }
             }
         }
