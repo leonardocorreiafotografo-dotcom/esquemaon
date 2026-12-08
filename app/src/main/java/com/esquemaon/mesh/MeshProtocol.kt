@@ -13,6 +13,9 @@ import javax.crypto.spec.SecretKeySpec
  * cabeçalho aberto de 19 bytes (quem repassa lê só isto) + corpo AES-256-GCM com a chave do lugar (QR da noite).
  */
 object Mesh {
+    /** Canal aberto do radar: todo mundo com o app perto se vê, sem QR. */
+    const val RADAR_KEY = "EO-RADAR-ABERTO-v1"
+
     const val MAGIC = 0x45
     const val VER = 1
     const val HEADER = 19
@@ -22,6 +25,7 @@ object Mesh {
     const val T_PRES = 30      // presença leve (cartão + chave pública)
     const val T_PEDIDO_FOTOS = 33
     const val T_FOTOS = 34
+    const val T_PLACE = 36     // lugar que se anuncia no radar (nome, pontos, chave)
     const val T_DM = 35        // tudo que é privado: interesse, aceite, rolê, casal, amigo (envelope de ponta a ponta)
 
     const val F_EPHEMERAL = 1

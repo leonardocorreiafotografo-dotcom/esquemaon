@@ -5,7 +5,6 @@ import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
 import com.esquemaon.Prefs
-import com.esquemaon.core.Place
 import org.json.JSONObject
 
 /** Liga o Engine ao Bluetooth: sela, repassa, deduplica. Tudo do Engine roda na thread principal. */
@@ -15,7 +14,7 @@ object MeshHub : Wire {
     private var transport: MeshTransport? = null
     private var engine: Engine? = null
     private var ctx: Context? = null
-    private val store = PacketStore()
+    private var store = PacketStore()
     private var running = false
     private var bytesToday = 0L
     private var dayStamp = 0L
@@ -32,15 +31,21 @@ object MeshHub : Wire {
         }
     }
 
-    fun start(c: Context, place: Place, e: Engine) {
+    fun start(c: Context, key: String, e: Engine) {
         stop()
         ctx = c.applicationContext
-        crypto = MeshCrypto(place.key)
+        crypto = MeshCrypto(key)
         engine = e
         running = true
         transport = MeshTransport(c.applicationContext).also { it.start() }
         main.post { lastPresence = System.currentTimeMillis(); e.sendPresence() }
         main.postDelayed(loop, 1000)
+    }
+
+    /** Entrar ou sair de um lugar: muda a chave e o motor, sem desligar o Bluetooth. */
+    fun swap(key: String, e: Engine) {
+        crypto = MeshCrypto(key); store = PacketStore(); engine = e
+        main.post { lastPresence = System.currentTimeMillis(); e.sendPresence() }
     }
 
     fun stop() {

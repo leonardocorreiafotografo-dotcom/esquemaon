@@ -12,7 +12,10 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,63 +81,136 @@ private fun btPerms(): Array<String> {
     return l.toTypedArray()
 }
 
+
 @Composable
 fun PlaceScreen() {
     Session.tick.let { }            // recompõe a cada segundo / mudança
-    val e = Session.engine
-    if (e == null) EnterPlace() else InPlace()
+    RadarScreen()
 }
 
-// ===================================================================== antes de entrar
+// ===================================================================== radar
 
 @Composable
-private fun EnterPlace() {
+private fun RadarScreen() {
     val ctx = LocalContext.current
-    var pending by remember { mutableStateOf<Place?>(null) }
-    var hostOpen by remember { mutableStateOf(false) }
+    var denied by remember { mutableStateOf(false) }
     val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
         val btOk = r.filterKeys { it != Manifest.permission.POST_NOTIFICATIONS }.values.all { it }
-        val p = pending
-        if (btOk && p != null) { if (!Session.enter(p)) Toast.makeText(ctx, "Complete o perfil antes de entrar.", Toast.LENGTH_LONG).show() }
-        else Toast.makeText(ctx, "Sem Bluetooth não dá para ver quem está no lugar.", Toast.LENGTH_LONG).show()
-        pending = null
+        if (btOk) { denied = false; Session.startRadar() } else denied = true
     }
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (!Session.started) perms.launch(btPerms()) }
+
+    val e = Session.engine
+    if (e == null || !Session.started) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Radar", color = Eo.Text, fontSize = 24.sp)
+            EoCard {
+                Text(
+                    if (denied) "Sem a permissão de Bluetooth o radar não funciona. Os celulares conversam entre si por Bluetooth, sem internet e sem GPS."
+                    else "Abrindo o radar…", color = Eo.Text2, fontSize = 14.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                EoButton("Permitir Bluetooth", { perms.launch(btPerms()) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Bluetooth)
+            }
+        }
+        return
+    }
+
+    val place = Session.place
+    val on = Session.on
+    var filter by remember { mutableStateOf(GridFilter()) }
+    var showFilter by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf<String?>(null) }
+    var hostOpen by remember { mutableStateOf(false) }
+    var needProfile by remember { mutableStateOf(false) }
+    var placeDlg by remember { mutableStateOf<Place?>(null) }
+
     val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
         val txt = r.contents ?: return@rememberLauncherForActivityResult
         val pl = PlaceCode.decode(txt)
         when {
             pl == null -> Toast.makeText(ctx, "Esse QR não é de um lugar do EsquemaOn.", Toast.LENGTH_LONG).show()
             !PlaceCode.validTonight(pl, ProfileStore.today()) -> Toast.makeText(ctx, "Esse QR é de outra noite. Peça o QR de hoje à casa.", Toast.LENGTH_LONG).show()
-            else -> { pending = pl; perms.launch(btPerms()) }
+            else -> Session.joinPlace(pl)
         }
     }
-    val p = Session.profile
-    val photo = Session.photoOk()
 
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Lugar", color = Eo.Text, fontSize = 24.sp)
-        EoCard {
-            SectionTitle("Para entrar", Icons.Outlined.Check)
-            Req("Tenho 18 anos ou mais", p.adult)
-            Req("Apelido preenchido", p.nick.isNotBlank())
-            Req("Foto de hoje tirada na câmera", photo)
-            Req("\"Me interesso por\" escolhido", p.interests.isNotEmpty())
-            Spacer(Modifier.height(12.dp))
-            EoButton(
-                "Ler QR do lugar",
-                { scan.launch(ScanOptions().setPrompt("Aponte para o QR do lugar").setBeepEnabled(false).setOrientationLocked(false)) },
-                Modifier.fillMaxWidth(), icon = Icons.Outlined.QrCodeScanner, enabled = Session.canEnter(),
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(place?.name?.ifBlank { "Lugar" } ?: "Radar", color = Eo.Text, fontSize = 20.sp)
+                val online = MeshState.meshOnline.value
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (online) Icons.Outlined.Bluetooth else Icons.Outlined.BluetoothDisabled, null, tint = if (online) Eo.On else Eo.Danger, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    val err = MeshState.meshError.value
+                    Text(
+                        when {
+                            err == "bt.off" -> "Bluetooth desligado"
+                            err == "ble.nogatt" -> "Bluetooth não iniciou"
+                            !online -> "Conectando…"
+                            else -> "${e.present().size} por perto"
+                        }, color = Eo.Text2, fontSize = 13.sp,
+                    )
+                }
+            }
+            if (on) IconButton(onClick = { showFilter = !showFilter }) { Icon(Icons.Outlined.Tune, "Filtros", tint = if (showFilter) Eo.On else Eo.Text2) }
+            if (place == null) {
+                IconButton(onClick = { scan.launch(ScanOptions().setPrompt("Aponte para o QR do lugar").setBeepEnabled(false).setOrientationLocked(false)) }) { Icon(Icons.Outlined.QrCodeScanner, "Ler QR do lugar", tint = Eo.Text2) }
+                IconButton(onClick = { hostOpen = true }) { Icon(Icons.Outlined.Storefront, "Sou o lugar", tint = Eo.Text2) }
+            } else IconButton(onClick = { Session.leavePlace() }) { Icon(Icons.Outlined.Close, "Sair do lugar", tint = Eo.Text2) }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            if (on) EoGhostButton("ON · aparecendo", { Session.goOff() }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Check)
+            else EoButton("Ficar ON", { if (Session.canGoOn()) Session.goOn() else needProfile = true }, Modifier.fillMaxWidth())
+        }
+        if (showFilter && on) FilterBar(filter) { filter = it }
+
+        val people = if (on) e.grid(filter) else e.present()
+        Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
+            MapView(place, people, !on, if (place == null) e.nearbyPlaces() else emptyList(), onOpen = { open = it.pseudo }, onPlace = { placeDlg = it })
+            if (!on) Text(
+                if (people.isEmpty()) "Radar ligado. Aperte \"Ficar ON\" para aparecer e ver as fotos de quem estiver por perto."
+                else "Aperte \"Ficar ON\" para ver as fotos.", color = Eo.Text2, fontSize = 14.sp,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
             )
-            if (!Session.canEnter()) Text("Complete o perfil na aba Perfil.", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+            else if (people.isEmpty()) Text("Ninguém por perto ainda. Quem chegar aparece aqui.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.align(Alignment.Center).padding(32.dp))
         }
-        EoCard {
-            SectionTitle("Sou o lugar", Icons.Outlined.Storefront)
-            Text("Bar, balada ou casa de show: crie o QR da noite com o nome e os pontos do espaço. Quem ler fica no mesmo grupo.", color = Eo.Text2, fontSize = 14.sp)
-            Spacer(Modifier.height(10.dp))
-            EoGhostButton("Criar QR da noite", { hostOpen = true }, Modifier.fillMaxWidth(), icon = Icons.Outlined.QrCode2)
+        if (on) Panel()
+    }
+
+    open?.let { id ->
+        val p = e.peers[id]
+        if (p == null) open = null else PeerSheet(p, filter) { open = null }
+    }
+    placeDlg?.let { pl ->
+        Dialog(onDismissRequest = { placeDlg = null }) {
+            EoCard {
+                Text(pl.name, color = Eo.On, fontSize = 18.sp)
+                Text("Entrar leva você para o grupo do lugar: só quem está nele se vê. Você pode sair quando quiser.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EoButton("Entrar", { placeDlg = null; Session.joinPlace(pl) })
+                    EoGhostButton("Ficar de fora", { placeDlg = null })
+                }
+            }
         }
-        EoCard {
-            Text("Só quem está no mesmo lugar, na mesma hora, se vê. Sem GPS e sem servidor: os celulares conversam entre si por Bluetooth.", color = Eo.Text2, fontSize = 13.sp)
+    }
+    if (needProfile) {
+        val p = Session.profile
+        Dialog(onDismissRequest = { needProfile = false }) {
+            EoCard {
+                Text("Antes de ficar ON", color = Eo.Text, fontSize = 18.sp)
+                Spacer(Modifier.height(6.dp))
+                Req("Tenho 18 anos ou mais", p.adult)
+                Req("Apelido preenchido", p.nick.isNotBlank())
+                Req("Foto de hoje tirada na câmera", Session.photoOk())
+                Req("\"Me interesso por\" escolhido", p.interests.isNotEmpty())
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EoButton("Ir ao Perfil", { needProfile = false; Session.goTab = 1 })
+                    EoGhostButton("Depois", { needProfile = false })
+                }
+            }
         }
     }
     if (hostOpen) HostDialog { hostOpen = false }
@@ -157,7 +233,7 @@ private fun HostDialog(onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose) {
         EoCard {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("QR da noite", color = Eo.Text, fontSize = 18.sp)
+                Text("Sou o lugar", color = Eo.Text, fontSize = 18.sp)
                 Spacer(Modifier.height(8.dp))
                 val pl = place
                 if (pl == null) {
@@ -165,83 +241,25 @@ private fun HostDialog(onClose: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(zones, { zones = it.take(160) }, label = { Text("Pontos, separados por vírgula") }, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(12.dp))
-                    EoButton("Gerar QR", {
+                    EoButton("Criar lugar da noite", {
                         Prefs.putString("host_name", name); Prefs.putString("host_zones", zones)
                         val z = zones.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(10)
                         place = Place(PlaceCode.newKey(), name.ifBlank { "Meu lugar" }, z, ProfileStore.today())
                     }, Modifier.fillMaxWidth(), enabled = name.isNotBlank())
                 } else {
                     val bmp = remember(pl) { QrUtils.make(PlaceCode.encode(pl)) }
+                    val live = Session.engine?.hosting == pl
                     Text(pl.name, color = Eo.On, fontSize = 16.sp)
                     androidx.compose.foundation.Image(bmp.asImageBitmap(), "QR do lugar", Modifier.fillMaxWidth().padding(8.dp))
-                    Text("Válido só nesta noite. Mostre numa tela ou imprima.", color = Eo.Text2, fontSize = 13.sp)
+                    Text("O QR vale só nesta noite. Quem estiver perto também vê o lugar no radar como um ponto maior.", color = Eo.Text2, fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
-                    EoGhostButton("Gerar outro", { place = null }, Modifier.fillMaxWidth())
+                    if (live) EoGhostButton("Parar de aparecer no radar", { Session.host(null) }, Modifier.fillMaxWidth())
+                    else EoButton("Aparecer no radar", { Session.host(pl) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Storefront)
+                    Spacer(Modifier.height(8.dp))
+                    EoGhostButton("Gerar outro", { Session.host(null); place = null }, Modifier.fillMaxWidth())
                 }
                 Spacer(Modifier.height(8.dp))
                 EoGhostButton("Fechar", onClose, Modifier.fillMaxWidth())
-            }
-        }
-    }
-}
-
-// ===================================================================== dentro do lugar
-
-@Composable
-private fun InPlace() {
-    val e = Session.engine ?: return
-    val place = Session.place ?: return
-    val ctx = LocalContext.current
-    var filter by remember { mutableStateOf(GridFilter()) }
-    var showFilter by remember { mutableStateOf(false) }
-    var open by remember { mutableStateOf<String?>(null) }
-    var confirmLeave by remember { mutableStateOf(false) }
-
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(place.name.ifBlank { "Lugar" }, color = Eo.Text, fontSize = 20.sp)
-                val online = MeshState.meshOnline.value
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(if (online) Icons.Outlined.Bluetooth else Icons.Outlined.BluetoothDisabled, null, tint = if (online) Eo.On else Eo.Danger, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    val err = MeshState.meshError.value
-                    Text(
-                        when {
-                            err == "bt.off" -> "Bluetooth desligado"
-                            err == "ble.nogatt" -> "Bluetooth não iniciou"
-                            !online -> "Conectando…"
-                            else -> "${e.present().size} por perto"
-                        }, color = Eo.Text2, fontSize = 13.sp,
-                    )
-                }
-            }
-            IconButton(onClick = { showFilter = !showFilter }) { Icon(Icons.Outlined.Tune, "Filtros", tint = if (showFilter) Eo.On else Eo.Text2) }
-            IconButton(onClick = { confirmLeave = true }) { Icon(Icons.Outlined.Close, "Sair do lugar", tint = Eo.Text2) }
-        }
-        if (showFilter) FilterBar(filter) { filter = it }
-
-        val g = e.grid(filter)
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)) {
-            MapView(place, g, onOpen = { open = it.pseudo })
-            if (g.isEmpty()) Text("Ninguém por perto ainda. Fique à vontade: quem chegar aparece aqui.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.align(Alignment.Center).padding(32.dp))
-        }
-        Panel()
-    }
-
-    open?.let { id ->
-        val p = e.peers[id]
-        if (p == null) open = null else PeerSheet(p, filter) { open = null }
-    }
-    if (confirmLeave) {
-        Dialog(onDismissRequest = { confirmLeave = false }) {
-            EoCard {
-                Text("Sair do lugar?", color = Eo.Text, fontSize = 18.sp)
-                Text("Seus interesses ativos somem e você deixa de aparecer para os outros.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EoButton("Sair", { confirmLeave = false; Session.leave() })
-                    EoGhostButton("Ficar", { confirmLeave = false })
-                }
             }
         }
     }
@@ -258,25 +276,40 @@ private fun FilterBar(f: GridFilter, onChange: (GridFilter) -> Unit) {
 
 private fun <T> Set<T>.toggle(x: T): Set<T> = if (x in this) this - x else this + x
 
-/** O lugar como um "mapa" vivo: contorno do espaço, pontos da casa e bolhas flutuando devagar, sem ordem. */
+/** O radar como um "mapa" vivo: bolhas flutuando devagar sem ordem; lugares aparecem como pontos maiores na lateral. */
 @Composable
-private fun MapView(place: Place, people: List<Peer>, onOpen: (Peer) -> Unit) {
-    val zones = place.withZonesOrDefault()
+private fun MapView(
+    place: Place?, people: List<Peer>, anonymous: Boolean, places: List<Place>,
+    onOpen: (Peer) -> Unit, onPlace: (Place) -> Unit,
+) {
+    val zones = place?.withZonesOrDefault() ?: emptyList()
     val t = rememberInfiniteTransition(label = "drift")
     val a by t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(26_000, easing = LinearEasing), RepeatMode.Restart), label = "a")
     BoxWithConstraints(Modifier.fillMaxSize().border(BorderStroke(1.dp, Eo.Border), RoundedCornerShape(28.dp))) {
-        val w = maxWidth; val h = maxHeight
-        // pontos da casa nas bordas
+        val side = if (places.isEmpty()) 0.dp else 92.dp
+        val w = maxWidth - side; val h = maxHeight
         zones.forEachIndexed { i, z ->
             val frac = (i + 0.5f) / zones.size
-            val top = i % 2 == 0
-            Text(z, color = Eo.Text2, fontSize = 11.sp, modifier = Modifier.offset(x = (w - 80.dp) * frac, y = if (top) 6.dp else h - 24.dp))
+            Text(z, color = Eo.Text2, fontSize = 11.sp, modifier = Modifier.offset(x = (w - 80.dp) * frac, y = if (i % 2 == 0) 6.dp else h - 24.dp))
+        }
+        // lugares: pontos maiores de lado
+        places.forEachIndexed { i, pl ->
+            Column(
+                Modifier.offset(x = w + 8.dp, y = 16.dp + 96.dp * i).width(76.dp).clickable { onPlace(pl) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier.size(64.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(3.dp, Eo.On), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Outlined.Storefront, pl.name, tint = Eo.On, modifier = Modifier.size(30.dp)) }
+                Text(pl.name, color = Eo.Text, fontSize = 11.sp, maxLines = 1)
+            }
         }
         val n = people.size.coerceAtLeast(1)
         val cols = kotlin.math.ceil(kotlin.math.sqrt(n * (w.value / h.value))).toInt().coerceAtLeast(1)
         val rows = kotlin.math.ceil(n / cols.toFloat()).toInt().coerceAtLeast(1)
         val cw = w / cols; val ch = (h - 48.dp) / rows
-        val size = minOf(64.dp, cw * 0.8f, ch * 0.8f).coerceAtLeast(36.dp)
+        val size = (if (anonymous) 18.dp else minOf(64.dp, cw * 0.8f, ch * 0.8f).coerceAtLeast(36.dp))
         people.sortedBy { it.pseudo }.forEachIndexed { i, p ->
             val hsh = p.pseudo.hashCode()
             val jx = (((hsh shr 3) and 0xff) / 255f - 0.5f) * 0.4f
@@ -284,10 +317,14 @@ private fun MapView(place: Place, people: List<Peer>, onOpen: (Peer) -> Unit) {
             val ph = ((hsh shr 19) and 0xff) / 255f * 6.28f
             val cx = cw * ((i % cols) + 0.5f + jx) - size / 2
             val cy = 24.dp + ch * ((i / cols) + 0.5f + jy) - size / 2
-            val dx = (sin(a + ph) * 10).dp; val dy = (cos(a * 1f + ph) * 10).dp
-            val couple = p.coupleId.isNotEmpty()
-            Box(Modifier.offset(x = cx + dx, y = cy + dy).clickable { onOpen(p) }) {
-                Avatar(p.thumb, p.nick.ifBlank { "?" }, size, ring = if (couple) Eo.Text else Eo.On)
+            val dx = (sin(a + ph) * 10).dp; val dy = (cos(a + ph) * 10).dp
+            if (anonymous) {
+                Box(Modifier.offset(x = cx + dx, y = cy + dy).size(size).clip(CircleShape).background(Eo.On.copy(alpha = 0.55f)))
+            } else {
+                val couple = p.coupleId.isNotEmpty()
+                Box(Modifier.offset(x = cx + dx, y = cy + dy).clickable { onOpen(p) }) {
+                    Avatar(p.thumb, p.nick.ifBlank { "?" }, size, ring = if (couple) Eo.Text else Eo.On)
+                }
             }
         }
     }

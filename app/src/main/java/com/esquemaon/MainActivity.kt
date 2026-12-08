@@ -38,7 +38,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    PLACE("Lugar", Icons.Outlined.Place),
+    PLACE("Radar", Icons.Outlined.Place),
     PROFILE("Perfil", Icons.Outlined.Person),
     SETTINGS("Ajustes", Icons.Outlined.Settings),
 }
@@ -46,6 +46,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 @Composable
 fun AppRoot() {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(Session.goTab) { if (Session.goTab >= 0) { tab = Session.goTab; Session.goTab = -1 } }
     val tabs = Tab.values()
     Scaffold(
         containerColor = Eo.Bg,

@@ -60,6 +60,11 @@ class Engine(
         private set
     /** Texto de apresentação do Esquema de Amigo que acompanha um interesse (id do interesse -> (amigo, ficha)). */
     val introNotes = HashMap<String, Pair<String, Int>>()
+    /** Só aparece para os outros depois de apertar ON. Antes disso apenas escuta o radar. */
+    var visible = false
+    /** Se este aparelho é a casa: anuncia o lugar no radar. */
+    var hosting: Place? = null
+    val places = LinkedHashMap<String, Pair<Place, Long>>()
     var expiredNotice = 0L           // hora do último "Interesse expirado."
     var onChange: () -> Unit = {}
 
@@ -85,7 +90,17 @@ class Engine(
     fun members(p: Peer): List<Peer> =
         if (p.coupleId.isEmpty()) listOf(p) else present().filter { it.coupleId == p.coupleId }.sortedBy { it.member }
 
+    fun nearbyPlaces(): List<Place> {
+        val now = clock.now()
+        return places.values.filter { now - it.second < PRESENT_MS }.map { it.first }
+    }
+
     fun sendPresence() {
+        hosting?.let { h ->
+            wire.send(Mesh.T_PLACE, JSONObject().put("k", h.key).put("n", h.name).put("d", h.day)
+                .put("z", org.json.JSONArray(h.zones)), ephemeral = true)
+        }
+        if (!visible) return
         wire.send(Mesh.T_PRES, JSONObject()
             .put("p", me.pseudo).put("k", me.kind.code).put("g", me.gender.code).put("a", me.age.code)
             .put("i", me.intent.code).put("f", me.phrase.take(60)).put("pk", pub)
@@ -103,11 +118,19 @@ class Engine(
     fun handle(m: Msg) {
         when (m.type) {
             Mesh.T_PRES -> onPres(m.json)
+            Mesh.T_PLACE -> onPlace(m.json)
             Mesh.T_PEDIDO_FOTOS -> onPedido(m.json)
             Mesh.T_FOTOS -> onFotos(m.json, m.blob)
             Mesh.T_DM -> onDm(m.json)
         }
         onChange()
+    }
+
+    private fun onPlace(j: JSONObject) {
+        val key = j.optString("k"); if (key.length < 16) return
+        val zs = j.optJSONArray("z")
+        val z = if (zs == null) emptyList() else (0 until zs.length()).map { zs.getString(it) }
+        places[key] = Place(key, j.optString("n"), z, j.optInt("d").toLong()) to clock.now()
     }
 
     private fun onPres(j: JSONObject) {
@@ -118,7 +141,7 @@ class Engine(
         else { pe.card = card; pe.phrase = j.optString("f"); pe.pk = j.optString("pk"); pe.coupleId = j.optString("c"); pe.member = j.optInt("m", 1); pe.seenAt = clock.now() }
         val x = peers[p]!!
         x.nick = j.optString("nk")
-        if (x.thumb == null && Filters.visibleInGrid(me.interests, GridFilter(), card)) askPhotos(x, false)
+        if (visible && x.thumb == null && Filters.visibleInGrid(me.interests, GridFilter(), card)) askPhotos(x, false)
     }
 
     private fun onPedido(j: JSONObject) {

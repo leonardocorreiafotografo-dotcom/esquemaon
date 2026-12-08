@@ -157,4 +157,20 @@ class MeshTest {
         assertTrue(leo.sendInterest(leo.peers["ana"]!!, 5))
         assertTrue(ana.inbox.visible().isEmpty())
     }
+
+    @Test fun radarAbertoEscutaSemAparecerELugarViraPonto() {
+        val clk = Clk(); val net = Net(MeshCrypto(Mesh.RADAR_KEY))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        val casa = net.add(me("casa", Gender.OUTRO, emptySet()), clk)
+        ana.visible = true; leo.visible = false      // leo só escuta: ainda não apertou ON
+        casa.hosting = Place("k".repeat(16), "Bar do Zé", listOf("Palco"), 1)
+        ana.sendPresence(); leo.sendPresence(); casa.sendPresence()
+        assertEquals(1, leo.present().size)                 // vê o ponto da ana
+        assertEquals(0, ana.present().size)                 // ninguém viu o leo
+        assertNull(leo.peers["ana"]!!.thumb)                // sem ON, sem foto
+        assertEquals("Bar do Zé", leo.nearbyPlaces()[0].name)
+        leo.visible = true; leo.sendPresence()
+        assertEquals(1, ana.present().size)
+    }
 }
