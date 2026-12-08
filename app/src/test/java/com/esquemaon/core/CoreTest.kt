@@ -335,3 +335,14 @@ class GeoTest {
         assertFalse(PlaceCode.decode(PlaceCode.encode(Place("k".repeat(32), "Bar", emptyList(), 5L)))!!.hasGps)
     }
 }
+
+class HotTest {
+    @Test fun aglomeracoesPertoDeMimEmOrdem() {
+        val l = listOf(
+            NearPlace("a", "A", -27.60, -48.55, 4, 3), NearPlace("b", "B", -27.61, -48.55, 20, 5),
+            NearPlace("c", "C", -27.62, -48.55, 9, 3), NearPlace("d", "D", -10.0, -40.0, 50, 0),
+        )
+        val h = Geo.hot(l, -27.6, -48.55)
+        assertEquals(listOf("b", "c"), h.map { it.id })     // A tem 7, D está longe
+    }
+}

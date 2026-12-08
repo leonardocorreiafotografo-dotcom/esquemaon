@@ -26,6 +26,7 @@ data class Group(val x: Double, val y: Double, val members: List<NearPlace>) {
 }
 
 object Geo {
+    const val HOT_MIN = 10            // a partir daqui o ponto é destacado como aglomeração
     const val ROUTE_MIN = 20          // a partir daqui o ponto mostra o atalho de GPS
     const val NAME_ZOOM = 16.0        // só de perto aparece o nome do lugar
     const val GOING_TTL_MIN = 60
@@ -85,6 +86,10 @@ object Geo {
         }
         return out
     }
+
+    /** Aglomerações perto de mim, da maior para a menor (até [max] lugares dentro de [radiusKm]). */
+    fun hot(places: List<NearPlace>, lat: Double, lng: Double, radiusKm: Double = 15.0, max: Int = 4): List<NearPlace> =
+        places.filter { it.total >= HOT_MIN && km(lat, lng, it.lat, it.lng) <= radiusKm }.sortedByDescending { it.total }.take(max)
 
     fun routeUri(lat: Double, lng: Double): String = "geo:0,0?q=${"%.6f".format(java.util.Locale.US, lat)},${"%.6f".format(java.util.Locale.US, lng)}"
 

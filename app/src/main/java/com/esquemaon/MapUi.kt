@@ -9,7 +9,17 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -137,6 +147,8 @@ fun MapScreen() {
     }
 
     val places = Places.nearby
+    val pulse by rememberInfiniteTransition(label = "hot").animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "pulse")
+    val hot = Places.loc?.let { Geo.hot(places, it.first, it.second) } ?: Geo.hot(places, -27.5954, -48.5480, 1e6)
     val sc = 2.0.pow(zoom - W0) * density
 
     fun spots(): List<Spot> = places.map {
@@ -198,7 +210,13 @@ fun MapScreen() {
                     val c = Offset(g.x.toFloat(), g.y.toFloat())
                     val rad = (ring.maxOfOrNull { Math.hypot(it.first, it.second) } ?: 0.0).toFloat() * step + 10f * density
                     val sel = g.members.any { it.id in selected }
-                    drawCircle(Eo.On.copy(alpha = if (sel) 0.28f else 0.14f), rad, c)
+                    val amber = Color(0xFFFFB300)
+                    val isHot = g.total >= Geo.HOT_MIN
+                    if (isHot) {
+                        val p = pulse
+                        drawCircle(amber.copy(alpha = (1f - p) * 0.55f), rad + p * 16f * density, c, style = Stroke(2.5f * density))
+                        drawCircle(amber.copy(alpha = if (g.total >= Geo.ROUTE_MIN) 0.32f else 0.22f), rad, c)
+                    } else drawCircle(Eo.On.copy(alpha = if (sel) 0.28f else 0.14f), rad, c)
                     if (sel) drawCircle(Color.White, rad, c, style = Stroke(2f * density))
                     ring.forEachIndexed { i, (dx, dy) ->
                         drawCircle(if (i < g.inside) Eo.On else Eo.Friend, 2.8f * density, Offset(c.x + dx.toFloat() * step, c.y + dy.toFloat() * step))
@@ -229,12 +247,23 @@ fun MapScreen() {
         }
 
         // barra de cima
-        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EoGhostButton(if (list) "Ver mapa" else "Ver lista", { list = !list; selected = emptySet() })
-            EoGhostButton("Minha posição", { Places.locate(ctx) { l -> if (l != null) center(l.first, l.second, 15.0) else perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) } })
+        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                EoGhostButton(if (list) "Ver mapa" else "Ver lista", { list = !list; selected = emptySet() })
+                EoGhostButton("Minha posição", { Places.locate(ctx) { l -> if (l != null) center(l.first, l.second, 15.0) else perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) } })
+            }
+            if (hot.isNotEmpty() && !list) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                hot.forEach { p ->
+                    val d = Places.loc?.let { Geo.distLabel(Geo.km(it.first, it.second, p.lat, p.lng)) }
+                    Box(
+                        Modifier.clip(RoundedCornerShape(20.dp)).background(Color(0xFF3A2F10)).clickable { center(p.lat, p.lng, 15.5); selected = setOf(p.id) }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) { Text("Movimentado · ${p.total} pessoas" + (d?.let { " · $it" } ?: ""), color = Color(0xFFFFB300), fontSize = 13.sp) }
+                }
+            }
         }
         if (Places.error.isNotEmpty()) {
-            Text(Places.error, color = Eo.Danger, fontSize = 12.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 62.dp))
+            Text(Places.error, color = Eo.Danger, fontSize = 12.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 110.dp))
         } else if (!list && places.isEmpty() && !Places.loading) {
             Text("Nenhum lugar ativo perto agora.", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.align(Alignment.Center).background(Eo.Card).padding(10.dp))
         }
