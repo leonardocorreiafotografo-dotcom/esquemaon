@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.BluetoothDisabled
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PersonAdd
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
@@ -168,7 +169,8 @@ private fun RadarScreen() {
 
         val people = if (on) e.grid(filter) else e.present()
         Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
-            MapView(place, people, !on, if (place == null) e.nearbyPlaces() else emptyList(), onOpen = { open = it.pseudo }, onPlace = { placeDlg = it })
+            MapView(place, people, !on, if (place == null) e.nearbyPlaces() else emptyList(), onOpen = { open = it.pseudo }, onPlace = { placeDlg = it },
+                selfThumb = ProfileStore.thumb(ctx), selfOn = on, onSelf = { Session.goTab = 1 })
             if (!on) Text(
                 if (people.isEmpty()) "Radar ligado. Aperte \"Ficar ON\" para aparecer e ver as fotos de quem estiver por perto."
                 else "Aperte \"Ficar ON\" para ver as fotos.", color = Eo.Text2, fontSize = 14.sp,
@@ -281,6 +283,7 @@ private fun <T> Set<T>.toggle(x: T): Set<T> = if (x in this) this - x else this 
 private fun MapView(
     place: Place?, people: List<Peer>, anonymous: Boolean, places: List<Place>,
     onOpen: (Peer) -> Unit, onPlace: (Place) -> Unit,
+    selfThumb: ByteArray?, selfOn: Boolean, onSelf: () -> Unit,
 ) {
     val zones = place?.withZonesOrDefault() ?: emptyList()
     val t = rememberInfiniteTransition(label = "drift")
@@ -305,10 +308,21 @@ private fun MapView(
                 Text(pl.name, color = Eo.Text, fontSize = 11.sp, maxLines = 1)
             }
         }
+        // eu mesmo: sempre visível no radar (borda branca); sem ON ainda, só um contorno
+        Column(
+            Modifier.offset(x = w / 2 - 34.dp + (sin(a) * 6).dp, y = h - 112.dp + (cos(a) * 6).dp).width(68.dp).clickable { onSelf() },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (selfThumb != null && selfThumb.isNotEmpty()) Avatar(selfThumb, "Eu", 56.dp, ring = Eo.Text)
+            else Box(Modifier.size(56.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(2.dp, Eo.Text), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Person, "Eu", tint = Eo.Text2, modifier = Modifier.size(28.dp))
+            }
+            Text(if (selfOn) "Você" else "Você · oculto", color = Eo.Text, fontSize = 11.sp, maxLines = 1)
+        }
         val n = people.size.coerceAtLeast(1)
         val cols = kotlin.math.ceil(kotlin.math.sqrt(n * (w.value / h.value))).toInt().coerceAtLeast(1)
         val rows = kotlin.math.ceil(n / cols.toFloat()).toInt().coerceAtLeast(1)
-        val cw = w / cols; val ch = (h - 48.dp) / rows
+        val cw = w / cols; val ch = (h - 130.dp).coerceAtLeast(60.dp) / rows
         val size = (if (anonymous) 18.dp else minOf(64.dp, cw * 0.8f, ch * 0.8f).coerceAtLeast(36.dp))
         people.sortedBy { it.pseudo }.forEachIndexed { i, p ->
             val hsh = p.pseudo.hashCode()
