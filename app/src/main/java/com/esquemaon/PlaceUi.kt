@@ -1,0 +1,469 @@
+package com.esquemaon
+
+import android.Manifest
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.BluetoothDisabled
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.esquemaon.core.*
+import com.esquemaon.mesh.MeshState
+import com.esquemaon.mesh.Peer
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+private fun btPerms(): Array<String> {
+    val l = ArrayList<String>()
+    if (Build.VERSION.SDK_INT >= 31) { l += Manifest.permission.BLUETOOTH_SCAN; l += Manifest.permission.BLUETOOTH_ADVERTISE; l += Manifest.permission.BLUETOOTH_CONNECT }
+    else l += Manifest.permission.ACCESS_FINE_LOCATION
+    if (Build.VERSION.SDK_INT >= 33) l += Manifest.permission.POST_NOTIFICATIONS
+    return l.toTypedArray()
+}
+
+@Composable
+fun PlaceScreen() {
+    Session.tick.let { }            // recompõe a cada segundo / mudança
+    val e = Session.engine
+    if (e == null) EnterPlace() else InPlace()
+}
+
+// ===================================================================== antes de entrar
+
+@Composable
+private fun EnterPlace() {
+    val ctx = LocalContext.current
+    var pending by remember { mutableStateOf<Place?>(null) }
+    var hostOpen by remember { mutableStateOf(false) }
+    val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        val btOk = r.filterKeys { it != Manifest.permission.POST_NOTIFICATIONS }.values.all { it }
+        val p = pending
+        if (btOk && p != null) { if (!Session.enter(p)) Toast.makeText(ctx, "Complete o perfil antes de entrar.", Toast.LENGTH_LONG).show() }
+        else Toast.makeText(ctx, "Sem Bluetooth não dá para ver quem está no lugar.", Toast.LENGTH_LONG).show()
+        pending = null
+    }
+    val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
+        val txt = r.contents ?: return@rememberLauncherForActivityResult
+        val pl = PlaceCode.decode(txt)
+        when {
+            pl == null -> Toast.makeText(ctx, "Esse QR não é de um lugar do EsquemaOn.", Toast.LENGTH_LONG).show()
+            !PlaceCode.validTonight(pl, ProfileStore.today()) -> Toast.makeText(ctx, "Esse QR é de outra noite. Peça o QR de hoje à casa.", Toast.LENGTH_LONG).show()
+            else -> { pending = pl; perms.launch(btPerms()) }
+        }
+    }
+    val p = Session.profile
+    val photo = Session.photoOk()
+
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Lugar", color = Eo.Text, fontSize = 24.sp)
+        EoCard {
+            SectionTitle("Para entrar", Icons.Outlined.Check)
+            Req("Tenho 18 anos ou mais", p.adult)
+            Req("Apelido preenchido", p.nick.isNotBlank())
+            Req("Foto de hoje tirada na câmera", photo)
+            Req("\"Me interesso por\" escolhido", p.interests.isNotEmpty())
+            Spacer(Modifier.height(12.dp))
+            EoButton(
+                "Ler QR do lugar",
+                { scan.launch(ScanOptions().setPrompt("Aponte para o QR do lugar").setBeepEnabled(false).setOrientationLocked(false)) },
+                Modifier.fillMaxWidth(), icon = Icons.Outlined.QrCodeScanner, enabled = Session.canEnter(),
+            )
+            if (!Session.canEnter()) Text("Complete o perfil na aba Perfil.", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+        }
+        EoCard {
+            SectionTitle("Sou o lugar", Icons.Outlined.Storefront)
+            Text("Bar, balada ou casa de show: crie o QR da noite com o nome e os pontos do espaço. Quem ler fica no mesmo grupo.", color = Eo.Text2, fontSize = 14.sp)
+            Spacer(Modifier.height(10.dp))
+            EoGhostButton("Criar QR da noite", { hostOpen = true }, Modifier.fillMaxWidth(), icon = Icons.Outlined.QrCode2)
+        }
+        EoCard {
+            Text("Só quem está no mesmo lugar, na mesma hora, se vê. Sem GPS e sem servidor: os celulares conversam entre si por Bluetooth.", color = Eo.Text2, fontSize = 13.sp)
+        }
+    }
+    if (hostOpen) HostDialog { hostOpen = false }
+}
+
+@Composable
+private fun Req(t: String, ok: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 3.dp)) {
+        Icon(if (ok) Icons.Outlined.Check else Icons.Outlined.Close, null, tint = if (ok) Eo.On else Eo.Danger, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(t, color = if (ok) Eo.Text else Eo.Text2, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun HostDialog(onClose: () -> Unit) {
+    var name by remember { mutableStateOf(Prefs.getString("host_name", "")) }
+    var zones by remember { mutableStateOf(Prefs.getString("host_zones", "Entrada, Bar, Pista, Banheiro")) }
+    var place by remember { mutableStateOf<Place?>(null) }
+    Dialog(onDismissRequest = onClose) {
+        EoCard {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("QR da noite", color = Eo.Text, fontSize = 18.sp)
+                Spacer(Modifier.height(8.dp))
+                val pl = place
+                if (pl == null) {
+                    OutlinedTextField(name, { name = it.take(40) }, label = { Text("Nome do lugar") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(zones, { zones = it.take(160) }, label = { Text("Pontos, separados por vírgula") }, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(12.dp))
+                    EoButton("Gerar QR", {
+                        Prefs.putString("host_name", name); Prefs.putString("host_zones", zones)
+                        val z = zones.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(10)
+                        place = Place(PlaceCode.newKey(), name.ifBlank { "Meu lugar" }, z, ProfileStore.today())
+                    }, Modifier.fillMaxWidth(), enabled = name.isNotBlank())
+                } else {
+                    val bmp = remember(pl) { QrUtils.make(PlaceCode.encode(pl)) }
+                    Text(pl.name, color = Eo.On, fontSize = 16.sp)
+                    androidx.compose.foundation.Image(bmp.asImageBitmap(), "QR do lugar", Modifier.fillMaxWidth().padding(8.dp))
+                    Text("Válido só nesta noite. Mostre numa tela ou imprima.", color = Eo.Text2, fontSize = 13.sp)
+                    Spacer(Modifier.height(8.dp))
+                    EoGhostButton("Gerar outro", { place = null }, Modifier.fillMaxWidth())
+                }
+                Spacer(Modifier.height(8.dp))
+                EoGhostButton("Fechar", onClose, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+// ===================================================================== dentro do lugar
+
+@Composable
+private fun InPlace() {
+    val e = Session.engine ?: return
+    val place = Session.place ?: return
+    val ctx = LocalContext.current
+    var filter by remember { mutableStateOf(GridFilter()) }
+    var showFilter by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf<String?>(null) }
+    var confirmLeave by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(place.name.ifBlank { "Lugar" }, color = Eo.Text, fontSize = 20.sp)
+                val online = MeshState.meshOnline.value
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (online) Icons.Outlined.Bluetooth else Icons.Outlined.BluetoothDisabled, null, tint = if (online) Eo.On else Eo.Danger, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    val err = MeshState.meshError.value
+                    Text(
+                        when {
+                            err == "bt.off" -> "Bluetooth desligado"
+                            err == "ble.nogatt" -> "Bluetooth não iniciou"
+                            !online -> "Conectando…"
+                            else -> "${e.present().size} por perto"
+                        }, color = Eo.Text2, fontSize = 13.sp,
+                    )
+                }
+            }
+            IconButton(onClick = { showFilter = !showFilter }) { Icon(Icons.Outlined.Tune, "Filtros", tint = if (showFilter) Eo.On else Eo.Text2) }
+            IconButton(onClick = { confirmLeave = true }) { Icon(Icons.Outlined.Close, "Sair do lugar", tint = Eo.Text2) }
+        }
+        if (showFilter) FilterBar(filter) { filter = it }
+
+        val g = e.grid(filter)
+        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp)) {
+            MapView(place, g, onOpen = { open = it.pseudo })
+            if (g.isEmpty()) Text("Ninguém por perto ainda. Fique à vontade: quem chegar aparece aqui.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.align(Alignment.Center).padding(32.dp))
+        }
+        Panel()
+    }
+
+    open?.let { id ->
+        val p = e.peers[id]
+        if (p == null) open = null else PeerSheet(p, filter) { open = null }
+    }
+    if (confirmLeave) {
+        Dialog(onDismissRequest = { confirmLeave = false }) {
+            EoCard {
+                Text("Sair do lugar?", color = Eo.Text, fontSize = 18.sp)
+                Text("Seus interesses ativos somem e você deixa de aparecer para os outros.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EoButton("Sair", { confirmLeave = false; Session.leave() })
+                    EoGhostButton("Ficar", { confirmLeave = false })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterBar(f: GridFilter, onChange: (GridFilter) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        ChipGroup(Gender.entries, f.genders, { it.label }, { x -> onChange(f.copy(genders = f.genders.toggle(x))) })
+        ChipGroup(AgeBand.entries, f.ages, { it.label }, { x -> onChange(f.copy(ages = f.ages.toggle(x))) })
+        ChipGroup(Intent.entries, f.intents, { it.label }, { x -> onChange(f.copy(intents = f.intents.toggle(x))) })
+    }
+}
+
+private fun <T> Set<T>.toggle(x: T): Set<T> = if (x in this) this - x else this + x
+
+/** O lugar como um "mapa" vivo: contorno do espaço, pontos da casa e bolhas flutuando devagar, sem ordem. */
+@Composable
+private fun MapView(place: Place, people: List<Peer>, onOpen: (Peer) -> Unit) {
+    val zones = place.withZonesOrDefault()
+    val t = rememberInfiniteTransition(label = "drift")
+    val a by t.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(26_000, easing = LinearEasing), RepeatMode.Restart), label = "a")
+    BoxWithConstraints(Modifier.fillMaxSize().border(BorderStroke(1.dp, Eo.Border), RoundedCornerShape(28.dp))) {
+        val w = maxWidth; val h = maxHeight
+        // pontos da casa nas bordas
+        zones.forEachIndexed { i, z ->
+            val frac = (i + 0.5f) / zones.size
+            val top = i % 2 == 0
+            Text(z, color = Eo.Text2, fontSize = 11.sp, modifier = Modifier.offset(x = (w - 80.dp) * frac, y = if (top) 6.dp else h - 24.dp))
+        }
+        val n = people.size.coerceAtLeast(1)
+        val cols = kotlin.math.ceil(kotlin.math.sqrt(n * (w.value / h.value))).toInt().coerceAtLeast(1)
+        val rows = kotlin.math.ceil(n / cols.toFloat()).toInt().coerceAtLeast(1)
+        val cw = w / cols; val ch = (h - 48.dp) / rows
+        val size = minOf(64.dp, cw * 0.8f, ch * 0.8f).coerceAtLeast(36.dp)
+        people.sortedBy { it.pseudo }.forEachIndexed { i, p ->
+            val hsh = p.pseudo.hashCode()
+            val jx = (((hsh shr 3) and 0xff) / 255f - 0.5f) * 0.4f
+            val jy = (((hsh shr 11) and 0xff) / 255f - 0.5f) * 0.4f
+            val ph = ((hsh shr 19) and 0xff) / 255f * 6.28f
+            val cx = cw * ((i % cols) + 0.5f + jx) - size / 2
+            val cy = 24.dp + ch * ((i / cols) + 0.5f + jy) - size / 2
+            val dx = (sin(a + ph) * 10).dp; val dy = (cos(a * 1f + ph) * 10).dp
+            val couple = p.coupleId.isNotEmpty()
+            Box(Modifier.offset(x = cx + dx, y = cy + dy).clickable { onOpen(p) }) {
+                Avatar(p.thumb, p.nick.ifBlank { "?" }, size, ring = if (couple) Eo.Text else Eo.On)
+            }
+        }
+    }
+}
+
+// ===================================================================== painel de baixo
+
+@Composable
+private fun Panel() {
+    val e = Session.engine ?: return
+    val now = System.currentTimeMillis()
+    val incoming = e.inbox.visible()
+    val outs = e.sender.list().filter { it.state == OutState.ENVIADO || it.state == OutState.ACEITO }
+    val intros = e.intros.pending()
+    val accepted = e.inbox.accepted
+    val expired = now - e.expiredNotice < 6_000L
+    if (incoming.isEmpty() && outs.isEmpty() && intros.isEmpty() && accepted == null && !expired) return
+    Column(
+        Modifier.fillMaxWidth().padding(12.dp).verticalScroll(rememberScrollState()).height(220.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (expired) Text(Fichas.EXPIRADO, color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
+        if (accepted != null) EoCard {
+            Text("Você aceitou. Aguardando a pessoa confirmar…", color = Eo.On, fontSize = 14.sp)
+        }
+        for (i in intros) {
+            val b = e.peers[i.friend]; val t = e.peers[i.target]
+            EoCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(t?.thumb, t?.nick ?: "?", 52.dp, Eo.Friend)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text("${b?.nick ?: "Um amigo"} quer te apresentar a ${t?.nick ?: "alguém"}", color = Eo.Text, fontSize = 14.sp)
+                        Text(Fichas.apresentacao.getOrElse(i.ficha) { "" }, color = Eo.Friend, fontSize = 13.sp)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EoButton("Autorizar", { e.authorizeIntro(i.id, 10) }, friend = true, icon = Icons.Outlined.PersonAdd)
+                    EoGhostButton("Dispensar", { e.intros.decline(i.id); Session.tick++ })
+                }
+            }
+        }
+        for (inc in incoming) {
+            val p = e.peers[inc.from]
+            val left = inc.waitMs - Rules.RECEIVER_MARGIN_MS - (now - inc.receivedAt)
+            EoCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(p?.thumb, p?.nick ?: "?", 56.dp, if (inc.viaFriend != null) Eo.Friend else Eo.On)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("${p?.nick ?: "Alguém"} · ${p?.card?.age?.label ?: ""}", color = Eo.Text, fontSize = 15.sp)
+                        Text("${p?.card?.intent?.label ?: ""} · ${fmt(left)}", color = Eo.Text2, fontSize = 13.sp)
+                        if (inc.viaFriend != null) {
+                            val fr = e.peers[inc.viaFriend]?.nick ?: "Um amigo"
+                            Text("Esquema de $fr: ${Fichas.apresentacao.getOrElse(inc.introFicha) { "" }}", color = Eo.Friend, fontSize = 13.sp)
+                        }
+                    }
+                    IconButton(onClick = { e.inbox.block(inc.from); Session.tick++ }) { Icon(Icons.Outlined.Block, "Bloquear", tint = Eo.Text2) }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EoButton("Quero conhecer", { e.accept(inc.id) }, icon = Icons.Outlined.Check)
+                    EoGhostButton("Dispensar", { e.decline(inc.id) })
+                }
+            }
+        }
+        for (o in outs) {
+            val p = e.peers[o.target]
+            EoCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(p?.thumb, p?.nick ?: "?", 44.dp, if (o.viaFriend != null) Eo.Friend else Eo.On)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        if (o.state == OutState.ACEITO) {
+                            Text("${p?.nick ?: "A pessoa"} aceitou!", color = Eo.On, fontSize = 15.sp)
+                            Text("Toque em Quero conhecer · ${fmt(Rules.ACCEPT_TAP_MS - (now - o.acceptedAt))}", color = Eo.Text2, fontSize = 13.sp)
+                        } else {
+                            Text("Interesse em ${p?.nick ?: "alguém"}", color = Eo.Text, fontSize = 15.sp)
+                            Text("Aguardando · ${fmt(o.waitMs - (now - o.sentAt))}", color = Eo.Text2, fontSize = 13.sp)
+                        }
+                    }
+                }
+                if (o.state == OutState.ACEITO) {
+                    Spacer(Modifier.height(8.dp))
+                    EoButton("Quero conhecer", { e.wantToMeet(o.id) }, icon = Icons.Outlined.Check)
+                } else {
+                    Spacer(Modifier.height(6.dp))
+                    ChipGroup(Rules.WAITS_MIN, setOf((o.waitMs / 60_000L).toInt()), { "$it min" }, { m -> e.changeWait(o.id, m); Session.tick++ })
+                }
+            }
+        }
+    }
+}
+
+// ===================================================================== bolha ampliada
+
+@Composable
+private fun PeerSheet(peer: Peer, filter: GridFilter, onClose: () -> Unit) {
+    val e = Session.engine ?: return
+    val ctx = LocalContext.current
+    Session.tick.let { }
+    val group = e.members(peer)
+    var wait by remember { mutableStateOf(10) }
+    var friendStep by remember { mutableStateOf(0) }      // 0 = nada, 1 = escolher amigo, 2 = escolher ficha
+    var friend by remember { mutableStateOf<Peer?>(null) }
+    androidx.compose.runtime.LaunchedEffect(peer.pseudo) { group.forEach { e.askPhotos(it, true) } }
+
+    Dialog(onDismissRequest = onClose) {
+        EoCard {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                when (friendStep) {
+                    1 -> {
+                        Text("Quem é seu amigo solteiro aqui?", color = Eo.Friend, fontSize = 17.sp)
+                        Text("Ele(a) precisa autorizar antes de qualquer coisa ser enviada.", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
+                        e.present().filter { it.pseudo != peer.pseudo && it.coupleId.isEmpty() }.forEach { f ->
+                            Row(Modifier.fillMaxWidth().clickable { friend = f; friendStep = 2 }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Avatar(f.thumb, f.nick.ifBlank { "?" }, 44.dp, Eo.Friend); Spacer(Modifier.width(10.dp))
+                                Text(f.nick.ifBlank { "Sem apelido" }, color = Eo.Text, fontSize = 15.sp)
+                            }
+                        }
+                        EoGhostButton("Voltar", { friendStep = 0 }, Modifier.fillMaxWidth())
+                    }
+                    2 -> {
+                        Text("Como você apresenta ${friend?.nick ?: "seu amigo"}?", color = Eo.Friend, fontSize = 17.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Fichas.apresentacao.forEachIndexed { i, t ->
+                            EoGhostButton(t, {
+                                friend?.let { f -> e.proposeIntro(f, peer, i); Toast.makeText(ctx, "Pedido enviado. Ele(a) decide.", Toast.LENGTH_SHORT).show() }
+                                friendStep = 0; onClose()
+                            }, Modifier.fillMaxWidth().padding(vertical = 3.dp))
+                        }
+                        EoGhostButton("Voltar", { friendStep = 1 }, Modifier.fillMaxWidth())
+                    }
+                    else -> {
+                        group.forEach { m ->
+                            val shown = if (m.photos.isNotEmpty()) m.photos.filter { it.isNotEmpty() } else listOfNotNull(m.thumb)
+                            val pager = rememberPagerState { shown.size.coerceAtLeast(1) }
+                            HorizontalPager(pager, Modifier.fillMaxWidth().height(240.dp)) { i ->
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    val bmp = remember(shown.getOrNull(i)) { Photos.decode(shown.getOrNull(i)) }
+                                    if (bmp != null) androidx.compose.foundation.Image(bmp.asImageBitmap(), m.nick, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                                    else Text("Carregando foto…", color = Eo.Text2)
+                                }
+                            }
+                            Text("${m.nick.ifBlank { "Sem apelido" }} · ${m.card.gender.label} · ${m.card.age.label}", color = Eo.Text, fontSize = 17.sp)
+                            Text(m.phrase, color = Eo.Text2, fontSize = 14.sp)
+                            Text("Quer: ${m.card.intent.label}", color = Eo.On, fontSize = 13.sp)
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        if (group.size > 1) Text("Casal: os dois precisam aceitar.", color = Eo.Text2, fontSize = 13.sp)
+                        Text("Esperar resposta por:", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                        ChipGroup(Rules.WAITS_MIN, setOf(wait), { "$it min" }, { wait = it })
+                        Spacer(Modifier.height(10.dp))
+                        val can = e.sender.canSend()
+                        EoButton("Marcar interesse", {
+                            if (e.sendInterest(peer, wait)) { Toast.makeText(ctx, "Interesse enviado.", Toast.LENGTH_SHORT).show(); onClose() }
+                            else Toast.makeText(ctx, "Não foi possível agora.", Toast.LENGTH_SHORT).show()
+                        }, Modifier.fillMaxWidth(), icon = Icons.Outlined.FavoriteBorder, enabled = can)
+                        if (!can) Text(
+                            when {
+                                e.role != null -> "Você está num encontro."
+                                e.sender.sentTonight >= Rules.MAX_PER_NIGHT -> "Você usou todos os interesses de hoje."
+                                else -> "Você já tem ${Rules.MAX_ACTIVE} interesses ativos. Espere um expirar."
+                            }, color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        EoButton("Esquema de amigo", { friendStep = 1 }, Modifier.fillMaxWidth(), icon = Icons.Outlined.PersonAdd, friend = true)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EoGhostButton("Bloquear", { e.inbox.block(peer.pseudo); onClose() }, icon = Icons.Outlined.Block)
+                            EoGhostButton("Fechar", onClose)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

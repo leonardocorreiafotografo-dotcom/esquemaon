@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        Session.init(this)
         setContent { EsquemaTheme { AppRoot() } }
     }
 }
@@ -69,18 +70,12 @@ fun AppRoot() {
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            when (tabs[tab]) {
-                Tab.PLACE -> Placeholder("Lugar")
-                Tab.PROFILE -> Placeholder("Perfil")
+            Session.tick.let { }
+            if (Session.engine?.role != null) RoleScreen() else when (tabs[tab]) {
+                Tab.PLACE -> PlaceScreen()
+                Tab.PROFILE -> ProfileScreen()
                 Tab.SETTINGS -> SettingsScreen()
             }
         }
-    }
-}
-
-@Composable
-private fun Placeholder(title: String) {
-    Column(Modifier.padding(16.dp)) {
-        Text(title, color = Eo.Text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
     }
 }

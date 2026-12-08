@@ -1,0 +1,289 @@
+package com.esquemaon.mesh
+
+import com.esquemaon.core.*
+import org.json.JSONObject
+import java.security.KeyPair
+import java.security.SecureRandom
+
+/** Saída para a malha (o Hub real sela e repassa; nos testes é um fio em memória). */
+interface Wire { fun send(type: Int, json: JSONObject, blob: ByteArray = ByteArray(0), ephemeral: Boolean = false) }
+
+/** Os dados desta noite deste aparelho. */
+class Me(
+    val pseudo: String,
+    var kind: Kind,
+    var gender: Gender,
+    var age: AgeBand,
+    var intent: Intent,
+    var phrase: String,
+    var interests: Set<Interest>,
+    var thumb: ByteArray,
+    var photos: List<ByteArray>,
+    var coupleId: String = "",        // vazio = individual
+    var member: Int = 1,              // 1 ou 2 dentro do casal
+    var clothing: String = "",        // só revelado depois do aceite
+    var nick: String = "",
+)
+
+class Peer(val pseudo: String, var card: CardInfo, var phrase: String, var pk: String, var coupleId: String, var member: Int, var seenAt: Long) {
+    var thumb: ByteArray? = null
+    var photos: MutableList<ByteArray> = ArrayList()
+    var nick: String = ""
+    var photosAsked = 0L
+    var thumbAsked = 0L
+}
+
+/**
+ * Regras do app em cima da malha, sem Android. Presença, fotos sob demanda, interesses, aceite, rolê e esquema de amigo.
+ * Tudo o que é privado vai dentro de envelope de ponta a ponta (só o destinatário abre).
+ */
+class Engine(
+    val me: Me,
+    private val keys: KeyPair,
+    private val clock: Clock,
+    private val wire: Wire,
+) {
+    companion object {
+        const val PRESENT_MS = 90_000L
+        const val PROXIMITY_MS = 3 * 60_000L
+        private val rnd = SecureRandom()
+        fun newId(): String = ByteArray(6).also { rnd.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+    }
+
+    val peers = LinkedHashMap<String, Peer>()
+    val sender = SenderBook(clock)
+    val inbox = Inbox(clock)
+    val intros = IntroBook(clock)
+    var role: RoleSession? = null
+        private set
+    var roleTargets: List<String> = emptyList()
+        private set
+    /** Texto de apresentação do Esquema de Amigo que acompanha um interesse (id do interesse -> (amigo, ficha)). */
+    val introNotes = HashMap<String, Pair<String, Int>>()
+    var expiredNotice = 0L           // hora do último "Interesse expirado."
+    var onChange: () -> Unit = {}
+
+    private val pub = E2E.pubToString(keys.public)
+
+    // ---------------------------------------------------------------- presença e fotos
+
+    fun cardOf(p: Peer) = p.card
+
+    fun present(): List<Peer> {
+        val now = clock.now()
+        return peers.values.filter { now - it.seenAt < PRESENT_MS }
+    }
+
+    /** Pessoas que aparecem na minha grade (interesse + filtros); casais aparecem uma vez só. */
+    fun grid(f: GridFilter): List<Peer> {
+        val seen = HashSet<String>()
+        return present().filter { Filters.visibleInGrid(me.interests, f, it.card) }.filter {
+            it.coupleId.isEmpty() || seen.add(it.coupleId)
+        }
+    }
+
+    fun members(p: Peer): List<Peer> =
+        if (p.coupleId.isEmpty()) listOf(p) else present().filter { it.coupleId == p.coupleId }.sortedBy { it.member }
+
+    fun sendPresence() {
+        wire.send(Mesh.T_PRES, JSONObject()
+            .put("p", me.pseudo).put("k", me.kind.code).put("g", me.gender.code).put("a", me.age.code)
+            .put("i", me.intent.code).put("f", me.phrase.take(60)).put("pk", pub)
+            .put("c", me.coupleId).put("m", me.member).put("nk", me.nick.take(20)), ephemeral = true)
+    }
+
+    fun askPhotos(p: Peer, full: Boolean) {
+        val now = clock.now()
+        if (full) { if (now - p.photosAsked < 20_000L) return; p.photosAsked = now } else { if (now - p.thumbAsked < 15_000L) return; p.thumbAsked = now }
+        wire.send(Mesh.T_PEDIDO_FOTOS, JSONObject().put("f", me.pseudo).put("to", p.pseudo).put("w", if (full) "f" else "t"), ephemeral = true)
+    }
+
+    // ---------------------------------------------------------------- entrada
+
+    fun handle(m: Msg) {
+        when (m.type) {
+            Mesh.T_PRES -> onPres(m.json)
+            Mesh.T_PEDIDO_FOTOS -> onPedido(m.json)
+            Mesh.T_FOTOS -> onFotos(m.json, m.blob)
+            Mesh.T_DM -> onDm(m.json)
+        }
+        onChange()
+    }
+
+    private fun onPres(j: JSONObject) {
+        val p = j.optString("p"); if (p.isEmpty() || p == me.pseudo) return
+        val card = CardInfo(p, Kind.of(j.optInt("k")), Gender.of(j.optInt("g")), AgeBand.of(j.optInt("a")), Intent.of(j.optInt("i")))
+        val pe = peers[p]
+        if (pe == null) peers[p] = Peer(p, card, j.optString("f"), j.optString("pk"), j.optString("c"), j.optInt("m", 1), clock.now())
+        else { pe.card = card; pe.phrase = j.optString("f"); pe.pk = j.optString("pk"); pe.coupleId = j.optString("c"); pe.member = j.optInt("m", 1); pe.seenAt = clock.now() }
+        val x = peers[p]!!
+        x.nick = j.optString("nk")
+        if (x.thumb == null && Filters.visibleInGrid(me.interests, GridFilter(), card)) askPhotos(x, false)
+    }
+
+    private fun onPedido(j: JSONObject) {
+        if (j.optString("to") != me.pseudo) return
+        val to = j.optString("f")
+        if (j.optString("w") == "t") {
+            wire.send(Mesh.T_FOTOS, JSONObject().put("f", me.pseudo).put("to", to).put("w", "t").put("i", 0).put("n", 1), me.thumb, true)
+        } else {
+            me.photos.forEachIndexed { i, b ->
+                wire.send(Mesh.T_FOTOS, JSONObject().put("f", me.pseudo).put("to", to).put("w", "f").put("i", i).put("n", me.photos.size), b, true)
+            }
+        }
+    }
+
+    private fun onFotos(j: JSONObject, blob: ByteArray) {
+        if (j.optString("to") != me.pseudo) return
+        val p = peers[j.optString("f")] ?: return
+        if (j.optString("w") == "t") p.thumb = blob
+        else {
+            val i = j.optInt("i")
+            while (p.photos.size <= i) p.photos.add(ByteArray(0))
+            p.photos[i] = blob
+        }
+    }
+
+    // ---------------------------------------------------------------- privado (DM)
+
+    private fun dm(to: Peer, inner: JSONObject) {
+        val pk = E2E.pubFromString(to.pk) ?: return
+        val k = E2E.pairKey(keys.private, pk, me.pseudo, to.pseudo)
+        wire.send(Mesh.T_DM, JSONObject().put("f", me.pseudo).put("to", to.pseudo).put("e", E2E.seal(k, me.pseudo, to.pseudo, inner)))
+    }
+
+    private fun onDm(j: JSONObject) {
+        if (j.optString("to") != me.pseudo) return
+        val from = peers[j.optString("f")] ?: return
+        val pk = E2E.pubFromString(from.pk) ?: return
+        val k = E2E.pairKey(keys.private, pk, me.pseudo, from.pseudo)
+        val inner = E2E.open(k, from.pseudo, me.pseudo, j.optString("e")) ?: return
+        when (inner.optString("k")) {
+            "int" -> onInterest(from, inner)
+            "acc" -> {
+                val r = sender.onAccept(inner.optString("id"), inner.optInt("m", 1))
+                if (r == AcceptResult.IGNORED) return
+            }
+            "ret" -> inbox.withdraw(inner.optString("id"))
+            "go" -> startRole(inner.optString("id"), from.pseudo, false, inner.optJSONArray("w")?.let { a -> (0 until a.length()).map { a.getString(it) } })
+            "rol" -> onRol(inner)
+            "end" -> { if (role?.id == inner.optString("id")) closeRole() }
+            "amg" -> intros.add(Intro(inner.optString("id"), from.pseudo, inner.optString("t"), inner.optInt("fi"), clock.now()))
+        }
+    }
+
+    private fun onInterest(from: Peer, j: JSONObject) {
+        if (role != null) return
+        if (clock.now() - from.seenAt > PROXIMITY_MS) return        // quem não vejo agora não pode me chamar
+        val wait = j.optInt("w", 5)
+        if (wait !in Rules.WAITS_MIN) return
+        val via = j.optString("via").ifEmpty { null }
+        val inc = Incoming(j.optString("id"), from.pseudo, clock.now(), wait * 60_000L, j.optInt("m", 1), via, j.optInt("fi", -1))
+        inbox.onInterest(inc, me.interests, from.card)
+    }
+
+    // ---------------------------------------------------------------- ações do usuário
+
+    /** Demonstrar interesse (em casal vai para os dois membros). Devolve false se não pôde. */
+    fun sendInterest(target: Peer, waitMin: Int, viaFriend: String? = null, ficha: Int = -1): Boolean {
+        if (clock.now() - target.seenAt > PRESENT_MS) return false     // só quem está no radar agora
+        val group = members(target)
+        val id = newId()
+        val o = sender.send(id, target.pseudo, waitMin, required = if (group.size > 1) 2 else 1, viaFriend = viaFriend) ?: return false
+        group.forEachIndexed { idx, p ->
+            dm(p, JSONObject().put("k", "int").put("id", o.id).put("w", waitMin).put("m", if (group.size > 1) p.member else 1)
+                .apply { if (viaFriend != null) put("via", viaFriend).put("fi", ficha) })
+        }
+        onChange(); return true
+    }
+
+    fun changeWait(id: String, waitMin: Int) = sender.changeWait(id, waitMin)
+
+    /** Quem recebeu aceita. Some o resto e o aceite vai para quem enviou. */
+    fun accept(id: String): Boolean {
+        val inc = inbox.accept(id) ?: return false
+        val from = peers[inc.from] ?: return false
+        dm(from, JSONObject().put("k", "acc").put("id", id).put("m", if (me.coupleId.isNotEmpty()) me.member else 1))
+        onChange(); return true
+    }
+
+    fun decline(id: String) { inbox.decline(id); onChange() }       // silêncio total
+
+    /** Quem enviou toca em "Quero conhecer": abre o rolê dos dois lados e retira os outros interesses. */
+    fun wantToMeet(id: String): Boolean {
+        val o = sender.get(id) ?: return false
+        val withdrawn = sender.enterRole(id) ?: return false
+        for (w in withdrawn) peers[w.target]?.let { t -> members(t).forEach { dm(it, JSONObject().put("k", "ret").put("id", w.id)) } }
+        val targets = members(peers[o.target] ?: return false)
+        targets.forEach { dm(it, JSONObject().put("k", "go").put("id", id)) }
+        startRole(id, o.target, true, null, targets.map { it.pseudo })
+        onChange(); return true
+    }
+
+    private fun startRole(id: String, peer: String, iStarted: Boolean, others: List<String>?, targets: List<String>? = null) {
+        if (role != null) return
+        role = RoleSession(id, peer, clock.now(), !iStarted)
+        roleTargets = targets ?: (listOf(peer) + (others ?: emptyList())).distinct()
+        inbox.resetNight()
+    }
+
+    private fun onRol(j: JSONObject) {
+        val r = role ?: return
+        if (j.optString("id") != r.id) return
+        if (j.has("z")) r.zone = j.optInt("z")
+        if (j.has("t")) r.tone = Tone.of(j.optInt("t"))
+        if (j.has("r")) r.peerRecog = j.optString("r")
+        if (j.has("q")) r.peerIce = j.optInt("q")
+    }
+
+    /** Quem aceitou escolhe local e tom; os dois podem dizer como se reconhecer (só vai depois do aceite). */
+    fun updateRole(zone: Int? = null, tone: Tone? = null, recog: String? = null, ice: Int? = null) {
+        val r = role ?: return
+        val j = JSONObject().put("k", "rol").put("id", r.id)
+        if (zone != null) { r.zone = zone; j.put("z", zone) }
+        if (tone != null) { r.tone = tone; j.put("t", tone.code) }
+        if (recog != null) { r.myRecog = recog; j.put("r", recog.take(120)) }
+        if (ice != null) { r.ice = ice; j.put("q", ice) }
+        roleTargets.forEach { t -> peers[t]?.let { dm(it, j) } }
+        onChange()
+    }
+
+    /** Só depois de 10 min do rolê aberto. */
+    fun endRole(): Boolean {
+        val r = role ?: return false
+        if (!r.canEnd(clock.now())) return false
+        roleTargets.forEach { t -> peers[t]?.let { dm(it, JSONObject().put("k", "end").put("id", r.id)) } }
+        closeRole(); return true
+    }
+
+    private fun closeRole() {
+        role?.ended = true
+        role = null; roleTargets = emptyList()
+        sender.endRole(); sender.prune(); inbox.endRole()
+        onChange()
+    }
+
+    fun tick() {
+        for (o in sender.tick()) expiredNotice = clock.now()
+        inbox.tick(); intros.tick()
+        inbox.accepted?.let { if (role == null && clock.now() - it.receivedAt > it.waitMs + 6 * 60_000L) inbox.endRole() }
+        role?.let { if (it.shouldAutoEnd(clock.now())) closeRole() }
+        val now = clock.now()
+        peers.values.removeAll { now - it.seenAt > 15 * 60_000L }
+        onChange()
+    }
+
+    // ---------------------------------------------------------------- Esquema de Amigo
+
+    /** A pede ao amigo solteiro B autorização para apresentá-lo a alguém. */
+    fun proposeIntro(friend: Peer, target: Peer, ficha: Int) {
+        dm(friend, JSONObject().put("k", "amg").put("id", newId()).put("t", target.pseudo).put("fi", ficha))
+    }
+
+    /** B autoriza: o aparelho de B envia o interesse (conta nos limites dele). */
+    fun authorizeIntro(id: String, waitMin: Int): Boolean {
+        val i = intros.authorize(id) ?: return false
+        val t = peers[i.target] ?: return false
+        return sendInterest(t, waitMin, viaFriend = i.friend, ficha = i.ficha)
+    }
+}

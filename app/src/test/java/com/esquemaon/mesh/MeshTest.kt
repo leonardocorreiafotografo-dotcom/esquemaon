@@ -1,0 +1,160 @@
+package com.esquemaon.mesh
+
+import com.esquemaon.core.*
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+private class Clk(var t: Long = 5_000_000L) : Clock { override fun now() = t }
+
+/** Rede em memória: todo pacote selado por um vai (em bytes, com cifra real) para todos os outros. */
+private class Net(val crypto: MeshCrypto) {
+    val engines = ArrayList<Engine>()
+    val sentTypes = ArrayList<Int>()
+    fun wireFor(self: () -> Engine) = object : Wire {
+        override fun send(type: Int, json: JSONObject, blob: ByteArray, ephemeral: Boolean) {
+            val bytes = crypto.seal(type, json, blob, ephemeral = ephemeral).encode()
+            sentTypes += type
+            for (e in engines) if (e !== self()) {
+                val m = crypto.open(Packet.decode(bytes)!!) ?: continue
+                e.handle(m)
+            }
+        }
+    }
+    fun add(me: Me, clk: Clock): Engine {
+        lateinit var e: Engine
+        e = Engine(me, E2E.newKeyPair(), clk, wireFor { e })
+        engines += e; return e
+    }
+}
+
+private fun me(p: String, g: Gender, want: Set<Interest>, kind: Kind = Kind.INDIVIDUAL, cid: String = "", m: Int = 1) =
+    Me(p, kind, g, AgeBand.A26_35, Intent.BEBER, "oi $p", want, ByteArray(10) { 1 }, listOf(ByteArray(20) { 2 }, ByteArray(30) { 3 }), cid, m)
+
+class MeshTest {
+    @Test fun pacoteCifradoSoAbreComAChaveDoLugar() {
+        val a = MeshCrypto("lugar-A"); val b = MeshCrypto("lugar-B")
+        val p = a.seal(30, JSONObject().put("x", 1))
+        val back = Packet.decode(p.encode())!!
+        assertEquals(1, a.open(back)!!.json.getInt("x"))
+        assertNull(b.open(back))
+    }
+
+    @Test fun malhaRepassaComTtlEEsquece() {
+        val c = MeshCrypto("k"); val p = c.seal(30, JSONObject())
+        var q: Packet? = p
+        var hops = 0
+        while (q != null) { q = q.nextHop(); if (q != null) hops++ }
+        assertEquals(Mesh.START_TTL - 1, hops)
+        val s = PacketStore()
+        assertTrue(s.markSeen(p.idHex)); assertFalse(s.markSeen(p.idHex))
+    }
+
+    @Test fun fluxoCompletoInteresseAceiteRole() {
+        val clk = Clk(); val net = Net(MeshCrypto("noite"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val bia = net.add(me("bia", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        listOf(ana, bia, leo).forEach { it.sendPresence() }
+        // grade: leo vê as duas; ana não vê bia (não tem interesse em mulheres)
+        assertEquals(2, leo.grid(GridFilter()).size)
+        assertEquals(1, ana.grid(GridFilter()).size)
+        // fotos sob demanda chegaram
+        assertNotNull(leo.peers["ana"]!!.thumb)
+        leo.askPhotos(leo.peers["ana"]!!, true)
+        assertEquals(2, leo.peers["ana"]!!.photos.size)
+
+        // leo manda para ana e bia
+        assertTrue(leo.sendInterest(leo.peers["ana"]!!, 10))
+        assertTrue(leo.sendInterest(leo.peers["bia"]!!, 5))
+        assertEquals(1, ana.inbox.visible().size)
+        // ana (interessada só em homem) recebe de leo: ok. Recusa não manda nada.
+        val antes = net.sentTypes.size
+        bia.decline(bia.inbox.visible()[0].id)
+        assertEquals(antes, net.sentTypes.size)
+
+        // ana aceita; leo toca "Quero conhecer"
+        val id = ana.inbox.visible()[0].id
+        assertTrue(ana.accept(id))
+        assertEquals(OutState.ACEITO, leo.sender.get(id)!!.state)
+        assertTrue(leo.wantToMeet(id))
+        assertNotNull(ana.role); assertNotNull(leo.role)
+        assertTrue(ana.role!!.iAccepted); assertFalse(leo.role!!.iAccepted)
+        // o outro interesse (bia) foi retirado
+        assertTrue(bia.inbox.visible().isEmpty())
+
+        // ana escolhe local, tom e como se reconhecer
+        ana.updateRole(zone = 2, tone = Tone.BRINCALHAO, recog = "camisa vermelha")
+        assertEquals(2, leo.role!!.zone)
+        assertEquals(Tone.BRINCALHAO, leo.role!!.tone)
+        assertEquals("camisa vermelha", leo.role!!.peerRecog)
+
+        // não encerra antes de 10 min
+        assertFalse(leo.endRole())
+        clk.t += 10 * 60_000L
+        assertTrue(leo.endRole())
+        assertNull(ana.role); assertNull(leo.role)
+    }
+
+    @Test fun interesseForaDoInteresseDoRemetenteNaoApareceNemRespondeNada() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.MULHER)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.sendPresence(); leo.sendPresence()
+        assertTrue(leo.sendInterest(leo.peers["ana"]!!, 5))
+        assertTrue(ana.inbox.visible().isEmpty())       // ana só se interessa por mulheres: some sem aviso
+    }
+
+    @Test fun casalPrecisaDosDois() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val c1 = net.add(me("c1", Gender.MULHER, setOf(Interest.HOMEM), Kind.CASAL, "cc", 1), clk)
+        val c2 = net.add(me("c2", Gender.HOMEM, setOf(Interest.HOMEM), Kind.CASAL, "cc", 2), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.CASAIS)), clk)
+        listOf(c1, c2, leo).forEach { it.sendPresence() }
+        assertEquals(1, leo.grid(GridFilter()).size)    // casal aparece uma vez
+        assertTrue(leo.sendInterest(leo.grid(GridFilter())[0], 10))
+        val id = c1.inbox.visible()[0].id
+        assertEquals(1, c2.inbox.visible().size)
+        c1.accept(id)
+        assertEquals(OutState.ENVIADO, leo.sender.get(id)!!.state)   // falta o outro
+        c2.accept(id)
+        assertEquals(OutState.ACEITO, leo.sender.get(id)!!.state)
+        assertTrue(leo.wantToMeet(id))
+        assertNotNull(c1.role); assertNotNull(c2.role)
+    }
+
+    @Test fun esquemaDeAmigoPrecisaDaAutorizacaoDeB() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val amiga = net.add(me("amiga", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val bia = net.add(me("bia", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        listOf(amiga, bia, leo).forEach { it.sendPresence() }
+        amiga.proposeIntro(amiga.peers["bia"]!!, amiga.peers["leo"]!!, 1)
+        assertEquals(0, leo.inbox.visible().size)
+        assertEquals(1, bia.intros.pending().size)
+        assertEquals(0, bia.sender.activeCount())          // nada foi enviado ainda
+        assertTrue(bia.authorizeIntro(bia.intros.pending()[0].id, 10))
+        assertEquals(1, bia.sender.activeCount())          // conta nos limites de B
+        val inc = leo.inbox.visible()[0]
+        assertEquals("amiga", inc.viaFriend)
+        assertEquals(1, inc.introFicha)
+    }
+
+    @Test fun quemEstaLongeNaoPodeChamar() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.sendPresence(); leo.sendPresence()
+        clk.t += 4 * 60_000L                            // ninguém se vê há 4 min
+        assertFalse(leo.sendInterest(leo.peers["ana"]!!, 5))
+        // e mesmo que alguém force: ana ignora quem ela não vê há mais de 3 min
+        ana.peers["leo"]!!.seenAt = clk.t - 4 * 60_000L
+        leo.peers["ana"]!!.seenAt = clk.t
+        assertTrue(leo.sendInterest(leo.peers["ana"]!!, 5))
+        assertTrue(ana.inbox.visible().isEmpty())
+    }
+}

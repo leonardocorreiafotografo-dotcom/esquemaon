@@ -1,0 +1,160 @@
+package com.esquemaon
+
+import android.Manifest
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import com.esquemaon.core.*
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import java.io.File
+
+@Composable
+fun eoFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = Eo.Text, unfocusedTextColor = Eo.Text, focusedBorderColor = Eo.On, unfocusedBorderColor = Eo.Border,
+    focusedLabelColor = Eo.On, unfocusedLabelColor = Eo.Text2, cursorColor = Eo.On,
+)
+
+@Composable
+fun ProfileScreen() {
+    val ctx = LocalContext.current
+    var rev by remember { mutableIntStateOf(0) }
+    val p = Session.profile
+    fun upd(f: Profile.() -> Unit) { p.f(); Session.save(); rev++ }
+    rev.let { }                         // lê para recompor
+
+    // ----- câmera (só câmera: nada de galeria)
+    var shotFile by remember { mutableStateOf<File?>(null) }
+    val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = shotFile
+        if (ok && f != null) {
+            val r = Photos.process(f)
+            if (r == null) Toast.makeText(ctx, "Não consegui usar essa foto. Tente de novo.", Toast.LENGTH_SHORT).show()
+            else if (!ProfileStore.addPhoto(ctx, r, p)) Toast.makeText(ctx, "Máximo de 3 fotos.", Toast.LENGTH_SHORT).show()
+            rev++
+        } else f?.delete()
+    }
+    fun launchCamera() {
+        val dir = File(ctx.cacheDir, "shots").also { it.mkdirs() }
+        val f = File(dir, "s${System.currentTimeMillis()}.jpg")
+        shotFile = f
+        val uri: Uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+        takePicture.launch(uri)
+    }
+    val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) launchCamera() else Toast.makeText(ctx, "Sem câmera não dá para tirar a foto do dia.", Toast.LENGTH_LONG).show()
+    }
+
+    // ----- casal
+    val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
+        val id = r.contents?.let { CoupleCode.parse(it) }
+        if (id != null) upd { coupleId = id; member = 2 } else if (r.contents != null) Toast.makeText(ctx, "Código de par inválido.", Toast.LENGTH_SHORT).show()
+    }
+    var showCode by remember { mutableStateOf(false) }
+
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Meu perfil da noite", color = Eo.Text, fontSize = 24.sp)
+
+        EoCard {
+            SectionTitle("Foto do dia", Icons.Outlined.CameraAlt)
+            val photos = remember(rev) { ProfileStore.photos(ctx) }
+            val ok = ProfileStore.photoOk(ctx, p)
+            Text(
+                if (ok) "Foto de hoje pronta (${photos.size}/3). Amanhã ela some e você tira outra." else "Tire uma foto agora, direto da câmera. Sem galeria.",
+                color = if (ok) Eo.On else Eo.Text2, fontSize = 14.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { photos.forEachIndexed { i, b -> Avatar(b, "${i + 1}", 72.dp) } }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                EoButton(if (photos.isEmpty()) "Tirar foto" else "Mais uma", { camPerm.launch(Manifest.permission.CAMERA) }, icon = Icons.Outlined.CameraAlt, enabled = photos.size < 3)
+                if (photos.isNotEmpty()) EoGhostButton("Apagar", { ProfileStore.clearPhotos(ctx, p); rev++ }, icon = Icons.Outlined.Delete)
+            }
+        }
+
+        EoCard {
+            SectionTitle("Sobre você", Icons.Outlined.Person)
+            OutlinedTextField(p.nick, { upd { nick = it.take(20) } }, label = { Text("Apelido") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(p.phrase, { upd { phrase = it.take(60) } }, label = { Text("Frase de efeito") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(12.dp))
+            Label("Gênero (você define)")
+            ChipGroup(Gender.entries, setOf(p.gender), { it.label }, { upd { gender = it } })
+            Label("Faixa de idade")
+            ChipGroup(AgeBand.entries, setOf(p.age), { it.label }, { upd { age = it } })
+            Label("Quero nesse momento")
+            ChipGroup(Intent.entries, setOf(p.intent), { it.label }, { upd { intent = it } })
+            Label("Me interesso por (só você sabe)")
+            ChipGroup(Interest.entries, p.interests, { it.label }, { x -> upd { interests = if (x in interests) interests - x else interests + x } })
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(p.clothing, { upd { clothing = it.take(120) } }, label = { Text("Como me reconhecer (só aparece depois do aceite)") }, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            EoSwitchRow("Tenho 18 anos ou mais", "O app é só para maiores de idade.", p.adult) { upd { adult = it } }
+        }
+
+        EoCard {
+            SectionTitle("Individual ou Casal", Icons.Outlined.Groups)
+            ChipGroup(listOf(false, true), setOf(p.isCouple), { if (it) "Casal" else "Individual" }, { c ->
+                if (c && !p.isCouple) upd { coupleId = CoupleCode.newId(); member = 1 } else if (!c) upd { coupleId = ""; member = 1 }
+            })
+            if (p.isCouple) {
+                Spacer(Modifier.height(8.dp))
+                Text("Cada um tem seu perfil. Os dois precisam aceitar para o encontro acontecer. Quem sair do casal volta a Individual.", color = Eo.Text2, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EoGhostButton("Mostrar meu código", { showCode = true }, icon = Icons.Outlined.QrCode2)
+                    EoGhostButton("Ler código do par", { scan.launch(ScanOptions().setPrompt("Aponte para o código do seu par").setBeepEnabled(false).setOrientationLocked(false)) }, icon = Icons.Outlined.QrCodeScanner)
+                }
+            }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+
+    if (showCode) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showCode = false }) {
+            EoCard {
+                Text("Mostre ao seu par", color = Eo.Text, fontSize = 18.sp)
+                Spacer(Modifier.height(8.dp))
+                val bmp = remember(p.coupleId) { QrUtils.make(CoupleCode.make(p.coupleId)) }
+                androidx.compose.foundation.Image(bmp.asImageBitmap(), "Código do par", Modifier.fillMaxWidth().padding(8.dp))
+                EoButton("Fechar", { showCode = false }, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun Label(t: String) { Text(t, color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)) }

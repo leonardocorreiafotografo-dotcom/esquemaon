@@ -243,3 +243,30 @@ class RoleAndIntroTest {
         assertEquals("Interesse expirado.", Fichas.EXPIRADO)
     }
 }
+
+class PlaceTest {
+    @Test fun qrDoLugarVaiEVolta() {
+        val p = Place(PlaceCode.newKey(), "Bar do Zé", listOf("Palco", "Bar 1", "Banheiro"), 20_000L)
+        val q = PlaceCode.decode(PlaceCode.encode(p))!!
+        assertEquals(p, q)
+        assertTrue(PlaceCode.validTonight(q, 20_000L))
+        assertFalse(PlaceCode.validTonight(q, 20_001L))
+    }
+
+    @Test fun lixoNaoViraLugar() {
+        assertNull(PlaceCode.decode("oi"))
+        assertNull(PlaceCode.decode("EO1:@@@@"))
+    }
+
+    @Test fun codigoDeCasal() {
+        val id = CoupleCode.newId()
+        assertEquals(id, CoupleCode.parse(CoupleCode.make(id)))
+        assertNull(CoupleCode.parse("EOC:x"))
+        assertFalse(CoupleCode.nightly(id, 1) == CoupleCode.nightly(id, 2))
+        assertEquals(CoupleCode.nightly(id, 1), CoupleCode.nightly(id, 1))
+    }
+
+    @Test fun lugarSemZonasUsaPadrao() {
+        assertEquals(Fichas.zonasPadrao, Place("k".repeat(16), "x", emptyList(), 1).withZonesOrDefault())
+    }
+}

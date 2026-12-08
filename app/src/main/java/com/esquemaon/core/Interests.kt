@@ -182,6 +182,8 @@ class RoleSession(
 ) {
     var zone: Int = -1
     var tone: Tone? = null
+    var ice: Int = -1
+    var peerIce: Int = -1
     var myRecog: String = ""
     var peerRecog: String = ""
     var ended: Boolean = false
