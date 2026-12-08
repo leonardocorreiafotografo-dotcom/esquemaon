@@ -39,15 +39,24 @@ object Session {
     /** Só liga com 18+, apelido, foto do dia e "me interesso por" preenchido. */
     fun canGoOn() = Gate.canEnter(if (photoOk()) ProfileStore.today() else -1, ProfileStore.today(), profile.interests, profile.adult) && profile.nick.isNotBlank()
 
-    private fun newPseudo() = ByteArray(4).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-
-    private fun makeEngine(): Engine {
-        val pr = profile
-        val me = Me(newPseudo(), Kind.INDIVIDUAL, Gender.OUTRO, AgeBand.A18_25, Intent.CONVERSAR, "", emptySet(), ByteArray(0), emptyList())
-        val e = Engine(me, E2E.newKeyPair(), Clock { System.currentTimeMillis() }, MeshHub)
-        e.onChange = { tick++; checkIncoming() }
-        if (on) fillMe(e, pr)
-        return e
+    /** Apelido interno e chaves fixos durante a noite (mesmo reabrindo o app): sem bolinhas fantasmas. */
+    private fun nightIdentity(): Triple<String, java.security.KeyPair, String> {
+        val day = ProfileStore.today()
+        var install = Prefs.getString("install", "")
+        if (install.isEmpty()) { install = ByteArray(12).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }; Prefs.putString("install", install) }
+        val dv = java.security.MessageDigest.getInstance("SHA-256").digest("EODV|$install|$day".toByteArray()).take(6).joinToString("") { "%02x".format(it) }
+        if (Prefs.getLong("night_day", -1) == day) {
+            val pub = E2E.pubFromString(Prefs.getString("night_pub", ""))
+            val priv = E2E.privFromBytes(java.util.Base64.getDecoder().decode(Prefs.getString("night_priv", "")))
+            val ps = Prefs.getString("night_pseudo", "")
+            if (pub != null && priv != null && ps.isNotEmpty()) return Triple(ps, java.security.KeyPair(pub, priv), dv)
+        }
+        val kp = E2E.newKeyPair()
+        val ps = ByteArray(4).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        Prefs.putLong("night_day", day); Prefs.putString("night_pseudo", ps)
+        Prefs.putString("night_pub", E2E.pubToString(kp.public))
+        Prefs.putString("night_priv", java.util.Base64.getEncoder().encodeToString(E2E.privToBytes(kp.private)))
+        return Triple(ps, kp, dv)
     }
 
     private fun fillMe(e: Engine, pr: Profile) {
@@ -59,47 +68,44 @@ object Session {
         m.thumb = ProfileStore.thumb(app) ?: ByteArray(0); m.photos = ProfileStore.photos(app)
         m.coupleId = if (pr.isCouple) CoupleCode.nightly(pr.coupleId, ProfileStore.today()) else ""
         m.member = pr.member
-        e.visible = true
     }
 
     /** Abre o radar (escutando). Chamado quando as permissões do Bluetooth estão ok. */
     fun startRadar() {
         if (started) return
-        val e = makeEngine()
+        val (ps, kp, dv) = nightIdentity()
+        val me = Me(ps, Kind.INDIVIDUAL, Gender.OUTRO, AgeBand.A18_25, Intent.CONVERSAR, "", emptySet(), ByteArray(0), emptyList(), dv = dv)
+        val e = Engine(me, kp, Clock { System.currentTimeMillis() }, MeshHub)
+        e.onChange = { tick++; checkIncoming() }
+        e.onEvent = { k -> Notify.show(app, k); if (k == "go") goTab = 0 }
         engine = e; started = true
         MeshService.start(app)
-        MeshHub.start(app, Mesh.RADAR_KEY, e)
+        MeshHub.start(app, place?.key ?: Mesh.RADAR_KEY, e)
     }
 
     fun goOn(): Boolean {
         if (!started || !canGoOn()) return false
-        on = true
-        engine?.let { fillMe(it, profile); it.sendPresence() }
-        tick++
+        val e = engine ?: return false
+        fillMe(e, profile); e.visible = true; on = true
+        e.sendPresence(); tick++
         return true
     }
 
-    fun goOff() {
-        on = false
-        swapEngine(place)           // novo apelido interno: some do radar
-    }
+    /** Some do radar dos outros (para de anunciar). Os interesses em andamento continuam. */
+    fun goOff() { on = false; engine?.visible = false; tick++ }
 
-    private fun swapEngine(p: Place?) {
-        val e = makeEngine()
-        e.visible = on
-        engine?.hosting?.let { e.hosting = it }
-        engine = e
-        MeshHub.swap(p?.key ?: Mesh.RADAR_KEY, e)
-        lastIncoming = 0; tick++
-    }
+    /** Depois de mudar o perfil com ON ligado, atualiza o que os outros veem. */
+    fun refreshMe() { val e = engine ?: return; if (on) { fillMe(e, profile); e.sendPresence() } }
 
     fun joinPlace(p: Place) {
-        if (!started) return
-        place = p
-        swapEngine(p)
+        val e = engine ?: return
+        place = p; e.switchGroup(); MeshHub.swap(p.key, e); tick++
     }
 
-    fun leavePlace() { place = null; swapEngine(null) }
+    fun leavePlace() {
+        val e = engine ?: return
+        place = null; e.switchGroup(); MeshHub.swap(Mesh.RADAR_KEY, e); tick++
+    }
 
     /** A casa anuncia o lugar no radar (aparece como ponto maior para quem está perto). */
     fun host(p: Place?) { engine?.hosting = p; engine?.sendPresence(); tick++ }

@@ -54,7 +54,7 @@ fun ProfileScreen() {
     val ctx = LocalContext.current
     var rev by remember { mutableIntStateOf(0) }
     val p = Session.profile
-    fun upd(f: Profile.() -> Unit) { p.f(); Session.save(); rev++ }
+    fun upd(f: Profile.() -> Unit) { p.f(); Session.save(); Session.refreshMe(); rev++ }
     rev.let { }                         // lê para recompor
 
     // ----- câmera (só câmera: nada de galeria)
@@ -64,7 +64,8 @@ fun ProfileScreen() {
         if (ok && f != null) {
             val r = Photos.process(f)
             if (r == null) Toast.makeText(ctx, "Não consegui usar essa foto. Tente de novo.", Toast.LENGTH_SHORT).show()
-            else if (!ProfileStore.addPhoto(ctx, r, p)) Toast.makeText(ctx, "Máximo de 3 fotos.", Toast.LENGTH_SHORT).show()
+            else if (ProfileStore.addPhoto(ctx, r, p)) Session.refreshMe()
+            else if (false) Toast.makeText(ctx, "Máximo de 3 fotos.", Toast.LENGTH_SHORT).show()
             rev++
         } else f?.delete()
     }

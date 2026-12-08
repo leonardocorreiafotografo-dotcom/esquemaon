@@ -222,4 +222,16 @@ class MeshTest {
         leo.visible = true; leo.sendPresence()
         assertEquals(1, ana.present().size)
     }
+
+    @Test fun semBolinhasFantasmas() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)).also { it.dv = "A" }, clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)).also { it.dv = "L" }, clk)
+        // presença antiga do leo (outro apelido interno, mesmo aparelho) chega de volta pela malha
+        val velho = net.add(me("leo-velho", Gender.HOMEM, setOf(Interest.MULHER)).also { it.dv = "L" }, clk)
+        velho.sendPresence(); ana.sendPresence(); leo.sendPresence()
+        assertEquals(1, leo.present().size)                  // leo não vê a si mesmo
+        assertEquals(1, ana.present().size)                  // ana vê um leo só (o mais novo)
+        assertEquals("leo", ana.present()[0].pseudo)
+    }
 }

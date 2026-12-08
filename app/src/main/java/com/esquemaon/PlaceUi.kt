@@ -186,8 +186,10 @@ private fun RadarScreen() {
         if (on) {
             val nIn = e.inbox.visible().size + e.intros.pending().size
             val nOut = e.sender.activeCount()
+            val ready = e.sender.list().firstOrNull { it.state == OutState.ACEITO }
             if (nIn > 0 || nOut > 0 || e.inbox.accepted != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                EoButton(
+                if (ready != null) EoButton("${e.peers[ready.acceptedBy.ifEmpty { ready.target }]?.nick ?: "Alguém"} aceitou! Quero conhecer", { e.wantToMeet(ready.id) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Check)
+                else EoButton(
                     if (nIn > 0) "$nIn recebido(s) · ver agora" else "$nOut interesse(s) aguardando",
                     { Session.goTab = 1 }, Modifier.fillMaxWidth(), icon = Icons.Outlined.FavoriteBorder, friend = e.intros.pending().isNotEmpty(),
                 )
@@ -378,6 +380,8 @@ private fun MapView(
 @Composable
 fun InboxContent(full: Boolean) {
     val e = Session.engine ?: return
+    val ctx = LocalContext.current
+    var view by remember { mutableStateOf<String?>(null) }
     val now = System.currentTimeMillis()
     val incoming = e.inbox.visible()
     val outs = e.sender.list().filter { it.state == OutState.ENVIADO || it.state == OutState.ACEITO }
@@ -395,8 +399,16 @@ fun InboxContent(full: Boolean) {
     ) {
         if (coupleMsg != null) Text(coupleMsg, color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
         if (expired) Text(Fichas.EXPIRADO, color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(4.dp))
-        if (accepted != null) EoCard {
-            Text("Você aceitou. Aguardando a pessoa confirmar…", color = Eo.On, fontSize = 14.sp)
+        if (accepted != null) EoCard(elevated = true) {
+            val p = e.peers[accepted.from]
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(p?.thumb, p?.nick ?: "?", 48.dp)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text("Você aceitou ${p?.nick ?: ""}!", color = Eo.On, fontSize = 15.sp)
+                    Text("Agora a pessoa confirma em \"Quero conhecer\" e o encontro abre para os dois.", color = Eo.Text2, fontSize = 13.sp)
+                }
+            }
         }
         for (i in intros) {
             val b = e.peers[i.friend]; val t = e.peers[i.target]
@@ -421,7 +433,7 @@ fun InboxContent(full: Boolean) {
             val left = inc.waitMs - Rules.RECEIVER_MARGIN_MS - (now - inc.receivedAt)
             EoCard(elevated = true) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(p?.thumb, p?.nick ?: "?", 56.dp, if (inc.viaFriend != null) Eo.Friend else Eo.On)
+                    Box(Modifier.clickable { view = inc.id }) { Avatar(p?.thumb, p?.nick ?: "?", 64.dp, if (inc.viaFriend != null) Eo.Friend else Eo.On) }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text("${p?.nick ?: "Alguém"} · ${p?.card?.age?.label ?: ""}", color = Eo.Text, fontSize = 15.sp)
@@ -439,8 +451,12 @@ fun InboxContent(full: Boolean) {
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EoButton("Quero conhecer", { e.accept(inc.id) }, icon = Icons.Outlined.Check)
-                    EoGhostButton("Descartar", { e.decline(inc.id) }, icon = Icons.Outlined.Close)
+                    EoButton("Quero conhecer", { accept(ctx, inc.id) }, icon = Icons.Outlined.Check)
+                    EoGhostButton("Ver perfil", { view = inc.id })
+                }
+                Spacer(Modifier.height(6.dp))
+                Row {
+                    EoGhostButton("Descartar", { e.decline(inc.id) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Close)
                 }
             }
         }
@@ -470,6 +486,27 @@ fun InboxContent(full: Boolean) {
             }
         }
     }
+    view?.let { id ->
+        val inc = incoming.firstOrNull { it.id == id }
+        val p = inc?.let { e.peers[it.from] }
+        if (inc == null || p == null) view = null else Dialog(onDismissRequest = { view = null }) {
+            EoCard(elevated = true) {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    PeerProfile(p)
+                    Spacer(Modifier.height(12.dp))
+                    EoButton("Quero conhecer", { view = null; accept(ctx, id) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Check)
+                    Spacer(Modifier.height(6.dp))
+                    EoGhostButton("Descartar", { view = null; e.decline(id) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Close)
+                    EoGhostButton("Fechar", { view = null }, Modifier.fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+private fun accept(ctx: android.content.Context, id: String) {
+    val ok = Session.engine?.accept(id) == true
+    Toast.makeText(ctx, if (ok) "Aceito! Aguardando a outra pessoa confirmar." else "Esse interesse não está mais disponível.", Toast.LENGTH_SHORT).show()
 }
 
 // ===================================================================== bolha ampliada
@@ -484,7 +521,6 @@ private fun PeerSheet(peer: Peer, filter: GridFilter, onClose: () -> Unit) {
     var mode by remember { mutableStateOf(Prefs.getInt(Prefs.COUPLE_MODE, Couple.BOTH)) }
     var friendStep by remember { mutableStateOf(0) }      // 0 = nada, 1 = escolher amigo, 2 = escolher ficha
     var friend by remember { mutableStateOf<Peer?>(null) }
-    androidx.compose.runtime.LaunchedEffect(peer.pseudo) { group.forEach { e.askPhotos(it, true) } }
 
     Dialog(onDismissRequest = onClose) {
         EoCard(elevated = true) {
@@ -514,19 +550,8 @@ private fun PeerSheet(peer: Peer, filter: GridFilter, onClose: () -> Unit) {
                     }
                     else -> {
                         group.forEach { m ->
-                            val shown = if (m.photos.isNotEmpty()) m.photos.filter { it.isNotEmpty() } else listOfNotNull(m.thumb)
-                            val pager = rememberPagerState { shown.size.coerceAtLeast(1) }
-                            HorizontalPager(pager, Modifier.fillMaxWidth().height(240.dp)) { i ->
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    val bmp = remember(shown.getOrNull(i)) { Photos.decode(shown.getOrNull(i)) }
-                                    if (bmp != null) androidx.compose.foundation.Image(bmp.asImageBitmap(), m.nick, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-                                    else Text("Carregando foto…", color = Eo.Text2)
-                                }
-                            }
-                            Text("${m.nick.ifBlank { "Sem apelido" }} · ${m.card.gender.label} · ${m.card.age.label}", color = Eo.Text, fontSize = 17.sp)
-                            Text(m.phrase, color = Eo.Text2, fontSize = 14.sp)
-                            Text("Quer: ${m.card.intent.label}", color = Eo.On, fontSize = 13.sp)
-                            Spacer(Modifier.height(10.dp))
+                            PeerProfile(m)
+                            Spacer(Modifier.height(12.dp))
                         }
                         if (group.size > 1) {
                             Text("CASAL", color = Eo.Bg, fontSize = 11.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Eo.Text).padding(horizontal = 8.dp, vertical = 2.dp))

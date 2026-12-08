@@ -24,16 +24,23 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.getIntExtra("tab", -1).takeIf { it >= 0 }?.let { Session.goTab = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
         Session.init(this)
+        intent?.getIntExtra("tab", -1)?.takeIf { it >= 0 }?.let { Session.goTab = it }
         setContent { EsquemaTheme { AppRoot() } }
     }
 }
@@ -59,9 +66,11 @@ fun AppRoot() {
                         selected = tab == i,
                         onClick = { tab = i },
                         icon = {
-                            val n = if (t == Tab.INBOX) (Session.engine?.let { it.inbox.visible().size + it.intros.pending().size } ?: 0) else 0
+                            val n = if (t == Tab.INBOX) (Session.engine?.let { it.inbox.visible().size + it.intros.pending().size + it.sender.list().count { o -> o.state == com.esquemaon.core.OutState.ACEITO } } ?: 0) else 0
+                            val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "p").animateFloat(1f, 1.25f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(600), androidx.compose.animation.core.RepeatMode.Reverse), label = "s")
                             androidx.compose.material3.BadgedBox(badge = { if (n > 0) androidx.compose.material3.Badge(containerColor = Eo.On, contentColor = Eo.Bg) { Text("$n") } }) {
-                                Icon(t.icon, contentDescription = t.label)
+                                Icon(t.icon, contentDescription = t.label, tint = if (n > 0 && tab != i) Eo.On else androidx.compose.ui.graphics.Color.Unspecified,
+                                    modifier = if (n > 0 && tab != i) Modifier.graphicsLayer { scaleX = pulse.value; scaleY = pulse.value } else Modifier)
                             }
                         },
                         label = { Text(t.label) },

@@ -23,12 +23,14 @@ class Me(
     var member: Int = 1,              // 1 ou 2 dentro do casal
     var clothing: String = "",        // só revelado depois do aceite
     var nick: String = "",
+    var dv: String = "",            // marca do aparelho nesta noite: evita bolinhas repetidas/fantasmas
 )
 
 class Peer(val pseudo: String, var card: CardInfo, var phrase: String, var pk: String, var coupleId: String, var member: Int, var seenAt: Long) {
     var thumb: ByteArray? = null
     var photos: MutableList<ByteArray> = ArrayList()
     var nick: String = ""
+    var dv: String = ""
     var photosAsked = 0L
     var thumbAsked = 0L
 }
@@ -69,6 +71,8 @@ class Engine(
     var coupleNotice: Pair<String, Long>? = null
     private val coupleAccepted = HashSet<String>()           // hora do último "Interesse expirado."
     var onChange: () -> Unit = {}
+    /** Avisos para a notificação do sistema: "int", "amg", "acc", "go". */
+    var onEvent: (String) -> Unit = {}
 
     private val pub = E2E.pubToString(keys.public)
 
@@ -92,6 +96,9 @@ class Engine(
     fun members(p: Peer): List<Peer> =
         if (p.coupleId.isEmpty()) listOf(p) else present().filter { it.coupleId == p.coupleId }.sortedBy { it.member }
 
+    /** Trocar de grupo (lugar/radar): quem está em outro grupo some, o resto do estado da noite continua. */
+    fun switchGroup() { peers.clear(); places.clear(); onChange() }
+
     fun nearbyPlaces(): List<Place> {
         val now = clock.now()
         return places.values.filter { now - it.second < PRESENT_MS }.map { it.first }
@@ -106,12 +113,12 @@ class Engine(
         wire.send(Mesh.T_PRES, JSONObject()
             .put("p", me.pseudo).put("k", me.kind.code).put("g", me.gender.code).put("a", me.age.code)
             .put("i", me.intent.code).put("f", me.phrase.take(60)).put("pk", pub)
-            .put("c", me.coupleId).put("m", me.member).put("nk", me.nick.take(20)), ephemeral = true)
+            .put("c", me.coupleId).put("m", me.member).put("nk", me.nick.take(20)).put("dv", me.dv), ephemeral = true)
     }
 
     fun askPhotos(p: Peer, full: Boolean) {
         val now = clock.now()
-        if (full) { if (now - p.photosAsked < 20_000L) return; p.photosAsked = now } else { if (now - p.thumbAsked < 15_000L) return; p.thumbAsked = now }
+        if (full) { if (now - p.photosAsked < 8_000L) return; p.photosAsked = now } else { if (now - p.thumbAsked < 15_000L) return; p.thumbAsked = now }
         wire.send(Mesh.T_PEDIDO_FOTOS, JSONObject().put("f", me.pseudo).put("to", p.pseudo).put("w", if (full) "f" else "t"), ephemeral = true)
     }
 
@@ -137,12 +144,18 @@ class Engine(
 
     private fun onPres(j: JSONObject) {
         val p = j.optString("p"); if (p.isEmpty() || p == me.pseudo) return
+        val dv = j.optString("dv")
+        if (dv.isNotEmpty()) {
+            if (dv == me.dv) return                                     // eu mesmo com apelido interno antigo
+            peers.values.removeAll { it.dv == dv && it.pseudo != p }    // o mesmo aparelho que trocou de apelido interno
+        }
         val card = CardInfo(p, Kind.of(j.optInt("k")), Gender.of(j.optInt("g")), AgeBand.of(j.optInt("a")), Intent.of(j.optInt("i")))
         val pe = peers[p]
         if (pe == null) peers[p] = Peer(p, card, j.optString("f"), j.optString("pk"), j.optString("c"), j.optInt("m", 1), clock.now())
         else { pe.card = card; pe.phrase = j.optString("f"); pe.pk = j.optString("pk"); pe.coupleId = j.optString("c"); pe.member = j.optInt("m", 1); pe.seenAt = clock.now() }
         val x = peers[p]!!
         x.nick = j.optString("nk")
+        x.dv = dv
         if (visible && x.thumb == null && Filters.visibleInGrid(me.interests, GridFilter(), card)) askPhotos(x, false)
     }
 
@@ -188,7 +201,7 @@ class Engine(
             "acc" -> {
                 // vale o primeiro que responder; respostas repetidas ou atrasadas são ignoradas
                 val r = sender.onAccept(inner.optString("id"), 1)
-                if (r == AcceptResult.COMPLETE) sender.get(inner.optString("id"))?.acceptedBy = from.pseudo
+                if (r == AcceptResult.COMPLETE) { sender.get(inner.optString("id"))?.acceptedBy = from.pseudo; onEvent("acc") }
             }
             "tkn" -> {
                 // meu par já respondeu: o cartão some daqui sem nada ir para quem enviou
@@ -202,7 +215,7 @@ class Engine(
             "go" -> if (inbox.accepted?.id == inner.optString("id") || inner.optString("id") in coupleAccepted) startRole(inner.optString("id"), from.pseudo, false, null, null, inner.optString("by"))
             "rol" -> onRol(inner)
             "end" -> { if (role?.id == inner.optString("id")) closeRole() }
-            "amg" -> intros.add(Intro(inner.optString("id"), from.pseudo, inner.optString("t"), inner.optInt("fi"), clock.now()))
+            "amg" -> if (intros.add(Intro(inner.optString("id"), from.pseudo, inner.optString("t"), inner.optInt("fi"), clock.now()))) onEvent("amg")
         }
     }
 
@@ -213,7 +226,7 @@ class Engine(
         if (wait !in Rules.WAITS_MIN) return
         val via = j.optString("via").ifEmpty { null }
         val inc = Incoming(j.optString("id"), from.pseudo, clock.now(), wait * 60_000L, j.optInt("m", 1), via, j.optInt("fi", -1), j.optInt("md", 0))
-        inbox.onInterest(inc, me.interests, from.card)
+        if (inbox.onInterest(inc, me.interests, from.card)) onEvent(if (via != null) "amgint" else "int")
     }
 
     // ---------------------------------------------------------------- ações do usuário
@@ -268,6 +281,7 @@ class Engine(
     private fun startRole(id: String, peer: String, iStarted: Boolean, others: List<String>?, targets: List<String>? = null, by: String = "") {
         if (role != null) return
         role = RoleSession(id, peer, clock.now(), !iStarted).also { it.acceptedBy = by }
+        if (!iStarted) onEvent("go")
         roleTargets = targets ?: (listOf(peer) + (others ?: emptyList())).distinct()
         inbox.resetNight()
     }
