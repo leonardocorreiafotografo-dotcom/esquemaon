@@ -60,6 +60,7 @@ object MeshHub : Wire {
     }
 
     fun isRunning() = running
+    fun crypto(): MeshCrypto? = crypto
     fun relayOnline() = relay?.connected == true
 
     // ----- chamados pelo Engine (thread principal)
@@ -67,6 +68,7 @@ object MeshHub : Wire {
         val c = crypto ?: return
         val p = try { c.seal(type, json, blob, ephemeral = ephemeral) } catch (_: Exception) { return }
         store.markSeen(p.idHex)
+        if (com.esquemaon.Demo.on) { com.esquemaon.Demo.fromUser(p.encode()); return }   // demonstração: nada sai do celular
         val local = type == Mesh.T_PRES || type == Mesh.T_PLACE           // presença: só Bluetooth, alcance curto
         val to = json.optString("to")
         val r = relay

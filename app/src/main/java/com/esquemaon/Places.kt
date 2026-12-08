@@ -83,12 +83,17 @@ object Places {
     }
 
     private fun here(id: String, s: String, extra: String = "") {
+        if (Demo.on) return
         val p = pseudo(); if (p.length != 8) return
         call("POST", "/v1/here?p=$p&t=${Relay.token()}&id=$id&s=$s$extra", onFail = { if (s == "going") error = "Não consegui avisar que você está indo." })
     }
 
     /** Lista os lugares perto de [loc] (até 40 km). */
     fun refresh(c: Context) {
+        if (Demo.on) {
+            locate(c) { l -> val (la, lo) = l ?: loc ?: (-27.5954 to -48.5480); nearby = Demo.places(la, lo, goingId, dest); loading = false; error = "" }
+            return
+        }
         loading = true; error = ""
         locate(c) { l ->
             val (lat, lng) = l ?: loc ?: (-27.5954 to -48.5480)
