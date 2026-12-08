@@ -129,34 +129,6 @@ fun SettingsScreen() {
             Text("O arquivo vem do GitHub do projeto (${Updater.REPO}). A internet só é usada quando você toca em verificar.", color = Eo.Text2, fontSize = 11.sp)
         }
 
-        // ---------------- demonstração
-        EoCard {
-            SectionTitle("Modo demonstração", Icons.Outlined.Refresh)
-            var demoOn by remember { mutableStateOf(Demo.on) }
-            Text("Põe pessoas de mentira no seu radar e lugares de mentira no mapa, para você testar interesse, aceite, chat e \"indo/lá\" sozinho. Nada sai do celular.", color = Eo.Text2, fontSize = 13.sp)
-            if (Session.offToday()) {
-                Gap(10)
-                Text("Você saiu do radar hoje (\"Não deu certo\"). Volta sozinho às 06:00.", color = Eo.Danger, fontSize = 13.sp)
-                Gap(6)
-                EoGhostButton("Voltar ao radar agora", { Session.clearBlock(); Toast.makeText(ctx, "Liberado. Aperte Ficar ON.", Toast.LENGTH_LONG).show() }, Modifier.fillMaxWidth())
-            }
-            Gap(10)
-            if (!demoOn) EoButton("Ligar demonstração", {
-                if (Demo.start()) { demoOn = true; Places.refresh(ctx); Toast.makeText(ctx, "Demonstração ligada. Fique ON no Radar.", Toast.LENGTH_LONG).show() }
-                else Toast.makeText(ctx, "Abra o Radar e permita o Bluetooth primeiro.", Toast.LENGTH_LONG).show()
-            }, Modifier.fillMaxWidth())
-            else {
-                EoButton("Alguém demonstra interesse em mim", {
-                    val n = Demo.simulateInterest()
-                    Toast.makeText(ctx, if (n != null) "$n demonstrou interesse." else "Fique ON e espere os robôs aparecerem no radar.", Toast.LENGTH_LONG).show()
-                }, Modifier.fillMaxWidth())
-                Gap(6)
-                Text("Para eles receberem interesse seu, toque numa bolinha \"(demo)\" no radar. Ana, Bia, Leo, Alex e o casal aceitam; Carla e Rafa ignoram; Duda aceita mas diz \"agora não\" no fim.", color = Eo.Text2, fontSize = 12.sp)
-                Gap(6)
-                EoGhostButton("Desligar demonstração", { Demo.stop(); demoOn = false; Places.refresh(ctx) }, Modifier.fillMaxWidth())
-            }
-        }
-
         // ---------------- Bluetooth e bateria
         EoCard {
             SectionTitle("Conexão e bateria", Icons.Outlined.BatteryChargingFull)
