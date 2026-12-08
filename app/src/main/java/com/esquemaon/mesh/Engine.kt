@@ -215,7 +215,11 @@ class Engine(
             "acc" -> {
                 // vale o primeiro que responder; respostas repetidas ou atrasadas são ignoradas
                 val r = sender.onAccept(inner.optString("id"), 1)
-                if (r == AcceptResult.COMPLETE) { sender.get(inner.optString("id"))?.acceptedBy = from.pseudo; onEvent("acc") }
+                if (r == AcceptResult.COMPLETE) {
+                    sender.get(inner.optString("id"))?.acceptedBy = from.pseudo
+                    // aceitou: o chat do rolê abre direto, sem segundo toque
+                    if (wantToMeet(inner.optString("id"))) onEvent("go") else onEvent("acc")
+                }
             }
             "tkn" -> {
                 // meu par já respondeu: o cartão some daqui sem nada ir para quem enviou
@@ -264,6 +268,15 @@ class Engine(
     }
 
     fun changeWait(id: String, waitMin: Int) = sender.changeWait(id, waitMin)
+
+    /** Excluir um interesse antes do prazo: o cartão some do outro lado e a pessoa sai do meu radar até as 06:00. */
+    fun cancelInterest(id: String): Boolean {
+        val o = sender.cancel(id) ?: return false
+        val ps = (o.recipients + o.target).toSet()
+        ps.forEach { p -> peers[p]?.let { dm(it, JSONObject().put("k", "ret").put("id", o.id)) } }
+        hidden += ps; ps.forEach { peers.remove(it) }
+        onHide(); onChange(); return true
+    }
 
     /** Quem recebeu aceita. Some o resto e o aceite vai para quem enviou. */
     fun accept(id: String): Boolean {

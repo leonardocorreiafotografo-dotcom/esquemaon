@@ -77,11 +77,10 @@ class MeshTest {
         bia.decline(bia.inbox.visible()[0].id)
         assertEquals(antes, net.sentTypes.size)
 
-        // ana aceita; leo toca "Quero conhecer"
+        // ana aceita: o rolê abre direto para os dois, sem segundo toque
         val id = ana.inbox.visible()[0].id
         assertTrue(ana.accept(id))
-        assertEquals(OutState.ACEITO, leo.sender.get(id)!!.state)
-        assertTrue(leo.wantToMeet(id))
+        assertEquals(OutState.ROLE, leo.sender.get(id)!!.state)
         assertNotNull(ana.role); assertNotNull(leo.role)
         assertTrue(ana.role!!.iAccepted); assertFalse(leo.role!!.iAccepted)
         // o outro interesse (bia) foi retirado
@@ -196,12 +195,11 @@ class MeshTest {
         val id = c1.inbox.visible()[0].id
         assertEquals(1, c2.inbox.visible().size)
         c2.accept(id)                                   // o par aceitou primeiro
-        assertEquals(OutState.ACEITO, leo.sender.get(id)!!.state)
+        assertEquals(OutState.ROLE, leo.sender.get(id)!!.state)
         assertEquals("c2", leo.sender.get(id)!!.acceptedBy)
         assertTrue(c1.inbox.visible().isEmpty())        // o outro vê que o par já respondeu
         assertNotNull(c1.coupleNotice)
         assertEquals(AcceptResult.IGNORED, leo.sender.onAccept(id, 1))   // resposta repetida é ignorada
-        assertTrue(leo.wantToMeet(id))
         assertNotNull(c1.role); assertNotNull(c2.role)  // um único encontro, os dois no mesmo
         assertEquals("c2", c1.role!!.acceptedBy)
         assertEquals("c2", leo.role!!.acceptedBy)
@@ -235,6 +233,23 @@ class MeshTest {
         val id = ela.inbox.visible()[0].id
         ela.accept(id); leo.wantToMeet(id)
         assertNotNull(ela.role); assertNull(ele.role)
+    }
+
+    @Test fun excluirInteresseSomeDoRadarNoDia() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.sendPresence(); leo.sendPresence()
+        assertTrue(leo.sendInterest(leo.peers["ana"]!!, 10))
+        val id = ana.inbox.visible()[0].id
+        assertTrue(leo.cancelInterest(id))
+        assertTrue(ana.inbox.visible().isEmpty())            // o cartão some do outro lado
+        assertNull(leo.sender.get(id))
+        assertTrue(leo.grid(GridFilter()).isEmpty())         // ana saiu do radar de leo
+        ana.sendPresence()
+        assertTrue(leo.grid(GridFilter()).isEmpty())         // e não volta no mesmo dia
+        assertEquals(1, leo.sender.sentTonight)              // o limite da noite não é devolvido
+        assertFalse(leo.cancelInterest(id))
     }
 
     @Test fun goDeEstranhoNaoAbreEncontro() {

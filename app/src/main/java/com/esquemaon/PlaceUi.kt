@@ -420,7 +420,7 @@ fun InboxContent(full: Boolean) {
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text("Você aceitou ${p?.nick ?: ""}!", color = Eo.On, fontSize = 15.sp)
-                    Text("Agora a pessoa confirma em \"Quero conhecer\" e o encontro abre para os dois.", color = Eo.Text2, fontSize = 13.sp)
+                    Text("O encontro abre direto para os dois.", color = Eo.Text2, fontSize = 13.sp)
                 }
             }
         }
@@ -496,6 +496,8 @@ fun InboxContent(full: Boolean) {
                 } else {
                     Spacer(Modifier.height(6.dp))
                     ChipGroup(Rules.WAITS_MIN, setOf((o.waitMs / 60_000L).toInt()), { "$it min" }, { m -> e.changeWait(o.id, m); Session.tick++ })
+                    Spacer(Modifier.height(6.dp))
+                    EoGhostButton("Excluir (some do radar hoje)", { e.cancelInterest(o.id); Session.tick++ }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Close)
                 }
             }
         }

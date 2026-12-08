@@ -57,6 +57,15 @@ class FiltersTest {
 }
 
 class SenderBookTest {
+    @Test fun excluirPendenteLiberaVagaMasNaoDevolveLimiteDaNoite() {
+        val s = SenderBook(FakeClock())
+        s.send("a1", "p1", 5)
+        assertNotNull(s.cancel("a1"))
+        assertEquals(0, s.activeCount())
+        assertEquals(1, s.sentTonight)
+        assertNull(s.cancel("a1"))
+    }
+
     @Test fun limiteDeTresAtivos() {
         val c = FakeClock(); val s = SenderBook(c)
         assertNotNull(s.send("a1", "p1", 5))

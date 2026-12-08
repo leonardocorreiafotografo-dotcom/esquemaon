@@ -109,6 +109,14 @@ class SenderBook(private val clock: Clock) {
 
     fun endRole() { items.values.removeAll { it.state == OutState.ROLE } }
 
+    /** Excluí um interesse pendente antes do prazo. Devolve o interesse (para avisar o outro lado); o limite da noite não é devolvido. */
+    fun cancel(id: String): Outgoing? {
+        val o = items[id] ?: return null
+        if (o.state != OutState.ENVIADO && o.state != OutState.ACEITO) return null
+        items.remove(id)
+        return o
+    }
+
     /** Só os expirados antigos saem da lista, para ela não crescer. */
     fun prune() { items.values.removeAll { it.state == OutState.EXPIRADO } }
 
