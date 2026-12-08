@@ -270,6 +270,23 @@ class MeshTest {
         assertTrue(leo.sendInterest(leo.peers["bia"]!!, 5))                     // novos interesses seguem funcionando
     }
 
+    @Test fun naoDeuCertoNaoVoltaReinstalandoNemTrocandoDeNome() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.me.dv = "aparelhoana"; leo.me.dv = "aparelholeo"
+        ana.sendPresence(); leo.sendPresence()
+        leo.sendInterest(leo.peers["ana"]!!, 5)
+        ana.accept(ana.inbox.visible()[0].id)
+        leo.giveUp()
+        // ana reinstala: apelido interno novo, mas o mesmo aparelho
+        val ana2 = net.add(me("ana2", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        ana2.me.dv = "aparelhoana"; ana2.me.nick = "Outro nome"
+        ana2.sendPresence(); leo.sendPresence()
+        assertTrue(leo.grid(GridFilter()).isEmpty())
+        assertTrue(leo.peers["ana2"] == null)
+    }
+
     @Test fun goDeEstranhoNaoAbreEncontro() {
         val clk = Clk(); val net = Net(MeshCrypto("n"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)

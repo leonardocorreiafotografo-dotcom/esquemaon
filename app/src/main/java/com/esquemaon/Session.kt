@@ -51,7 +51,9 @@ object Session {
         val day = ProfileStore.today()
         var install = Prefs.getString("install", "")
         if (install.isEmpty()) { install = ByteArray(12).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }; Prefs.putString("install", install) }
-        val dv = java.security.MessageDigest.getInstance("SHA-256").digest("EODV|$install|$day".toByteArray()).take(6).joinToString("") { "%02x".format(it) }
+        // marca do aparelho: usa o ANDROID_ID (sobrevive a desinstalar e instalar de novo) misturado com o dia
+        val aid = try { android.provider.Settings.Secure.getString(app.contentResolver, android.provider.Settings.Secure.ANDROID_ID) } catch (_: Exception) { null }
+        val dv = java.security.MessageDigest.getInstance("SHA-256").digest("EODV|${if (aid.isNullOrBlank()) install else aid}|$day".toByteArray()).take(6).joinToString("") { "%02x".format(it) }
         if (Prefs.getLong("night_day", -1) == day) {
             val pub = E2E.pubFromString(Prefs.getString("night_pub", ""))
             val priv = E2E.privFromBytes(java.util.Base64.getDecoder().decode(Prefs.getString("night_priv", "")))
@@ -86,7 +88,8 @@ object Session {
         e.onChange = { tick++; checkIncoming() }
         val day = ProfileStore.today()
         if (Prefs.getLong("hidden_day", -1) == day) e.hidden.addAll(Prefs.getString("hidden_list", "").split(",").filter { it.isNotEmpty() })
-        e.onHide = { Prefs.putLong("hidden_day", day); Prefs.putString("hidden_list", e.hidden.joinToString(",")) }
+        if (Prefs.getLong("hidden_day", -1) == day) e.hiddenDv.addAll(Prefs.getString("hidden_dv", "").split(",").filter { it.isNotEmpty() })
+        e.onHide = { Prefs.putLong("hidden_day", day); Prefs.putString("hidden_list", e.hidden.joinToString(",")); Prefs.putString("hidden_dv", e.hiddenDv.joinToString(",")) }
         e.onEvent = { k ->
             if (k == "nok") { android.widget.Toast.makeText(app, "Encontro encerrado. Vocês não se veem mais esta noite; o radar segue com os outros.", android.widget.Toast.LENGTH_LONG).show(); refreshRadar() }
             else { Notify.show(app, k); if (k == "go") goTab = 0 }

@@ -74,6 +74,8 @@ class Engine(
     private val coupleAccepted = HashSet<String>()           // hora do último "Interesse expirado."
     /** Quem encerrou um chamado comigo ('não deu certo'): some da minha vista e eu da dele, só nesta noite. */
     val hidden = HashSet<String>()
+    /** Marca do aparelho (muda por dia, mas sobrevive a reinstalar o app): quem foi escondido não volta com outro apelido. */
+    val hiddenDv = HashSet<String>()
     var onHide: () -> Unit = {}
     var onChange: () -> Unit = {}
     /** Avisos para a notificação do sistema: "int", "amg", "acc", "go". */
@@ -87,7 +89,7 @@ class Engine(
 
     fun present(): List<Peer> {
         val now = clock.now()
-        return peers.values.filter { now - it.seenAt < PRESENT_MS && it.pseudo !in hidden }
+        return peers.values.filter { now - it.seenAt < PRESENT_MS && it.pseudo !in hidden && (it.dv.isEmpty() || it.dv !in hiddenDv) }
     }
 
     /** Pessoas que aparecem na minha grade (interesse + filtros); casais aparecem uma vez só. */
@@ -158,6 +160,7 @@ class Engine(
     private fun onPres(j: JSONObject) {
         val p = j.optString("p"); if (p.isEmpty() || p == me.pseudo || p in hidden) return
         val dv = j.optString("dv")
+        if (dv.isNotEmpty() && dv in hiddenDv) return                  // o mesmo aparelho, mesmo reinstalado ou com outro nome
         if (dv.isNotEmpty()) {
             if (dv == me.dv) return                                     // eu mesmo com apelido interno antigo
             peers.values.removeAll { it.dv == dv && it.pseudo != p }    // o mesmo aparelho que trocou de apelido interno
@@ -282,7 +285,7 @@ class Engine(
         val o = sender.cancel(id) ?: return false
         val ps = (o.recipients + o.target).toSet()
         ps.forEach { p -> peers[p]?.let { dm(it, JSONObject().put("k", "ret").put("id", o.id)) } }
-        hidden += ps; ps.forEach { peers.remove(it) }
+        hidden += ps; ps.forEach { p -> peers[p]?.dv?.takeIf { it.isNotEmpty() }?.let { hiddenDv += it }; peers.remove(p) }
         onHide(); onChange(); return true
     }
 
@@ -399,7 +402,7 @@ class Engine(
     private fun hidePeers() {
         val r = role ?: return
         val ps = (roleTargets + r.peer).toSet()
-        hidden += ps; ps.forEach { peers.remove(it) }
+        hidden += ps; ps.forEach { p -> peers[p]?.dv?.takeIf { it.isNotEmpty() }?.let { hiddenDv += it }; peers.remove(p) }
         onHide()
     }
 
