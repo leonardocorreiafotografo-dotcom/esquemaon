@@ -282,8 +282,8 @@ class Engine(
     fun accept(id: String): Boolean {
         val inc = inbox.accept(id) ?: return false
         val from = peers[inc.from] ?: return false
+        tellPartner(id, false)      // antes do aceite: o rolê agora abre na hora e o par precisa saber que ele aceitou
         dm(from, JSONObject().put("k", "acc").put("id", id).put("m", if (me.coupleId.isNotEmpty()) me.member else 1))
-        tellPartner(id, false)
         onChange(); return true
     }
 
