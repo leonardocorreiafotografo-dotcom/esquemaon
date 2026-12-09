@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Atualiza o servidor do EsquemaOn na VPS (repasse + lugares + painéis). Pode rodar de novo quando quiser.
+set -euo pipefail
+RAW="https://raw.githubusercontent.com/leonardocorreiafotografo-dotcom/esquemaon/main/server"
+mkdir -p /opt/esquemaon
+for f in relay.js places.js panels.js; do
+  curl -fsSL "$RAW/$f" -o "/opt/esquemaon/$f.new"
+  mv "/opt/esquemaon/$f.new" "/opt/esquemaon/$f"
+done
+# pasta onde o servidor guarda lugares fixos, ondas e pedidos (nunca pessoas): /var/lib/esquemaon
+mkdir -p /etc/systemd/system/esquemaon-relay.service.d
+printf '[Service]\nStateDirectory=esquemaon\n' > /etc/systemd/system/esquemaon-relay.service.d/state.conf
+systemctl daemon-reload
+systemctl restart esquemaon-relay
+sleep 2
+if curl -fsS http://127.0.0.1:8787/health >/dev/null; then
+  echo "Servidor atualizado e no ar."
+  echo "Chave do painel de administração (guarde):"
+  journalctl -u esquemaon-relay --no-pager -n 50 | grep -o 'chave de administrador [0-9a-f]*' | tail -1
+  echo "Painel: https://srv2189090.hstgr.cloud/v1/admin"
+else
+  echo "O servidor não respondeu. Veja: journalctl -u esquemaon-relay -n 30"
+  exit 1
+fi

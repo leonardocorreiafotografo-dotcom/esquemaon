@@ -10,19 +10,39 @@ import kotlin.math.sinh
 import kotlin.math.sqrt
 import kotlin.math.tan
 
-/** Lugar visto de longe: só contagem anônima, nunca quem está lá. */
-data class NearPlace(val id: String, val name: String, val lat: Double, val lng: Double, val inside: Int, val going: Int) {
+/**
+ * Lugar visto de longe: só faixas anônimas, nunca quem está lá.
+ * kind: v casa · s ponto avulso · a área sem lugar definido. lvl: 0 sem número (até 3) · 1 poucas pessoas (4 a 9) · 2 com número (10+).
+ * [inside] e [going] só vêm preenchidos no nível 2.
+ */
+data class NearPlace(
+    val id: String, val name: String, val lat: Double, val lng: Double, val inside: Int, val going: Int,
+    val kind: String = "v", val lvl: Int = Geo.level(inside + going), val fixed: Boolean = true, val cred: Boolean = false,
+) {
     val total get() = inside + going
+    /** O que o mapa escreve ao lado do ponto. */
+    val label: String get() = when (lvl) { 2 -> "$total pessoas"; 1 -> Geo.FEW_LABEL; else -> "" }
+    /** Quantos pontinhos desenhar: o número de verdade só a partir de 10; "poucas pessoas" vira um punhado fixo. */
+    val dots: Int get() = when (lvl) { 2 -> total; 1 -> Geo.FEW_DOTS; else -> 0 }
+    /** Ponto avulso: entra direto, sem QR. */
+    val openEntry: Boolean get() = kind == "s"
 }
 
 /** Posição na tela (px) de um lugar. */
 data class Spot(val place: NearPlace, val x: Double, val y: Double)
 
 /** Vários lugares próximos na tela viram um grupo. */
-data class Group(val x: Double, val y: Double, val members: List<NearPlace>) {
+data class Group(val x: Double, val y: Double, val members: List<NearPlace>, val maxR: Double = Double.MAX_VALUE) {
     val inside get() = members.sumOf { it.inside }
     val going get() = members.sumOf { it.going }
     val total get() = inside + going
+    val lvl get() = members.maxOfOrNull { it.lvl } ?: 0
+    val dots get() = members.sumOf { it.dots }
+    val label: String get() = when (lvl) {
+        2 -> "${members.filter { it.lvl == 2 }.sumOf { it.total }}+ pessoas".let { if (members.all { it.lvl == 2 }) "$total pessoas" else it }
+        1 -> Geo.FEW_LABEL
+        else -> ""
+    }
 }
 
 object Geo {
@@ -30,6 +50,15 @@ object Geo {
     const val ROUTE_MIN = 20          // a partir daqui o ponto mostra o atalho de GPS
     const val NAME_ZOOM = 16.0        // só de perto aparece o nome do lugar
     const val GOING_TTL_MIN = 60
+    const val FEW_MIN = 4             // de 4 a 9: "Poucas pessoas ainda", sem número
+    const val NUM_MIN = 10            // a partir de 10 aparece o número
+    const val FEW_LABEL = "Poucas pessoas ainda"
+    const val FEW_DOTS = 5
+    const val RADIUS_M = 100.0        // raio de presença a partir do centro do lugar
+    const val LEAVE_M = 150.0         // passou disso, saiu do lugar
+    const val MAX_ACCURACY_M = 60f    // GPS pior que isso não conta presença
+
+    fun level(total: Int) = if (total >= NUM_MIN) 2 else if (total >= FEW_MIN) 1 else 0
 
     fun placeId(key: String): String =
         java.security.MessageDigest.getInstance("SHA-256").digest("EOPID|$key".toByteArray()).take(6).joinToString("") { "%02x".format(it) }
@@ -65,18 +94,36 @@ object Geo {
         (0 until a.length()).mapNotNull {
             val o = a.getJSONObject(it)
             val id = o.optString("id")
-            if (id.isEmpty()) null else NearPlace(id, o.optString("n"), o.optDouble("lat"), o.optDouble("lng"), o.optInt("in"), o.optInt("go"))
+            if (id.isEmpty()) null else {
+                val inn = o.optInt("in"); val go = o.optInt("go")
+                NearPlace(id, o.optString("n"), o.optDouble("lat"), o.optDouble("lng"), inn, go,
+                    o.optString("k", "v"), if (o.has("lvl")) o.optInt("lvl") else level(inn + go), o.optBoolean("fx", true), o.optBoolean("cred", false))
+            }
         }
     } catch (_: Exception) { emptyList() }
 
-    /** Junta os lugares que ficariam a menos de [minPx] um do outro na tela. */
+    /**
+     * Junta só o que ficaria praticamente em cima (menos de [minPx]); os outros ficam separados, e cada grupo recebe
+     * [Group.maxR]: metade da distância até o vizinho mais perto, para um lugar não invadir o outro.
+     */
     fun group(spots: List<Spot>, minPx: Double): List<Group> {
         val out = ArrayList<MutableList<Spot>>()
-        for (s in spots.sortedByDescending { it.place.total }) {
+        for (s in spots.sortedByDescending { it.place.dots }) {
             val g = out.firstOrNull { l -> val c = l[0]; sqrt((c.x - s.x).pow(2) + (c.y - s.y).pow(2)) < minPx }
             if (g != null) g += s else out += mutableListOf(s)
         }
-        return out.map { l -> Group(l.sumOf { it.x } / l.size, l.sumOf { it.y } / l.size, l.map { it.place }) }
+        val gs = out.map { l -> Group(l.sumOf { it.x } / l.size, l.sumOf { it.y } / l.size, l.map { it.place }) }
+        return gs.map { g ->
+            val d = gs.filter { it !== g }.minOfOrNull { sqrt((it.x - g.x).pow(2) + (it.y - g.y).pow(2)) }
+            if (d == null) g else g.copy(maxR = d / 2 - 2)
+        }
+    }
+
+    /** Raio do ponto na tela: cresce com a quantidade, mas nunca passa de [Group.maxR] nem fica menor que [minR]. */
+    fun radius(g: Group, step: Double, pad: Double, minR: Double): Double {
+        val ring = ring(minOf(g.dots, 60))
+        val want = (ring.maxOfOrNull { sqrt(it.first * it.first + it.second * it.second) } ?: 0.0) * step + pad
+        return want.coerceAtMost(g.maxR).coerceAtLeast(minR)
     }
 
     /** Posições fixas (círculo unitário) para desenhar um ponto por pessoa em volta do centro do lugar. */
@@ -96,7 +143,7 @@ object Geo {
 
     /** Aglomerações perto de mim, da maior para a menor (até [max] lugares dentro de [radiusKm]). */
     fun hot(places: List<NearPlace>, lat: Double, lng: Double, radiusKm: Double = 15.0, max: Int = 4): List<NearPlace> =
-        places.filter { it.total >= HOT_MIN && km(lat, lng, it.lat, it.lng) <= radiusKm }.sortedByDescending { it.total }.take(max)
+        places.filter { it.lvl == 2 && it.total >= HOT_MIN && km(lat, lng, it.lat, it.lng) <= radiusKm }.sortedByDescending { it.total }.take(max)
 
     fun routeUri(lat: Double, lng: Double): String = "geo:0,0?q=${"%.6f".format(java.util.Locale.US, lat)},${"%.6f".format(java.util.Locale.US, lng)}"
 

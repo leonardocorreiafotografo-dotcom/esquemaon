@@ -345,6 +345,35 @@ class GeoTest {
     }
 }
 
+class FaixasTest {
+    @Test fun faixasDeContagemSemNumeroAteDez() {
+        val l = Geo.parse("""[{"id":"a1","n":"Bar","lat":-27.6,"lng":-48.5,"lvl":1,"k":"v","fx":true},
+            {"id":"b2","n":"Praça","lat":-27.61,"lng":-48.5,"lvl":0,"k":"s","fx":false},
+            {"id":"c3","n":"Clube","lat":-27.62,"lng":-48.5,"lvl":2,"in":14,"go":3,"k":"v","cred":true}]""")
+        assertEquals("Poucas pessoas ainda", l[0].label); assertEquals(0, l[0].total); assertEquals(Geo.FEW_DOTS, l[0].dots)
+        assertEquals("", l[1].label); assertEquals(0, l[1].dots); assertTrue(l[1].openEntry); assertFalse(l[1].fixed)
+        assertEquals("17 pessoas", l[2].label); assertTrue(l[2].cred); assertFalse(l[0].openEntry)
+        assertEquals(0, Geo.level(3)); assertEquals(1, Geo.level(4)); assertEquals(1, Geo.level(9)); assertEquals(2, Geo.level(10))
+    }
+
+    @Test fun lugaresVizinhosFicamMenoresParaNaoSeInvadirem() {
+        val a = NearPlace("a", "A", 0.0, 0.0, 40, 0); val b = NearPlace("b", "B", 0.0, 0.0, 40, 0)
+        val far = Geo.group(listOf(Spot(a, 0.0, 0.0), Spot(b, 400.0, 0.0)), 14.0)
+        val close = Geo.group(listOf(Spot(a, 0.0, 0.0), Spot(b, 40.0, 0.0)), 14.0)
+        assertEquals(2, close.size)                                      // perto, mas não em cima: ficam separados
+        val rFar = Geo.radius(far[0], 7.0, 10.0, 8.0); val rClose = Geo.radius(close[0], 7.0, 10.0, 8.0)
+        assertTrue(rClose < rFar)
+        assertTrue(rClose * 2 <= 40.0)                                    // os dois círculos não se sobrepõem
+    }
+
+    @Test fun pontoAvulsoTemIdFixoEEntradaSemQr() {
+        val p = Place.spot("0123456789ab", "Praça", -27.6, -48.5, 7L)
+        assertTrue(p.isSpot); assertEquals("0123456789ab", p.mapId)
+        val q = PlaceCode.decode(PlaceCode.encode(Place("k".repeat(32), "Casa", emptyList(), 7L, -27.6, -48.5, vid = "a1b2c3d4e5f6")))!!
+        assertEquals("a1b2c3d4e5f6", q.mapId)                            // casa credenciada: mesmo id toda noite
+    }
+}
+
 class HotTest {
     @Test fun aglomeracoesPertoDeMimEmOrdem() {
         val l = listOf(

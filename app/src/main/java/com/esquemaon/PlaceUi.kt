@@ -230,21 +230,7 @@ private fun RadarScreen() {
             }
         }
     }
-    joinDlg?.let { pl ->
-        Dialog(onDismissRequest = { joinDlg = null }) {
-            EoCard {
-                Text("Entrar em ${pl.name.ifBlank { "lugar" }}", color = Eo.On, fontSize = 18.sp)
-                Spacer(Modifier.height(6.dp))
-                Text("Como você quer aparecer? Dá para mudar depois, no topo do radar.", color = Eo.Text2, fontSize = 14.sp)
-                Spacer(Modifier.height(12.dp))
-                EoButton("Só para quem está aqui dentro", { joinDlg = null; Session.joinPlace(pl, false) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Lock)
-                Text("Quem está do lado de fora não vê sua foto: no mapa você é só um ponto sem nome. Você vê quem está dentro e fora, mas só chama quem está dentro.", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-                EoGhostButton("Também para quem está do lado de fora", { joinDlg = null; Session.joinPlace(pl, true) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Visibility)
-                Text("Quem está fora vê sua foto, com a marca de que você está dentro, e pode te chamar.", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-                EoGhostButton("Cancelar", { joinDlg = null }, Modifier.fillMaxWidth())
-            }
-        }
-    }
+    joinDlg?.let { pl -> JoinPlaceDialog(pl) { joinDlg = null } }
     if (needProfile) {
         val p = Session.profile
         Dialog(onDismissRequest = { needProfile = false }) {
@@ -279,16 +265,22 @@ private fun Req(t: String, ok: Boolean) {
 private fun HostDialog(onClose: () -> Unit) {
     var name by remember { mutableStateOf(Prefs.getString("host_name", "")) }
     var zones by remember { mutableStateOf(Prefs.getString("host_zones", "Entrada, Bar, Pista, Banheiro")) }
+    var vid by remember { mutableStateOf(Prefs.getString("host_vid", "")) }
+    var code by remember { mutableStateOf(Prefs.getString("host_code", "")) }
+    var manager by remember { mutableStateOf(vid.isNotEmpty()) }
     var place by remember { mutableStateOf<Place?>(null) }
     val ctx = LocalContext.current
     var locating by remember { mutableStateOf(false) }
     fun create() {
         Prefs.putString("host_name", name); Prefs.putString("host_zones", zones)
+        val v = vid.trim().lowercase().takeIf { manager && it.matches(Regex("[0-9a-f]{12}")) } ?: ""
+        Prefs.putString("host_vid", v); Prefs.putString("host_code", if (v.isEmpty()) "" else code.trim())
         val z = zones.split(",").map { it.trim() }.filter { it.isNotEmpty() }.take(10)
         locating = true
         Places.locate(ctx) { l ->
             locating = false
-            place = Place(PlaceCode.newKey(), name.ifBlank { "Meu lugar" }, z, ProfileStore.today(), l?.first ?: Double.NaN, l?.second ?: Double.NaN)
+            place = Place(PlaceCode.newKey(), name.ifBlank { "Meu lugar" }, z, ProfileStore.today(), l?.first ?: Double.NaN, l?.second ?: Double.NaN,
+                Prefs.getString("host_vid", ""))
         }
     }
     val locPerm = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { create() }
@@ -302,6 +294,17 @@ private fun HostDialog(onClose: () -> Unit) {
                     OutlinedTextField(name, { name = it.take(40) }, label = { Text("Nome do lugar") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(zones, { zones = it.take(160) }, label = { Text("Pontos, separados por vírgula") }, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { manager = !manager }) {
+                        androidx.compose.material3.Checkbox(manager, { manager = it })
+                        Text("Sou o gerente de uma casa credenciada", color = Eo.Text, fontSize = 14.sp)
+                    }
+                    if (manager) {
+                        OutlinedTextField(vid, { vid = it.take(12) }, label = { Text("Código do lugar") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedTextField(code, { code = it.take(40) }, label = { Text("Código do gerente") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+                        Text("Com os códigos, o QR de toda noite usa o mesmo lugar do mapa, e o painel do gerente mostra o movimento.", color = Eo.Text2, fontSize = 12.sp)
+                    }
                     Spacer(Modifier.height(12.dp))
                     Text("Faça isso estando no lugar: o GPS do seu celular marca o ponto no mapa.", color = Eo.Text2, fontSize = 12.sp)
                     Spacer(Modifier.height(8.dp))
@@ -674,7 +677,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRadarMap(lat: D
     for (p in near) {
         val px = (cx + (Geo.worldX(p.lng, z.toDouble()) / 256.0 - wx) * tilePx).toFloat()
         val py = (cy + (Geo.worldY(p.lat, z.toDouble()) / 256.0 - wy) * tilePx).toFloat()
-        val n = p.inside.coerceAtMost(24)
+        val n = p.dots.coerceAtMost(24)
         val step = 7f * density
         Geo.ring(n).forEach { (dx, dy) ->
             drawCircle(Eo.Text2.copy(alpha = 0.55f), 2.6f * density, androidx.compose.ui.geometry.Offset(px + (dx * step).toFloat(), py + (dy * step).toFloat()))
@@ -683,3 +686,22 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRadarMap(lat: D
             androidx.compose.ui.geometry.Offset(px, py), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f * density))
     }
 }
+
+/** Entrar num lugar: escolher se aparece só para quem está dentro ou também para quem está fora. */
+@Composable
+fun JoinPlaceDialog(pl: Place, onClose: () -> Unit) {
+    run {
+        Dialog(onDismissRequest = onClose) {
+            EoCard {
+                Text("Entrar em ${pl.name.ifBlank { "lugar" }}", color = Eo.On, fontSize = 18.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("Como você quer aparecer? Dá para mudar depois, no topo do radar.", color = Eo.Text2, fontSize = 14.sp)
+                Spacer(Modifier.height(12.dp))
+                EoButton("Só para quem está aqui dentro", { onClose(); Session.joinPlace(pl, false) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Lock)
+                Text("Quem está do lado de fora não vê sua foto: no mapa você é só um ponto sem nome. Você vê quem está dentro e fora, mas só chama quem está dentro.", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                EoGhostButton("Também para quem está do lado de fora", { onClose(); Session.joinPlace(pl, true) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Visibility)
+                Text("Quem está fora vê sua foto, com a marca de que você está dentro, e pode te chamar.", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                EoGhostButton("Cancelar", onClose, Modifier.fillMaxWidth())
+            }
+        }
+    }

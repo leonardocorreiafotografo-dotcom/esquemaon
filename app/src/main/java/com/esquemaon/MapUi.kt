@@ -7,6 +7,10 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material.icons.outlined.Login
+import androidx.compose.material.icons.outlined.AddLocationAlt
+import androidx.compose.material.icons.Icons
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.RepeatMode
@@ -151,13 +155,14 @@ fun MapScreen() {
     val pulse by rememberInfiniteTransition(label = "hot").animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "pulse")
     val dest = Places.dest
     var pin by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var newSpot by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     val hot = Places.loc?.let { Geo.hot(places, it.first, it.second) } ?: Geo.hot(places, -27.5954, -48.5480, 1e6)
     val sc = 2.0.pow(zoom - W0) * density
 
     fun spots(): List<Spot> = places.map {
         Spot(it, size.width / 2.0 + (Geo.worldX(it.lng, W0) - cxw) * sc, size.height / 2.0 + (Geo.worldY(it.lat, W0) - cyw) * sc)
     }
-    fun groups(): List<Group> = Geo.group(spots(), 40.0 * density)
+    fun groups(): List<Group> = Geo.group(spots(), 14.0 * density)
 
     fun openRoute(p: NearPlace) {
         try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Geo.routeUri(p.lat, p.lng)))) }
@@ -213,14 +218,20 @@ fun MapScreen() {
                     drawCircle(Color.White, 7f * density, Offset(x, y)); drawCircle(Color(0xFF2979FF), 5f * density, Offset(x, y))
                 }
                 for (g in groups()) {
-                    val n = minOf(g.total, 60)
+                    val n = minOf(g.dots, 60)
                     val ring = Geo.ring(n)
-                    val step = 7f * density
                     val c = Offset(g.x.toFloat(), g.y.toFloat())
-                    val rad = (ring.maxOfOrNull { Math.hypot(it.first, it.second) } ?: 0.0).toFloat() * step + 10f * density
+                    // lugares vizinhos: o círculo encolhe para não invadir o do lado
+                    val rad = Geo.radius(g, 7.0 * density, 10.0 * density, 9.0 * density).toFloat()
+                    val want = (ring.maxOfOrNull { Math.hypot(it.first, it.second) } ?: 0.0) * 7.0 * density + 10.0 * density
+                    val step = (7f * density * (rad / want.toFloat()).coerceAtMost(1f)).coerceAtLeast(2f * density)
                     val sel = g.members.any { it.id in selected }
                     val amber = Color(0xFFFFB300)
-                    val isHot = g.total >= Geo.HOT_MIN
+                    val isHot = g.lvl == 2 && g.total >= Geo.HOT_MIN
+                    // casa e ponto avulso têm um marco fixo (aparecem mesmo sem número); área só aparece com gente
+                    if (g.members.any { it.kind != "a" }) {
+                        drawCircle(Eo.Card, rad, c); drawCircle(if (g.members.any { it.cred }) Eo.On else Eo.Text2, rad, c, style = Stroke(1.5f * density))
+                    }
                     if (isHot) {
                         val p = pulse
                         drawCircle(amber.copy(alpha = (1f - p) * 0.55f), rad + p * 16f * density, c, style = Stroke(2.5f * density))
@@ -228,11 +239,15 @@ fun MapScreen() {
                     } else drawCircle(Eo.On.copy(alpha = if (sel) 0.28f else 0.14f), rad, c)
                     if (sel) drawCircle(Color.White, rad, c, style = Stroke(2f * density))
                     ring.forEachIndexed { i, (dx, dy) ->
-                        drawCircle(if (i < g.inside) Eo.On else Eo.Friend, 2.8f * density, Offset(c.x + dx.toFloat() * step, c.y + dy.toFloat() * step))
+                        val inside = g.lvl < 2 || i < g.inside
+                        drawCircle(if (inside) Eo.On else Eo.Friend, (2.8f * density * step / (7f * density)).coerceAtLeast(1.6f * density), Offset(c.x + dx.toFloat() * step, c.y + dy.toFloat() * step))
                     }
-                    val label = if (zoom >= Geo.NAME_ZOOM && g.members.size == 1) "${g.members[0].name} · ${g.total}" else "${g.total}"
-                    val m = measurer.measure(label, TextStyle(color = Color.White, fontSize = 12.sp))
-                    drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y + rad + 2f * density))
+                    val name = if (g.members.size == 1 && (zoom >= Geo.NAME_ZOOM || g.members[0].kind != "a")) g.members[0].name else ""
+                    val label = listOf(name, g.label).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (label.isNotEmpty() && (zoom >= 14.0 || g.lvl > 0)) {
+                        val m = measurer.measure(label, TextStyle(color = Color.White, fontSize = 12.sp))
+                        drawText(m, topLeft = Offset(c.x - m.size.width / 2f, c.y + rad + 2f * density))
+                    }
                 }
                 // destino marcado: anel roxo e linha pontilhada saindo de mim
                 pin?.let { (pa, po) ->
@@ -255,13 +270,13 @@ fun MapScreen() {
             val me = Places.loc
             val sorted = places.sortedBy { p -> me?.let { Geo.km(it.first, it.second, p.lat, p.lng) } ?: 0.0 }
             LazyColumn(Modifier.fillMaxSize().padding(top = 64.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (sorted.isEmpty()) item { Text("Nenhum lugar ativo perto agora. Os lugares aparecem quando a casa abre a noite no app.", color = Eo.Text2, fontSize = 14.sp) }
+                if (sorted.isEmpty()) item { Text("Nenhum lugar ativo perto agora. Toque num ponto do mapa para criar um lugar ou avisar que está indo.", color = Eo.Text2, fontSize = 14.sp) }
                 items(sorted, key = { it.id }) { p ->
                     EoCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(p.name, color = Eo.Text, fontSize = 17.sp)
-                                Text("${p.inside} lá agora · ${p.going} indo" + (me?.let { " · " + Geo.distLabel(Geo.km(it.first, it.second, p.lat, p.lng)) } ?: ""), color = Eo.Text2, fontSize = 13.sp)
+                                Text(listOfNotNull(placeLine(p), me?.let { Geo.distLabel(Geo.km(it.first, it.second, p.lat, p.lng)) }).joinToString(" · "), color = Eo.Text2, fontSize = 13.sp)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -307,14 +322,18 @@ fun MapScreen() {
                 EoCard(elevated = true) {
                     Text("Marcar este ponto", color = Eo.Text, fontSize = 18.sp)
                     val dd = Places.loc?.let { Geo.distLabel(Geo.km(it.first, it.second, pn.first, pn.second)) }
-                    Text("Avise que você está indo pra cá" + (dd?.let { " · $it de você" } ?: "") + ". O mapa mostra quem está e quem vai.", color = Eo.Text2, fontSize = 13.sp)
+                    Text("Avise que você está indo pra cá" + (dd?.let { " · $it de você" } ?: "") + ", ou crie um lugar que ainda não está no mapa (bar, praça, loja, ponto de encontro).", color = Eo.Text2, fontSize = 13.sp)
                     Spacer(Modifier.height(8.dp))
                     EoButton("Estou indo pra cá", { Places.setGoingAt(pn.first, pn.second); pin = null }, Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(6.dp))
+                    EoGhostButton("Criar um lugar aqui", { newSpot = pn; pin = null }, Modifier.fillMaxWidth(), icon = Icons.Outlined.AddLocationAlt)
                     Spacer(Modifier.height(6.dp))
                     EoGhostButton("Cancelar", { pin = null }, Modifier.fillMaxWidth())
                 }
             }
         }
+
+        newSpot?.let { at -> NewSpotDialog(at) { newSpot = null } }
 
         // folha do ponto escolhido
         val sel = places.filter { it.id in selected }
@@ -322,8 +341,13 @@ fun MapScreen() {
             val inn = sel.sumOf { it.inside }; val go = sel.sumOf { it.going }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp)) {
                 EoCard(elevated = true) {
-                    Text("$inn lá agora · $go indo", color = Eo.Text, fontSize = 18.sp)
-                    if (sel.size == 1 && zoom >= Geo.NAME_ZOOM) Text(sel[0].name, color = Eo.Text2, fontSize = 13.sp)
+                    if (sel.size == 1) {
+                        val p = sel[0]
+                        Text(p.name.ifBlank { "Área" }, color = Eo.Text, fontSize = 18.sp)
+                        Text(placeLine(p), color = Eo.Text2, fontSize = 13.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Wave(p.id)
+                    } else Text(Group(0.0, 0.0, sel).label.ifEmpty { "${sel.size} lugares" }, color = Eo.Text, fontSize = 18.sp)
                     Spacer(Modifier.height(8.dp))
                     if (sel.size == 1) PlaceActions(sel[0], ::openRoute)
                     else {
@@ -333,7 +357,7 @@ fun MapScreen() {
                             center(sel.sumOf { it.lat } / sel.size, sel.sumOf { it.lng } / sel.size, minOf(zoom + 3.0, 18.0)); selected = emptySet()
                         }, Modifier.fillMaxWidth())
                         val top = sel.maxByOrNull { it.total }!!
-                        if (inn + go >= Geo.ROUTE_MIN) { Spacer(Modifier.height(6.dp)); EoGhostButton("Abrir rota no GPS", { openRoute(top) }, Modifier.fillMaxWidth()) }
+                        if (top.lvl == 2 && inn + go >= Geo.ROUTE_MIN) { Spacer(Modifier.height(6.dp)); EoGhostButton("Abrir rota no GPS", { openRoute(top) }, Modifier.fillMaxWidth()) }
                     }
                 }
             }
@@ -341,12 +365,121 @@ fun MapScreen() {
     }
 }
 
-/** "Estou indo" (some depois de 1 h) e, com 20+ pessoas, o atalho de GPS. */
+/** Texto curto do lugar: tipo e faixa de movimento (sem números abaixo de 10). */
+fun placeLine(p: NearPlace): String {
+    val kind = when { p.kind == "a" -> "Área sem lugar definido"; p.kind == "s" && !p.fixed -> "Lugar novo, criado por alguém"; p.kind == "s" -> "Ponto de encontro"; p.cred -> "Casa credenciada"; else -> "Casa" }
+    val mov = when (p.lvl) { 2 -> "${p.inside} lá agora · ${p.going} indo"; 1 -> Geo.FEW_LABEL; else -> "Movimento baixo" }
+    return "$kind · $mov"
+}
+
+/** Onda de movimento de hoje: sobe e desce por horário, sem números. */
+@Composable
+fun Wave(id: String) {
+    var w by remember(id) { mutableStateOf<List<Float>>(emptyList()) }
+    LaunchedEffect(id) { Places.wave(id) { w = it } }
+    if (w.none { it > 0f }) { Text("Ainda sem histórico de movimento aqui.", color = Eo.Text2, fontSize = 12.sp); return }
+    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    Text("Movimento de hoje por horário", color = Eo.Text2, fontSize = 12.sp)
+    Canvas(Modifier.fillMaxWidth().height(56.dp).padding(vertical = 4.dp)) {
+        val stepX = size.width / 23f
+        val path = androidx.compose.ui.graphics.Path()
+        val area = androidx.compose.ui.graphics.Path()
+        w.forEachIndexed { i, v ->
+            val x = i * stepX; val y = size.height * (1f - v * 0.9f)
+            if (i == 0) { path.moveTo(x, y); area.moveTo(x, size.height); area.lineTo(x, y) }
+            else { val px = (i - 1) * stepX; val py = size.height * (1f - w[i - 1] * 0.9f); path.cubicTo(px + stepX / 2, py, x - stepX / 2, y, x, y); area.cubicTo(px + stepX / 2, py, x - stepX / 2, y, x, y) }
+        }
+        area.lineTo(size.width, size.height); area.close()
+        drawPath(area, Eo.On.copy(alpha = 0.15f))
+        drawPath(path, Eo.On, style = Stroke(2.dp.toPx()))
+        val hx = hour * stepX
+        drawLine(Eo.Text2, Offset(hx, 0f), Offset(hx, size.height), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        listOf("0h", "6h", "12h", "18h", "23h").forEach { Text(it, color = Eo.Text2, fontSize = 10.sp) }
+    }
+}
+
+/**
+ * Ações do lugar: "Estou indo" (some depois de 1 h), entrar direto (ponto avulso, a até 100 m), pedir para ser o dono
+ * ou gerente (credenciamento) e, com 20+ pessoas, o atalho de GPS.
+ */
 @Composable
 private fun PlaceActions(p: NearPlace, route: (NearPlace) -> Unit) {
+    var join by remember { mutableStateOf<com.esquemaon.core.Place?>(null) }
+    var claim by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val here = Places.loc?.let { Geo.km(it.first, it.second, p.lat, p.lng) * 1000 <= Geo.RADIUS_M } == true
+        val inThis = Session.place?.mapId == p.id
+        if (p.openEntry && !inThis) {
+            if (here) EoButton("Entrar neste lugar", { join = com.esquemaon.core.Place.spot(p.id, p.name, p.lat, p.lng, ProfileStore.today()) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Login)
+            else Text("Para entrar, chegue a até 100 m daqui. A entrada é direta, sem QR.", color = Eo.Text2, fontSize = 12.sp)
+        } else if (p.kind == "v" && !inThis && here) Text("Para entrar nesta casa, leia o QR que fica lá dentro (Radar, ícone de QR).", color = Eo.Text2, fontSize = 12.sp)
+        if (inThis) EoGhostButton("Sair deste lugar", { Session.leavePlace() }, Modifier.fillMaxWidth())
         if (Places.goingId == p.id) EoGhostButton("Cancelar: não vou mais", { Places.cancelGoing() }, Modifier.fillMaxWidth())
-        else EoButton("Estou indo pra lá", { Places.setGoing(p) }, Modifier.fillMaxWidth())
-        if (p.total >= Geo.ROUTE_MIN) EoGhostButton("Abrir rota no GPS", { route(p) }, Modifier.fillMaxWidth())
+        else if (!inThis) EoButton("Estou indo pra lá", { Places.setGoing(p) }, Modifier.fillMaxWidth())
+        if (p.lvl == 2 && p.total >= Geo.ROUTE_MIN) EoGhostButton("Abrir rota no GPS", { route(p) }, Modifier.fillMaxWidth())
+        if (p.kind != "a" && !p.cred) EoGhostButton("Sou dono ou gerente deste lugar", { claim = true }, Modifier.fillMaxWidth())
+    }
+    join?.let { pl -> JoinPlaceDialog(pl) { join = null } }
+    if (claim) ClaimDialog(p) { claim = false }
+}
+
+/** Pedido de credenciamento: o lugar passa a ter gerente, QR interno próprio e painel com gráficos (serviço pago). */
+@Composable
+private fun ClaimDialog(p: NearPlace, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var who by remember { mutableStateOf("") }
+    var contact by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        EoCard {
+            Text("Credenciar ${p.name.ifBlank { "este lugar" }}", color = Eo.On, fontSize = 18.sp)
+            Spacer(Modifier.height(6.dp))
+            Text("O lugar credenciado tem gerente, QR interno com as configurações da casa e um painel com quantidade de pessoas e horários de movimento. O credenciamento é pago; entraremos em contato para combinar.", color = Eo.Text2, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(who, { who = it.take(60) }, label = { Text("Seu nome e cargo") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(contact, { contact = it.take(80) }, label = { Text("WhatsApp ou e-mail") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            EoButton(if (sending) "Enviando…" else "Pedir credenciamento", {
+                sending = true
+                Places.claim(p.id, who, contact) { ok ->
+                    sending = false
+                    Toast.makeText(ctx, if (ok) "Pedido enviado. Vamos entrar em contato." else "Não foi possível enviar agora.", Toast.LENGTH_LONG).show()
+                    if (ok) onClose()
+                }
+            }, Modifier.fillMaxWidth(), enabled = contact.isNotBlank() && !sending)
+            Spacer(Modifier.height(6.dp))
+            EoGhostButton("Cancelar", onClose, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+/** Criar um lugar que ainda não está no mapa. Ele fica fixo depois que duas outras pessoas entrarem nele. */
+@Composable
+private fun NewSpotDialog(at: Pair<Double, Double>, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    var name by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        EoCard {
+            Text("Criar um lugar", color = Eo.On, fontSize = 18.sp)
+            Spacer(Modifier.height(6.dp))
+            Text("Um bar, uma praça, uma loja, um ponto de encontro. A entrada é direta, sem QR, para quem estiver a até 100 m. O lugar fica fixo no mapa depois que duas outras pessoas entrarem nele; se ninguém entrar, ele some em algumas horas.", color = Eo.Text2, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(name, { name = it.take(40) }, label = { Text("Nome do lugar") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(10.dp))
+            EoButton(if (busy) "Criando…" else "Criar lugar", {
+                busy = true
+                Places.createSpot(at.first, at.second, name.trim()) { id, err ->
+                    busy = false
+                    if (id != null) { Toast.makeText(ctx, "Lugar criado.", Toast.LENGTH_SHORT).show(); Places.refresh(ctx); onClose() }
+                    else Toast.makeText(ctx, err, Toast.LENGTH_LONG).show()
+                }
+            }, Modifier.fillMaxWidth(), enabled = name.isNotBlank() && !busy)
+            Spacer(Modifier.height(6.dp))
+            EoGhostButton("Cancelar", onClose, Modifier.fillMaxWidth())
+        }
     }
 }

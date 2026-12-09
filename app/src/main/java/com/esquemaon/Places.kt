@@ -28,6 +28,9 @@ import java.util.concurrent.Executors
 object Places {
     var nearby by mutableStateOf<List<NearPlace>>(emptyList())
     var loc by mutableStateOf<Pair<Double, Double>?>(null)
+    /** Precisão da última leitura do GPS, em metros (presença só conta com leitura boa). */
+    var acc = Float.MAX_VALUE
+        private set
     var goingId by mutableStateOf(Prefs.getString("going_id", ""))
     var dest by mutableStateOf<Pair<Double, Double>?>(Prefs.getString("dest", "").split(",").let { if (it.size == 2) it[0].toDoubleOrNull()?.let { a -> it[1].toDoubleOrNull()?.let { b -> a to b } } else null })
     private var inId = ""
@@ -45,7 +48,10 @@ object Places {
     fun locate(c: Context, done: (Pair<Double, Double>?) -> Unit = {}) {
         if (!hasPerm(c)) { done(null); return }
         val lm = c.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: run { done(null); return }
-        fun take(l: Location?) { if (l != null) { loc = l.latitude to l.longitude }; done(l?.let { it.latitude to it.longitude }) }
+        fun take(l: Location?) {
+            if (l != null) { loc = l.latitude to l.longitude; acc = if (l.hasAccuracy()) l.accuracy else Float.MAX_VALUE }
+            done(l?.let { it.latitude to it.longitude })
+        }
         val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
         val last = try { providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time } } catch (_: Exception) { null }
         if (last != null && System.currentTimeMillis() - last.time < 3 * 60_000) { take(last); return }
@@ -63,13 +69,14 @@ object Places {
 
     private fun pseudo(): String = Session.engine?.me?.pseudo ?: Prefs.getString("night_pseudo", "")
 
-    private fun call(method: String, path: String, onBody: ((String) -> Unit)? = null, onFail: ((String) -> Unit)? = null) {
+    private fun call(method: String, path: String, onBody: ((String) -> Unit)? = null, onFail: ((String) -> Unit)? = null, onCode: ((Int) -> Unit)? = null) {
         io.execute {
             try {
                 val c = URL(Relay.baseUrl() + path).openConnection() as HttpURLConnection
                 c.requestMethod = method; c.connectTimeout = 8000; c.readTimeout = 8000
                 if (method == "POST") { c.doOutput = true; c.setFixedLengthStreamingMode(0) }
                 val code = c.responseCode
+                if (onCode != null) main.post { onCode(code) }
                 if (code in 200..299) {
                     val body = if (onBody != null) c.inputStream.bufferedReader().readText() else ""
                     if (onBody != null) main.post { onBody(body) }
@@ -82,9 +89,44 @@ object Places {
         }
     }
 
-    private fun here(id: String, s: String, extra: String = "") {
+    /** Posição (só com GPS bom) e quem o Bluetooth vê agora: é isso que confirma a presença no servidor. */
+    private fun presenceExtra(): String {
+        val sb = StringBuilder()
+        val l = loc
+        if (l != null && acc <= Geo.MAX_ACCURACY_M) sb.append("&x=%.6f&y=%.6f".format(java.util.Locale.US, l.first, l.second))
+        val seen = Session.engine?.present()?.map { it.pseudo }?.take(20).orEmpty()
+        if (seen.isNotEmpty()) sb.append("&bt=").append(seen.joinToString(","))
+        return sb.toString()
+    }
+
+    private fun here(id: String, s: String, extra: String = "", onCode: ((Int) -> Unit)? = null) {
         val p = pseudo(); if (p.length != 8) return
-        call("POST", "/v1/here?p=$p&t=${Relay.token()}&id=$id&s=$s$extra", onFail = { if (s == "going") error = "Não consegui avisar que você está indo." })
+        call("POST", "/v1/here?p=$p&t=${Relay.token()}&id=$id&s=$s$extra${presenceExtra()}",
+            onFail = { if (s == "going") error = "Não consegui avisar que você está indo." }, onCode = onCode)
+    }
+
+    /** Cria um ponto avulso no mapa (entrada direta, sem QR). [done] recebe o id, ou null e o motivo. */
+    fun createSpot(lat: Double, lng: Double, name: String, done: (String?, String) -> Unit) {
+        val p = pseudo(); if (p.length != 8) { done(null, "Abra o radar primeiro."); return }
+        val n = java.net.URLEncoder.encode(name.take(40), "UTF-8")
+        call("POST", "/v1/spot?p=$p&t=${Relay.token()}&lat=$lat&lng=$lng&n=$n",
+            onBody = { b -> val id = runCatching { org.json.JSONObject(b).optString("id") }.getOrNull(); done(id?.takeIf { it.length == 12 }, "") },
+            onFail = { m -> done(null, when { m.contains("409") -> "Já existe um lugar aqui. Toque nele no mapa."; m.contains("429") -> "Você já criou lugares demais hoje."; else -> "Sem conexão com o servidor." }) })
+    }
+
+    /** Pedido de dono/gerente: o dono do app entra em contato para o credenciamento. */
+    fun claim(id: String, who: String, contact: String, done: (Boolean) -> Unit) {
+        val p = pseudo(); if (p.length != 8) { done(false); return }
+        val e = { s: String -> java.net.URLEncoder.encode(s, "UTF-8") }
+        call("POST", "/v1/claim?p=$p&t=${Relay.token()}&id=$id&who=${e(who.take(60))}&c=${e(contact.take(80))}", onCode = { done(it == 204) })
+    }
+
+    /** Onda pública de movimento de hoje: 24 valores de 0 a 1, sem quantidades. */
+    fun wave(id: String, done: (List<Float>) -> Unit) {
+        call("GET", "/v1/wave?id=$id", onBody = { b ->
+            val a = runCatching { org.json.JSONObject(b).getJSONArray("w") }.getOrNull()
+            done(if (a == null) emptyList() else (0 until a.length()).map { a.optDouble(it).toFloat() })
+        }, onFail = { done(emptyList()) })
     }
 
     /** Lista os lugares perto de [loc] (até 40 km). */
@@ -124,6 +166,13 @@ object Places {
     private fun beatNow() {
         val pl: Place? = Session.place
         val l = loc
+        // saiu do lugar (GPS bom e longe do centro): sai do grupo de dentro e avisa
+        if (pl != null && pl.hasGps && l != null && acc <= Geo.MAX_ACCURACY_M && Geo.km(l.first, l.second, pl.lat, pl.lng) * 1000 > Geo.LEAVE_M) {
+            here(pl.mapId, "out")
+            Session.leavePlace()
+            android.widget.Toast.makeText(Session.app, "Você saiu de ${pl.name.ifBlank { "lugar" }}. Agora você aparece só no radar de fora.", android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
         val d = dest
         val arrived = Session.on && l != null && d != null && Geo.km(l.first, l.second, d.first, d.second) < 0.15
         if (Session.on && pl != null && pl.hasGps) { inId = pl.mapId; here(inId, "in") }
@@ -138,7 +187,8 @@ object Places {
 
     fun register(h: Place) {
         if (!h.hasGps) return
-        here(h.mapId, "reg", "&lat=${h.lat}&lng=${h.lng}&n=" + java.net.URLEncoder.encode(h.name.take(40), "UTF-8"))
+        val k = Prefs.getString("host_code", "").takeIf { h.vid.isNotEmpty() && it.isNotEmpty() }?.let { "&k=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""
+        here(h.mapId, "reg", "&lat=${h.lat}&lng=${h.lng}&n=" + java.net.URLEncoder.encode(h.name.take(40), "UTF-8") + k)
     }
 
     /** Saiu do radar: deixa de contar como "lá". */

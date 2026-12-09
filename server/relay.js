@@ -4,13 +4,23 @@
  * não registra conteúdo. Só conhece o apelido interno da noite (8 hex) e a ordem de chegada.
  *   GET  /v1/stream?p=<apelido>&t=<segredo>      fluxo de eventos (SSE): cada "data:" é um pacote em base64
  *   POST /v1/send?to=<apelido>&p=<eu>&t=<segredo> corpo = bytes do pacote (até 24 KB)
- *   POST /v1/here?p&t&id&s=reg|in|going|out[&lat&lng&n]  presença anônima num lugar (reg cria/renova o lugar)
- *     (in/going num lugar que não existe: com &la=&lo= cria um ponto da comunidade de ~110 m)
- *   GET  /v1/places?lat&lng&r=<km>                       lugares perto com contagem (sem nenhuma identificação)
+ *   POST /v1/here?p&t&id&s=reg|in|going|out[&lat&lng&n][&x&y][&la&lo][&bt=a,b][&k]
+ *        presença anônima: posição (x,y) e quem o Bluetooth viu (bt); reg cria/renova a casa (k = código do gerente)
+ *   POST /v1/spot?p&t&lat&lng&n       ponto avulso criado no mapa (entrada direta, fica fixo com 2 entradas)
+ *   POST /v1/claim?p&t&id&who&c       pedido de dono/gerente (credenciamento, aprovado pelo dono do app)
+ *   GET  /v1/places?lat&lng&r=<km>     lugares perto: só faixas (lvl 0/1/2) e números a partir de 10 pessoas
+ *   GET  /v1/wave?id[&d]               onda de movimento por hora (0 a 1, sem quantidades)
+ *   /v1/admin, /v1/gerente             painéis (dono do app e gerente credenciado)
  *   GET  /health
+ * Lugares, ondas e pedidos ficam em STATE_DIRECTORY/places.json (nunca pessoas nem mensagens).
  */
 const http = require('http');
 const crypto = require('crypto');
+const { createPlaces } = require('./places.js');
+const { panels: makePanels } = require('./panels.js');
+
+const places = createPlaces({ dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null });
+const PLACE_ID = /^[0-9a-f]{12}$/;
 
 const PORT = parseInt(process.env.PORT || '8787', 10);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -22,10 +32,6 @@ const OWNER_TTL_MS = 24 * 3600_000;
 const RATE_WINDOW_MS = 10_000;
 const RATE_MAX = 60;
 
-const places = new Map();    // id -> { n, lat, lng, at, who: Map(apelido -> { s, at }) }
-const whereIs = new Map();   // apelido -> id do lugar
-const IN_TTL_MS = 4 * 60_000, GO_TTL_MS = 60 * 60_000, PLACE_TTL_MS = 24 * 3600_000, MAX_PLACES = 2000;
-const PLACE_ID = /^[0-9a-f]{12}$/;
 const ipRate = new Map();
 const clients = new Map();   // apelido -> { res, th }
 const owners = new Map();    // apelido -> { th, at }
@@ -38,6 +44,7 @@ const PSEUDO = /^[0-9a-f]{8}$/;
 const th = (t) => crypto.createHash('sha256').update(t).digest('hex');
 
 function bad(res, code, msg) { res.writeHead(code, { 'content-type': 'text/plain' }); res.end(msg || ''); }
+function json(res, code, o) { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); }
 
 function tokenOk(p, t) {
   if (!PSEUDO.test(p || '') || !t || t.length < 16 || t.length > 80) return null;
@@ -71,34 +78,6 @@ function push(to, d) {
   return false;
 }
 
-const CELL = /^-?\d{1,3}\.\d{3}$/;
-const cellId = (la, lo) => crypto.createHash('sha256').update(`EOCELL|${la}|${lo}`).digest('hex').slice(0, 12);
-
-function setPresence(id, p, s) {
-  const old = whereIs.get(p);
-  if (old && old !== id) { const o = places.get(old); if (o) o.who.delete(p); whereIs.delete(p); }
-  const pl = places.get(id);
-  if (!pl) return false;
-  if (s === 'out') { pl.who.delete(p); whereIs.delete(p); return true; }
-  pl.who.set(p, { s, at: Date.now() }); whereIs.set(p, id);
-  if (pl.c) pl.at = Date.now();
-  return true;
-}
-
-function counts(pl, now) {
-  let i = 0, g = 0;
-  for (const [p, w] of pl.who) {
-    if (now - w.at > (w.s === 'in' ? IN_TTL_MS : GO_TTL_MS)) { pl.who.delete(p); if (whereIs.get(p) === pl.id) whereIs.delete(p); continue; }
-    if (w.s === 'in') i++; else g++;
-  }
-  return { i, g };
-}
-
-function km(a, b, c, d) {
-  const r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r * Math.cos(((a + c) / 2) * r);
-  return Math.sqrt(x * x + y * y) * 6371;
-}
-
 function ipLimited(req) {
   const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
   const now = Date.now(); const r = ipRate.get(ip);
@@ -106,38 +85,46 @@ function ipLimited(req) {
   return ++r.n > 40;
 }
 
+let panels = null;
+
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
 
+  if (u.pathname.startsWith('/v1/admin') || u.pathname.startsWith('/v1/gerente')) return panels(req, res, u);
+
   if (req.method === 'POST' && u.pathname === '/v1/here') {
-    const p = u.searchParams.get('p'); const h = tokenOk(p, u.searchParams.get('t'));
-    const id = u.searchParams.get('id'); const s = u.searchParams.get('s');
-    if (!h || !PLACE_ID.test(id || '') || !['reg', 'in', 'going', 'out'].includes(s)) return bad(res, 400, 'parametros');
+    const q = Object.fromEntries(u.searchParams);
+    const p = q.p; const h = tokenOk(p, q.t);
+    if (!h || !PLACE_ID.test(q.id || '') || !['reg', 'in', 'going', 'out'].includes(q.s)) return bad(res, 400, 'parametros');
     if (!bind(p, h)) return bad(res, 403, 'apelido em uso');
     if (limited(p)) return bad(res, 429, 'devagar');
-    if (s === 'reg') {
-      const lat = parseFloat(u.searchParams.get('lat')), lng = parseFloat(u.searchParams.get('lng'));
-      const n = (u.searchParams.get('n') || '').trim().slice(0, 40);
-      if (!(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) || !n) return bad(res, 400, 'lugar');
-      let pl = places.get(id);
-      if (!pl) {
-        if (places.size >= MAX_PLACES) return bad(res, 503, 'cheio');
-        pl = { id, who: new Map() }; places.set(id, pl);
-      }
-      pl.n = n; pl.lat = Math.round(lat * 1e5) / 1e5; pl.lng = Math.round(lng * 1e5) / 1e5; pl.at = Date.now();
-      res.writeHead(204); return res.end();
-    }
-    if ((s === 'in' || s === 'going') && !places.has(id)) {
-      // ponto da comunidade: célula de ~110 m criada por quem está lá ou está indo; só aparece com 2+ pessoas
-      const la = u.searchParams.get('la'), lo = u.searchParams.get('lo');
-      if (!CELL.test(la || '') || !CELL.test(lo || '')) return bad(res, 404, 'lugar');
-      const lat = parseFloat(la), lng = parseFloat(lo);
-      if (!(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) || id !== cellId(la, lo)) return bad(res, 400, 'id');
-      if (places.size >= MAX_PLACES) return bad(res, 503, 'cheio');
-      places.set(id, { id, n: 'Ponto', lat, lng, at: Date.now(), c: true, who: new Map() });
-    }
-    if (!setPresence(id, p, s)) return bad(res, 404, 'lugar');
-    res.writeHead(204); return res.end();
+    q.bt = (q.bt || '').split(',').filter(Boolean);
+    let code;
+    if (q.s === 'reg') {
+      const own = q.k && places.managerOk(q.id, q.k);
+      if (places.get(q.id)?.owner && !own) code = 204;
+      else code = places.reg(p, q.id, parseFloat(q.lat), parseFloat(q.lng), (q.n || '').trim(), own);
+    } else code = places.here(p, q.id, q.s, q);
+    res.writeHead(code); return res.end();
+  }
+
+  if (req.method === 'POST' && u.pathname === '/v1/spot') {
+    const q = Object.fromEntries(u.searchParams);
+    const h = tokenOk(q.p, q.t);
+    if (!h) return bad(res, 400, 'parametros');
+    if (!bind(q.p, h)) return bad(res, 403, 'apelido em uso');
+    if (limited(q.p)) return bad(res, 429, 'devagar');
+    const r = places.spot(q.p, parseFloat(q.lat), parseFloat(q.lng), (q.n || '').trim());
+    if (!r.id) return bad(res, r.code);
+    return json(res, r.code, { id: r.id });
+  }
+
+  if (req.method === 'POST' && u.pathname === '/v1/claim') {
+    const q = Object.fromEntries(u.searchParams);
+    if (!tokenOk(q.p, q.t)) return bad(res, 400, 'parametros');
+    if (ipLimited(req)) return bad(res, 429, 'devagar');
+    const code = places.claim(q.p, q.id, q.who, q.c);
+    res.writeHead(code); return res.end();
   }
 
   if (req.method === 'GET' && u.pathname === '/v1/places') {
@@ -145,16 +132,15 @@ const server = http.createServer((req, res) => {
     const lat = parseFloat(u.searchParams.get('lat')), lng = parseFloat(u.searchParams.get('lng'));
     const r = Math.min(parseFloat(u.searchParams.get('r') || '30') || 30, 100);
     if (!(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180)) return bad(res, 400, 'parametros');
-    const now = Date.now(); const out = [];
-    for (const [id, pl] of places) {
-      if (now - pl.at > PLACE_TTL_MS) { places.delete(id); continue; }
-      if (km(lat, lng, pl.lat, pl.lng) > r) continue;
-      const c = counts(pl, now);
-      if (pl.c && c.i + c.g < 2) continue;                       // ninguém aparece sozinho no mapa
-      out.push({ id, n: pl.n, lat: pl.lat, lng: pl.lng, in: c.i, go: c.g });
-    }
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    return res.end(JSON.stringify(out));
+    return json(res, 200, places.list(lat, lng, r));
+  }
+
+  if (req.method === 'GET' && u.pathname === '/v1/wave') {
+    if (ipLimited(req)) return bad(res, 429, 'devagar');
+    const id = u.searchParams.get('id') || '';
+    if (!PLACE_ID.test(id)) return bad(res, 400, 'parametros');
+    const d = u.searchParams.get('d'); const w = places.wave(id, d == null ? undefined : (parseInt(d, 10) % 7 + 7) % 7);
+    return json(res, 200, { w: w || [] });
   }
 
   if (req.method === 'GET' && u.pathname === '/health') return bad(res, 200, 'ok');
@@ -202,15 +188,16 @@ setInterval(() => {                                // bate-coração e limpeza
     queued -= q.length - keep.length;
     if (keep.length) queues.set(p, keep); else queues.delete(p);
   }
-  for (const [id, pl] of places) if (pl.c && counts(pl, now).i + counts(pl, now).g === 0 && now - pl.at > 3600_000) places.delete(id);
   for (const [p, o] of owners) if (now - o.at > OWNER_TTL_MS) owners.delete(p);
   for (const [p, r] of rate) if (now - r.t > RATE_WINDOW_MS) rate.delete(p);
   for (const [k, r] of ipRate) if (now - r.t > 60_000) ipRate.delete(k);
-  for (const [p, id] of whereIs) { const pl = places.get(id); const w = pl && pl.who.get(p); if (!w || now - w.at > GO_TTL_MS) whereIs.delete(p); }
+  places.tick();
 }, 20_000).unref();
 
+panels = makePanels({ places, json, bad, ipLimited });
 server.keepAliveTimeout = 65_000;
 if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`relay ouvindo em ${HOST}:${PORT}`));
 }
-module.exports = { server, stats };
+process.on('SIGTERM', () => { places.save(); process.exit(0); });
+module.exports = { server, stats, places };

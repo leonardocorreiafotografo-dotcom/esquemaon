@@ -1,0 +1,132 @@
+'use strict';
+/* Testes das regras de lugares e presença (relógio falso, sem rede). Rode: node test-places.js */
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createPlaces, cellId } = require('./places.js');
+
+let T = Date.UTC(2026, 11, 12, 1, 0, 0);       // sábado 22h em Florianópolis
+const now = () => T;
+const LAT = -27.6, LNG = -48.5;
+const P = (i) => (0x10000000 + i).toString(16);   // apelidos de 8 hex
+const near = (m, dir = 0) => ({ x: (LAT + (dir === 0 ? m / 111320 : 0)).toFixed(6), y: (LNG + (dir === 1 ? m / 98600 : 0)).toFixed(6) });
+
+function fresh(dataDir) { return createPlaces({ now, dataDir, quiet: true }); }
+function inside(pl, id, who, all, m = 10) {
+  // cada um manda a posição e os apelidos que o Bluetooth está vendo (os outros do grupo)
+  for (const p of who) assert.strictEqual(pl.here(p, id, 'in', { ...near(m), bt: all.filter((q) => q !== p) }), 204);
+}
+const find = (l, id) => l.find((x) => x.id === id);
+
+// 1. casa: faixas de contagem e confirmação por Bluetooth
+{
+  const pl = fresh(null); const id = 'abcdef012345';
+  assert.strictEqual(pl.reg(P(0), id, LAT, LNG, 'Bar Teste'), 204);
+  // 3 pessoas só com GPS, sem nenhum Bluetooth: não contam
+  for (let i = 1; i <= 3; i++) assert.strictEqual(pl.here(P(i), id, 'in', { ...near(20) }), 204);
+  let l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, id).lvl, 0); assert.strictEqual(find(l, id).in, undefined);
+  // 3 confirmadas: ainda "sem número"
+  inside(pl, id, [P(1), P(2), P(3)], [P(1), P(2), P(3)]);
+  l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, id).lvl, 0);
+  // 4 a 9: "Poucas pessoas ainda", sem números
+  const g = [1, 2, 3, 4, 5].map(P); inside(pl, id, g, g);
+  l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, id).lvl, 1); assert.ok(!('in' in find(l, id)));
+  // 10 ou mais: número
+  const g10 = Array.from({ length: 10 }, (_, i) => P(i + 1)); inside(pl, id, g10, g10);
+  l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, id).lvl, 2); assert.strictEqual(find(l, id).in, 10);
+  assert.ok(!JSON.stringify(l).includes(P(1)));                         // nunca sai apelido
+  // longe do centro: não entra (raio de 100 m)
+  assert.strictEqual(pl.here(P(50), id, 'in', { ...near(130), bt: [P(1)] }), 409);
+  // um saiu andando para 200 m: deixa de contar
+  assert.strictEqual(pl.here(P(10), id, 'in', near(200)), 409);           // GPS agora a 200 m: some na próxima contagem
+  l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, id).in, undefined); assert.strictEqual(find(l, id).lvl, 1);
+  // quem está indo soma na faixa
+  for (let i = 60; i < 62; i++) pl.here(P(i), id, 'going', {});
+  l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, id).lvl, 2);
+  // presença vence: 5 min sem sinal, sai
+  T += 5 * 60_000; l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, id).lvl, 0);
+}
+
+// 2. GPS falso sozinho não aparece
+{
+  const pl = fresh(null);
+  const la = LAT.toFixed(3), lo = LNG.toFixed(3), cid = cellId(la, lo);
+  for (let i = 1; i <= 6; i++) pl.here(P(i), cid, 'in', { ...near(i * 5), la, lo });     // ninguém foi visto pelo Bluetooth
+  assert.strictEqual(pl.list(LAT, LNG, 5).length, 0);
+}
+
+// 3. área sem local: junta quem está a até 100 m; menos de 4 não aparece
+{
+  const pl = fresh(null);
+  const la = LAT.toFixed(3), lo = LNG.toFixed(3), cid = cellId(la, lo);
+  const g = [1, 2, 3].map(P);
+  for (const p of g) pl.here(p, cid, 'in', { ...near(30), la, lo, bt: g.filter((q) => q !== p) });
+  assert.strictEqual(pl.list(LAT, LNG, 5).length, 0);                    // 3 pessoas: invisível
+  const g5 = [1, 2, 3, 4, 5].map(P);
+  g5.forEach((p, i) => pl.here(p, cid, 'in', { ...near(i * 15), la, lo, bt: g5.filter((q) => q !== p) }));
+  let l = pl.list(LAT, LNG, 5); assert.strictEqual(l.length, 1); assert.strictEqual(l[0].k, 'a'); assert.strictEqual(l[0].lvl, 1);
+  // um grupo longe (2 km) não se mistura
+  const far = [7, 8, 9, 10].map(P);
+  far.forEach((p) => pl.here(p, cid, 'in', { x: (LAT + 0.02).toFixed(6), y: LNG.toFixed(6), la, lo, bt: far.filter((q) => q !== p) }));
+  l = pl.list(LAT, LNG, 5); assert.strictEqual(l.length, 2);
+  // id falso de célula
+  assert.strictEqual(pl.here(P(20), 'aaaaaaaaaaaa', 'going', { la, lo }), 400);
+}
+
+// 4. ponto avulso: entrada direta; fica fixo quando 2 outras pessoas entram; não nasce em cima de outro
+{
+  const pl = fresh(null);
+  const r = pl.spot(P(1), LAT, LNG, 'Praça'); assert.strictEqual(r.code, 200);
+  assert.strictEqual(pl.spot(P(2), LAT + 0.0002, LNG, 'Outra').code, 409);     // a 22 m de outro lugar
+  let l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, r.id).fx, false); assert.strictEqual(find(l, r.id).k, 's');
+  pl.here(P(1), r.id, 'in', { ...near(5), bt: [P(2)] });                      // quem criou não conta para fixar
+  pl.here(P(2), r.id, 'in', { ...near(5), bt: [P(1)] });
+  assert.strictEqual(find(pl.list(LAT, LNG, 5), r.id).fx, false);
+  pl.here(P(3), r.id, 'in', { ...near(5), bt: [P(1)] });
+  assert.strictEqual(find(pl.list(LAT, LNG, 5), r.id).fx, true);
+  // não fixo some depois de 6 h parado
+  const r2 = pl.spot(P(9), LAT + 0.05, LNG, 'Esquina'); T += 7 * 3600_000;
+  l = pl.list(LAT, LNG, 20); assert.ok(!find(l, r2.id)); assert.ok(find(l, r.id));
+}
+
+// 5. ondas: só proporção (0 a 1), sem quantidades
+{
+  T = Date.UTC(2026, 11, 12, 1, 0, 0);                                       // sexta-feira, 22h em Florianópolis
+  const pl = fresh(null); const id = '0123456789ab';
+  pl.reg(P(0), id, LAT, LNG, 'Clube');
+  const hourly = [[22, 4], [23, 10], [0, 6]];
+  for (const [, n] of hourly) {
+    const g = Array.from({ length: n }, (_, i) => P(100 + i));
+    inside(pl, id, g, g); pl._sample(); T += 3600_000;
+  }
+  const w = pl.wave(id, 5);                                                  // sexta
+  assert.strictEqual(w.length, 24); assert.ok(w.every((v) => v >= 0 && v <= 1));
+  assert.strictEqual(w[23], 1); assert.strictEqual(w[22], 0.4);
+}
+
+// 6. dono/gerente: pedido, aprovação, painel e nome protegido
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eo-'));
+  const pl = fresh(dir); const id = 'a1b2c3d4e5f6';
+  pl.reg(P(0), id, LAT, LNG, 'Bar do Zé');
+  assert.strictEqual(pl.claim(P(5), id, 'Zé', ''), 400);                     // precisa de contato
+  assert.strictEqual(pl.claim(P(5), id, 'Zé', '48 99999-0000'), 204);
+  assert.ok(!pl.isAdmin('errada')); assert.ok(pl.isAdmin(pl.adminKey()));
+  const c = pl.claims()[0]; const ok = pl.approve(c.cid);
+  assert.strictEqual(ok.id, id); assert.ok(pl.managerOk(id, ok.code)); assert.ok(!pl.managerOk(id, 'x'));
+  assert.strictEqual(pl.claim(P(6), id, 'Outro', '1'), 409);                // já tem dono
+  pl.reg(P(7), id, LAT + 1, LNG, 'Nome falso');                              // sem código não muda nada
+  assert.strictEqual(pl.get(id).n, 'Bar do Zé');
+  const g = [1, 2, 3, 4].map(P); inside(pl, id, g, g);
+  const st = pl.stats(id); assert.strictEqual(st.agora, 4); assert.strictEqual(st.dias.length, 7);
+  pl.save();
+  // reinício do servidor: o lugar credenciado e a chave continuam; pessoas não
+  const pl2 = fresh(dir);
+  assert.ok(pl2.managerOk(id, ok.code)); assert.strictEqual(pl2.adminKey(), pl.adminKey());
+  assert.strictEqual(pl2.stats(id).agora, 0);
+  const raw = fs.readFileSync(path.join(dir, 'places.json'), 'utf8');
+  assert.ok(!raw.includes(P(1)) && !raw.includes(ok.code));                 // nem apelidos nem o código em texto
+}
+
+console.log('lugares: todos os testes passaram');

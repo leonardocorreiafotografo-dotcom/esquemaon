@@ -35,6 +35,8 @@ jobs:
           else
             echo "Sem segredo de keystore: release será assinado com a chave de desenvolvimento."
           fi
+      - name: Testes do servidor
+        run: node server/test.js && node server/test-places.js
       - name: Testes automáticos (JVM)
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
       - name: Compilar APK
