@@ -11,15 +11,25 @@
  *   GET  /v1/places?lat&lng&r=<km>     lugares perto: só faixas (lvl 0/1/2) e números a partir de 10 pessoas
  *   GET  /v1/wave?id[&d]               onda de movimento por hora (0 a 1, sem quantidades)
  *   /v1/admin, /v1/gerente             painéis (dono do app e gerente credenciado)
+ *   POST /v1/radar/on?p&t  corpo JSON {x,y,acc,nick,thumb,adult}: entra no radar local (só memória, 3 min)
+ *   POST /v1/radar/off?p&t  sai do radar
+ *   GET  /v1/radar/near?p&t&x&y  quem está a até 100 m (ponto borrado; nome e foto só para quem está ON)
+ *   GET  /app/             o PWA (instalável): index.html, manifest, sw.js
  *   GET  /health
  * Lugares, ondas e pedidos ficam em STATE_DIRECTORY/places.json (nunca pessoas nem mensagens).
  */
 const http = require('http');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { createPlaces } = require('./places.js');
+const { createRadar } = require('./radar.js');
 const { panels: makePanels } = require('./panels.js');
 
 const places = createPlaces({ dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null });
+const radar = createRadar();
+const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
+const STATIC = { 'index.html': 'text/html; charset=utf-8', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
 const PLACE_ID = /^[0-9a-f]{12}$/;
 
 const PORT = parseInt(process.env.PORT || '8787', 10);
@@ -145,6 +155,41 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'GET' && u.pathname === '/health') return bad(res, 200, 'ok');
 
+  if (req.method === 'GET' && (u.pathname === '/app' || u.pathname.startsWith('/app/'))) {
+    if (u.pathname === '/app') { res.writeHead(301, { location: '/app/' }); return res.end(); }
+    const name = u.pathname.slice(5) || 'index.html';
+    if (!Object.prototype.hasOwnProperty.call(STATIC, name)) return bad(res, 404, 'nao');
+    fs.readFile(path.join(PWA_DIR, name), (err, buf) => {
+      if (err) return bad(res, 404, 'nao');
+      res.writeHead(200, { 'content-type': STATIC[name], 'cache-control': name === 'sw.js' || name === 'index.html' ? 'no-cache' : 'public, max-age=86400', 'x-content-type-options': 'nosniff' });
+      res.end(buf);
+    });
+    return;
+  }
+
+  if (u.pathname.startsWith('/v1/radar/')) {
+    const p = u.searchParams.get('p'); const h = tokenOk(p, u.searchParams.get('t'));
+    if (!h) return bad(res, 400, 'parametros');
+    if (!bind(p, h)) return bad(res, 403, 'apelido em uso');
+    if (limited(p)) return bad(res, 429, 'devagar');
+    if (req.method === 'GET' && u.pathname === '/v1/radar/near') {
+      const l = radar.near(p, parseFloat(u.searchParams.get('x')), parseFloat(u.searchParams.get('y')));
+      return l ? json(res, 200, l) : bad(res, 400, 'parametros');
+    }
+    if (req.method === 'POST' && u.pathname === '/v1/radar/off') { res.writeHead(radar.off(p)); return res.end(); }
+    if (req.method === 'POST' && u.pathname === '/v1/radar/on') {
+      const chunks = []; let n = 0; let dead = false;
+      req.on('data', (c) => { n += c.length; if (n > MAX_BODY) { dead = true; bad(res, 413, 'grande'); req.destroy(); } else chunks.push(c); });
+      req.on('end', () => {
+        if (dead) return;
+        let o; try { o = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (_) { return bad(res, 400, 'json'); }
+        res.writeHead(radar.on(p, o || {})); res.end();
+      });
+      return;
+    }
+    return bad(res, 404, 'nao');
+  }
+
   if (req.method === 'GET' && u.pathname === '/v1/stream') {
     const p = u.searchParams.get('p'); const h = tokenOk(p, u.searchParams.get('t'));
     if (!h) return bad(res, 400, 'parametros');
@@ -191,7 +236,7 @@ setInterval(() => {                                // bate-coração e limpeza
   for (const [p, o] of owners) if (now - o.at > OWNER_TTL_MS) owners.delete(p);
   for (const [p, r] of rate) if (now - r.t > RATE_WINDOW_MS) rate.delete(p);
   for (const [k, r] of ipRate) if (now - r.t > 60_000) ipRate.delete(k);
-  places.tick();
+  places.tick(); radar.tick();
 }, 20_000).unref();
 
 panels = makePanels({ places, json, bad, ipLimited });
@@ -200,4 +245,4 @@ if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`relay ouvindo em ${HOST}:${PORT}`));
 }
 process.on('SIGTERM', () => { places.save(); process.exit(0); });
-module.exports = { server, stats, places };
+module.exports = { server, stats, places, radar };

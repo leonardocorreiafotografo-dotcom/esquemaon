@@ -91,6 +91,7 @@ function createPlaces(opts = {}) {
 
   // ------------------------------------------------------------------ presença
   function confirmed(p, t) {
+    const ps = pos.get(p); if (ps && ps.g && t - ps.at < CONFIRM_MS) return true;     // validado pelo GPS (PWA)
     const m = seenBy.get(p); if (!m) return false;
     for (const [by, at] of m) if (by !== p && t - at < CONFIRM_MS) return true;
     return false;
@@ -122,7 +123,9 @@ function createPlaces(opts = {}) {
     if (Array.isArray(q.bt) && q.bt.length) sawNearby(p, q.bt.slice(0, 30), t);
     const x = parseFloat(q.x), y = parseFloat(q.y);
     const hasPos = okLat(x) && okLng(y);
-    if (hasPos) pos.set(p, { id: pos.get(p)?.id || null, lat: x, lng: y, at: t });
+    // PWA: sem Bluetooth, a validação é só pelo GPS do celular (g=1 com precisão de até 60 m)
+    const gps = q.g === '1' && parseFloat(q.acc) <= 60;
+    if (hasPos) pos.set(p, { id: pos.get(p)?.id || null, lat: x, lng: y, at: t, g: gps });
 
     if (s === 'out') { setWho(id, p, 'out', t); if (going.get(p)?.id === id) going.delete(p); const ps = pos.get(p); if (ps) ps.id = null; return 204; }
 

@@ -24,6 +24,20 @@ const tokA = 'a'.repeat(24), tokB = 'b'.repeat(24);
 
 server.listen(0, '127.0.0.1', async () => {
   const port = server.address().port;
+  // PWA: serve só a casca (nada de ler outros arquivos do servidor) e o radar local pela internet
+  let w = await req(port, 'GET', '/app/'); assert.strictEqual(w.statusCode, 200); assert.ok(w.body.toString().includes('Radar local'));
+  w = await req(port, 'GET', '/app/manifest.webmanifest'); assert.strictEqual(w.statusCode, 200);
+  for (const bad of ['/app/relay.js', '/app/../relay.js', '/app/%2e%2e/relay.js', '/app/places.json']) { w = await req(port, 'GET', bad); assert.strictEqual(w.statusCode, 404, bad); }
+  w = await req(port, 'GET', '/app'); assert.strictEqual(w.statusCode, 301);
+  const jpg = 'data:image/jpeg;base64,' + Buffer.from('foto').toString('base64');
+  const tk = 'r'.repeat(24);
+  w = await req(port, 'POST', `/v1/radar/on?p=11111111&t=${tk}`, JSON.stringify({ x: -27.6, y: -48.5, acc: 10, nick: 'Ana', thumb: jpg, adult: true })); assert.strictEqual(w.statusCode, 204);
+  w = await req(port, 'POST', `/v1/radar/on?p=11111111&t=${'s'.repeat(24)}`, JSON.stringify({})); assert.strictEqual(w.statusCode, 403);   // outro aparelho não sequestra o apelido
+  w = await req(port, 'POST', `/v1/radar/on?p=22222222&t=${tk}`, JSON.stringify({ x: -27.6, y: -48.5, acc: 10, nick: 'Bia', thumb: jpg, adult: false })); assert.strictEqual(w.statusCode, 403);
+  w = await req(port, 'POST', `/v1/radar/on?p=22222222&t=${tk}`, JSON.stringify({ x: -27.6, y: -48.5, acc: 10, nick: 'Bia', thumb: jpg, adult: true })); assert.strictEqual(w.statusCode, 204);
+  w = await req(port, 'GET', `/v1/radar/near?p=22222222&t=${tk}&x=-27.6&y=-48.5`); const near = JSON.parse(w.body.toString());
+  assert.strictEqual(near.length, 1); assert.strictEqual(near[0].nick, 'Ana'); assert.ok(!('lat' in near[0]));
+  w = await req(port, 'POST', `/v1/radar/off?p=22222222&t=${tk}`); assert.strictEqual(w.statusCode, 204);
   const got = [];
   const A = await stream(port, `/v1/stream?p=aaaaaaaa&t=${tokA}`, (b) => got.push(b));
   const B = await stream(port, `/v1/stream?p=bbbbbbbb&t=${tokB}`, () => { });

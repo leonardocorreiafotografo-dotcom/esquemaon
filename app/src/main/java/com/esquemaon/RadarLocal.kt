@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.Icon
@@ -173,6 +174,8 @@ internal fun LocalRadar(
     var zoom by remember { mutableStateOf(18.3) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var selected by remember { mutableStateOf<String?>(null) }
+    var pan by remember { mutableStateOf(Offset.Zero) }                 // quanto o mapa foi arrastado (metros), no máximo 100 m de mim
+    val ppmRef = remember { floatArrayOf(1f) }
     val base = Places.loc ?: (-27.5954 to -48.5480)
     val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "p")
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -183,7 +186,9 @@ internal fun LocalRadar(
     Tiles.rev.let { }
     val places = Places.view
     val ppm = Geo.pxPerM(zoom, base.first, density.toDouble()).toFloat()
-    val cx = size.width / 2f; val cy = size.height * 0.58f
+    ppmRef[0] = ppm
+    // eu no centro inferior; arrastar o mapa move o ponto, mas só dentro do raio de 100 m
+    val cx = size.width / 2f - pan.x * ppm; val cy = size.height - 84f * density + pan.y * ppm
     val close = zoom >= Geo.PHOTO_ZOOM
     fun at(e: Double, n: Double) = Offset(cx + e.toFloat() * ppm, cy - n.toFloat() * ppm)
 
@@ -198,7 +203,14 @@ internal fun LocalRadar(
     ) {
         Canvas(
             Modifier.fillMaxSize()
-                .pointerInput(Unit) { detectTransformGestures { _, _, g, _ -> zoom = (zoom + ln(g.toDouble()) / ln(2.0)).coerceIn(17.0, 20.4) } }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, p, g, _ ->
+                        zoom = (zoom + ln(g.toDouble()) / ln(2.0)).coerceIn(17.0, 20.4)
+                        val np = Offset(pan.x - p.x / ppmRef[0], pan.y + p.y / ppmRef[0])
+                        val d = sqrt(np.x * np.x + np.y * np.y)
+                        pan = if (d > Geo.VIEW_M) Offset((np.x * Geo.VIEW_M / d).toFloat(), (np.y * Geo.VIEW_M / d).toFloat()) else np
+                    }
+                }
                 .pointerInput(places, zoom, size) {
                     detectTapGestures { off ->
                         val hit = layout().firstOrNull { (p, c, mh) ->
@@ -299,6 +311,7 @@ internal fun LocalRadar(
 
         // zoom
         Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconButton(onClick = { pan = Offset.Zero }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.MyLocation, "Voltar para mim", tint = Eo.Text) }
             IconButton(onClick = { zoom = (zoom + 0.7).coerceAtMost(20.4) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Add, "Aproximar", tint = Eo.Text) }
             IconButton(onClick = { zoom = (zoom - 0.7).coerceAtLeast(17.0) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Remove, "Afastar", tint = Eo.Text) }
         }

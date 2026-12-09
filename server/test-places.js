@@ -107,6 +107,19 @@ const find = (l, id) => l.find((x) => x.id === id);
   const sp = find(pl.list(LAT, LNG, 5), pl.list(LAT, LNG, 5).find((x) => x.n === 'Perto').id); assert.strictEqual(sp.w, 24); assert.strictEqual(sp.h, 16);
 }
 
+// 4c. PWA: validação só pelo GPS (g=1, precisão até 60 m), sem Bluetooth; GPS ruim ou longe não conta
+{
+  const pl = fresh(null); const id = '0123456789ab'; pl.reg(P(0), id, LAT, LNG, 'Casa');
+  const g = (p, extra = {}) => pl.here(p, id, 'in', { x: LAT.toFixed(6), y: LNG.toFixed(6), g: '1', acc: '12', ...extra });
+  assert.strictEqual(g(P(50)), 204); assert.strictEqual(g(P(51), { acc: '90' }), 204);          // acc 90: não vale como GPS
+  assert.strictEqual(g(P(52), { g: '0' }), 204);                                                // sem g: precisa de Bluetooth
+  assert.strictEqual(g(P(53), { x: (LAT + 0.01).toFixed(6) }), 409);                           // longe (~1 km): nem entra
+  const o = find(pl.list(LAT, LNG, 5), id);
+  assert.strictEqual(o.lvl, 0);                                                                 // só 1 confirmado: sem número
+  [60, 61, 62].forEach((i) => g(P(i)));
+  assert.strictEqual(find(pl.list(LAT, LNG, 5), id).lvl, 1);                                    // 4 confirmados por GPS: "Poucas pessoas ainda"
+}
+
 // 5. ondas: só proporção (0 a 1), sem quantidades
 {
   T = Date.UTC(2026, 11, 12, 1, 0, 0);                                       // sexta-feira, 22h em Florianópolis
