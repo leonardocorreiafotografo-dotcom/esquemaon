@@ -111,6 +111,7 @@ object Places {
 
     private fun here(id: String, s: String, extra: String = "", onCode: ((Int) -> Unit)? = null) {
         val p = pseudo(); if (p.length != 8) return
+        if (id.startsWith("sim-")) return                       // lugar do simulador: só existe aqui no celular
         call("POST", "/v1/here?p=$p&t=${Relay.token()}&id=$id&s=$s$extra${presenceExtra()}",
             onFail = { if (s == "going") error = "Não consegui avisar que você está indo." }, onCode = onCode)
     }
@@ -155,18 +156,23 @@ object Places {
     private fun setDest(lat: Double, lng: Double) { dest = lat to lng; Prefs.putString("dest", "$lat,$lng") }
 
     /** Marca um lugar já existente como destino. */
-    fun setGoing(p: NearPlace) { goingId = p.id; Prefs.putString("going_id", p.id); setDest(p.lat, p.lng); here(p.id, "going", cellExtra(p.lat, p.lng)); bump() }
+    fun setGoing(p: NearPlace) {
+        goingId = p.id; Prefs.putString("going_id", p.id); setDest(p.lat, p.lng); here(p.id, "going", cellExtra(p.lat, p.lng)); bump()
+        Session.say("Avisado: você está indo para ${p.name.ifBlank { "o lugar" }}. O aviso some em 1 hora.")
+    }
 
     /** Marca qualquer ponto do mapa como destino (vira uma célula de ~110 m). */
     fun setGoingAt(lat: Double, lng: Double) {
         val c = Geo.cell(lat, lng)
         goingId = c.first; Prefs.putString("going_id", c.first); setDest(c.second.toDouble(), c.third.toDouble())
         here(c.first, "going", "&la=${c.second}&lo=${c.third}"); bump()
+        Session.say("Avisado: você está indo para o ponto marcado. O aviso some em 1 hora.")
     }
 
     fun cancelGoing() {
         val id = goingId; if (id.isEmpty()) return
         goingId = ""; dest = null; Prefs.putString("going_id", ""); Prefs.putString("dest", ""); here(id, "out"); bump()
+        Session.say("Ok, você não vai mais.")
     }
 
     private fun cellExtra(lat: Double, lng: Double): String { val c = Geo.cell(lat, lng); return "&la=${c.second}&lo=${c.third}" }

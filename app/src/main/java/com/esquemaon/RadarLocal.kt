@@ -101,7 +101,7 @@ internal fun placeHalf(p: NearPlace, pxPerM: Float, maxHalf: Float, d: Float): P
  * Lugar como retângulo de cor sólida clara, com o nome no rodapé. De fora, as bolinhas dentro são verdes (públicas) e
  * vermelhas (privadas): só a proporção, nunca quem é quem.
  */
-internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, maxHalf: Float, measurer: TextMeasurer, selected: Boolean, pulse: Float) {
+internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, maxHalf: Float, measurer: TextMeasurer, selected: Boolean, pulse: Float, mine: Boolean = false) {
     val d = density
     val (hw, hh) = placeHalf(p, pxPerM, maxHalf, d)
     val tl = Offset(c.x - hw, c.y - hh); val sz = Size(2 * hw, 2 * hh)
@@ -111,7 +111,13 @@ internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, max
         drawRoundRect(Color(0xFFFFB300).copy(alpha = (1f - pulse) * 0.6f), Offset(tl.x - grow, tl.y - grow), Size(sz.width + 2 * grow, sz.height + 2 * grow), corner, style = Stroke(2.5f * d))
     }
     drawRoundRect(PlaceFill, tl, sz, corner)
-    drawRoundRect(if (selected) Eo.Friend else if (p.cred) Eo.On else Color(0xFF8FA3B5), tl, sz, corner, style = Stroke((if (selected) 3f else 1.5f) * d))
+    drawRoundRect(if (mine) Eo.On else if (selected) Eo.Friend else if (p.cred) Eo.On else Color(0xFF8FA3B5), tl, sz, corner, style = Stroke((if (mine) 4.5f else if (selected) 3f else 1.5f) * d))
+    if (mine) {                                                          // o lugar em que estou fica marcado, sem dúvida
+        val tag = measurer.measure("✓ VOCÊ ESTÁ AQUI", TextStyle(color = Eo.Bg, fontSize = 11.sp))
+        val tx = c.x - tag.size.width / 2f; val ty = tl.y - tag.size.height - 4f * d
+        drawRoundRect(Eo.On, Offset(tx - 6f * d, ty - 2f * d), Size(tag.size.width + 12f * d, tag.size.height + 4f * d), CornerRadius(8f * d, 8f * d))
+        drawText(tag, topLeft = Offset(tx, ty))
+    }
     // nome no rodapé do lugar
     var footer = 0f
     if (p.name.isNotBlank() && hw >= 22f * d) {
@@ -181,7 +187,9 @@ internal fun LocalRadar(
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); nowMs = System.currentTimeMillis() } }
     // entrou num lugar: o zoom vem automático para perto
-    LaunchedEffect(place?.mapId) { zoom = if (place != null) 19.2 else 18.3 }
+    LaunchedEffect(place?.mapId) { zoom = if (place != null) 19.2 else 18.3; selected = null }
+    // saiu do simulador: sai também do lugar de mentira
+    LaunchedEffect(Places.sim) { if (!Places.sim && Session.place?.vid?.startsWith("sim-") == true) Session.leavePlace() }
 
     Tiles.rev.let { }
     val places = Places.view
@@ -245,7 +253,7 @@ internal fun LocalRadar(
             drawText(m100, topLeft = Offset(cx - m100.size.width / 2f, cy - ring - m100.size.height - 2f * density))
             for ((p, c, mh) in layout().sortedBy { it.first.id == selected }) {
                 if (c.x < -300f || c.y < -300f || c.x > size.width + 300f || c.y > size.height + 300f) continue
-                drawPlaceRect(p, c, ppm, mh, measurer, p.id == selected, pulse)
+                drawPlaceRect(p, c, ppm, mh, measurer, p.id == selected, pulse, mine = place?.mapId == p.id)
             }
         }
 
@@ -258,7 +266,7 @@ internal fun LocalRadar(
             else Box(Modifier.size(48.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(2.dp, Eo.Text), CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.Person, "Eu", tint = Eo.Text2, modifier = Modifier.size(26.dp))
             }
-            Text(if (selfOn) "Você" else "Você · oculto", color = Eo.Text, fontSize = 11.sp, maxLines = 1)
+            Text(if (place != null) "Você · dentro" else if (selfOn) "Você" else "Você · oculto", color = if (place != null) Eo.On else Eo.Text, fontSize = 11.sp, maxLines = 1)
         }
 
         // pessoas reais por perto, até 100 m (posição borrada; sem posição, em volta de mim, já que o Bluetooth só alcança perto)
@@ -303,9 +311,9 @@ internal fun LocalRadar(
             val o = at(ae.toDouble(), an.toDouble())
             if (!close || anonymous) Box(Modifier.offset { IntOffset((o.x - 7.dp.toPx()).roundToInt(), (o.y - 7.dp.toPx()).roundToInt()) }.size(14.dp).clip(CircleShape).background(PubColor).border(BorderStroke(1.5.dp, Color.White), CircleShape))
             else Box(
-                Modifier.offset { IntOffset((o.x - 22.dp.toPx()).roundToInt(), (o.y - 22.dp.toPx()).roundToInt()) }.size(44.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(3.dp, PubColor), CircleShape),
+                Modifier.offset { IntOffset((o.x - 16.dp.toPx()).roundToInt(), (o.y - 16.dp.toPx()).roundToInt()) }.size(32.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(3.dp, PubColor), CircleShape),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Outlined.Person, "Pessoa simulada", tint = Eo.Text2, modifier = Modifier.size(26.dp)) }
+            ) { Icon(Icons.Outlined.Person, "Pessoa simulada", tint = Eo.Text2, modifier = Modifier.size(18.dp)) }
             }
         }
 
@@ -323,6 +331,8 @@ internal fun LocalRadar(
             EoCard(elevated = true) {
                 Text(sel.name.ifBlank { "Área" }, color = Eo.Text, fontSize = 18.sp)
                 Text(placeLine(sel), color = Eo.Text2, fontSize = 13.sp)
+                val dentro = place?.mapId == sel.id
+                Text(if (dentro) "✓ Você está DENTRO deste lugar" else "Você está FORA deste lugar", color = if (dentro) Eo.On else Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(8.dp))
                 PlaceActions(sel) { p ->
                     try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Geo.routeUri(p.lat, p.lng)))) }

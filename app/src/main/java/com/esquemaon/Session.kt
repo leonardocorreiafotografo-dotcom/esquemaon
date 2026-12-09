@@ -124,15 +124,24 @@ object Session {
         val e = engine ?: return
         Prefs.putBool("show_outside", showOutside)
         place = p; MeshHub.setPlace(p.key); e.enterPlace(showOutside); tick++
+        say("Você entrou em ${p.name.ifBlank { "lugar" }}. " + if (showOutside) "Quem está fora também vê você." else "Só quem está dentro vê você.")
         if (on) Places.beat()
     }
 
-    fun setShowOutside(show: Boolean) { Prefs.putBool("show_outside", show); engine?.setShowOutside(show); tick++ }
+    /** Aviso curto na tela: toda ação mostra o que aconteceu. */
+    fun say(msg: String) { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() }
+
+    fun setShowOutside(show: Boolean) {
+        Prefs.putBool("show_outside", show); engine?.setShowOutside(show); tick++
+        say(if (show) "Agora quem está do lado de fora também vê você." else "Agora só quem está dentro vê você.")
+    }
 
     fun leavePlace() {
         val e = engine ?: return
         Places.leave()
+        val nome = place?.name?.ifBlank { "lugar" }
         place = null; MeshHub.setPlace(null); e.leavePlace(); tick++
+        say("Você saiu de ${nome ?: "lugar"}.")
     }
 
     /** A casa anuncia o lugar no radar (aparece como ponto maior para quem está perto). */

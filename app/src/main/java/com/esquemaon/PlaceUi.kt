@@ -148,7 +148,7 @@ private fun RadarScreen() {
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.logo_esquemaon), "EsquemaOn", Modifier.size(34.dp).clip(CircleShape))
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(place?.name?.ifBlank { "Lugar" } ?: "EsquemaOn", color = Eo.Text, fontSize = 20.sp)
+                Text(place?.name?.ifBlank { "Lugar" } ?: "EsquemaOn", color = Eo.Text, fontSize = 18.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 val online = MeshState.meshOnline.value
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (online) Icons.Outlined.Bluetooth else Icons.Outlined.BluetoothDisabled, null, tint = if (online) Eo.On else Eo.Danger, modifier = Modifier.size(16.dp))
@@ -164,26 +164,36 @@ private fun RadarScreen() {
                     )
                 }
             }
-            IconButton(onClick = { Places.sim = !Places.sim }) { Icon(Icons.Outlined.Groups, "Simulador de aglomeração", tint = if (Places.sim) Eo.On else Eo.Text2) }
-            IconButton(onClick = { Session.refreshRadar() }) { Icon(Icons.Outlined.Refresh, "Atualizar pessoas por perto", tint = Eo.Text2) }
-            if (on) IconButton(onClick = { showFilter = !showFilter }) { Icon(Icons.Outlined.Tune, "Filtros", tint = if (showFilter) Eo.On else Eo.Text2) }
+            IconButton(modifier = Modifier.size(40.dp), onClick = { Places.sim = !Places.sim }) { Icon(Icons.Outlined.Groups, "Simulador de aglomeração", tint = if (Places.sim) Eo.On else Eo.Text2) }
+            IconButton(modifier = Modifier.size(40.dp), onClick = { Session.refreshRadar() }) { Icon(Icons.Outlined.Refresh, "Atualizar pessoas por perto", tint = Eo.Text2) }
+            if (on) IconButton(modifier = Modifier.size(40.dp), onClick = { showFilter = !showFilter }) { Icon(Icons.Outlined.Tune, "Filtros", tint = if (showFilter) Eo.On else Eo.Text2) }
             if (place == null) {
-                IconButton(onClick = { scan.launch(ScanOptions().setPrompt("Aponte para o QR do lugar").setBeepEnabled(false).setOrientationLocked(false)) }) { Icon(Icons.Outlined.QrCodeScanner, "Ler QR do lugar", tint = Eo.Text2) }
-                IconButton(onClick = { hostOpen = true }) { Icon(Icons.Outlined.Storefront, "Sou o lugar", tint = Eo.Text2) }
-            } else IconButton(onClick = { Session.leavePlace() }) { Icon(Icons.Outlined.Close, "Sair do lugar", tint = Eo.Text2) }
+                IconButton(modifier = Modifier.size(40.dp), onClick = { scan.launch(ScanOptions().setPrompt("Aponte para o QR do lugar").setBeepEnabled(false).setOrientationLocked(false)) }) { Icon(Icons.Outlined.QrCodeScanner, "Ler QR do lugar", tint = Eo.Text2) }
+                IconButton(modifier = Modifier.size(40.dp), onClick = { hostOpen = true }) { Icon(Icons.Outlined.Storefront, "Sou o lugar", tint = Eo.Text2) }
+            } else IconButton(modifier = Modifier.size(40.dp), onClick = { Session.leavePlace() }) { Icon(Icons.Outlined.Close, "Sair do lugar", tint = Eo.Text2) }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
             if (on) EoGhostButton("ON · Visível no local", { Session.goOff() }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Check)
             else if (Session.offToday()) EoGhostButton("Você saiu do radar hoje · volta às 06:00", { }, Modifier.fillMaxWidth(), enabled = false)
             else EoButton("Ficar ON", { if (Session.canGoOn()) Session.goOn() else needProfile = true }, Modifier.fillMaxWidth())
         }
-        if (place != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+        if (place != null) {
             val showOut = e.showOutside
-            EoGhostButton(
-                if (showOut) "Visível dentro e fora · tocar para só dentro" else "Visível só aqui dentro · tocar para mostrar fora",
-                { Session.setShowOutside(!showOut) }, Modifier.fillMaxWidth(),
-                icon = if (showOut) Icons.Outlined.Visibility else Icons.Outlined.Lock,
-            )
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
+                    .background(Eo.On.copy(alpha = 0.16f)).border(BorderStroke(1.5.dp, Eo.On), RoundedCornerShape(16.dp)).padding(12.dp),
+            ) {
+                Text("✓ Você está DENTRO de ${place.name.ifBlank { "lugar" }}", color = Eo.On, fontSize = 15.sp)
+                Text(
+                    if (showOut) "Visível dentro e fora: quem está do lado de fora vê sua foto, com a marca de que você está dentro."
+                    else "Visível só aqui dentro: quem está do lado de fora vê você apenas como um ponto sem nome.",
+                    color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EoGhostButton(if (showOut) "Mostrar só dentro" else "Mostrar também fora", { Session.setShowOutside(!showOut) }, Modifier.weight(1f), icon = if (showOut) Icons.Outlined.Lock else Icons.Outlined.Visibility)
+                    EoGhostButton("Sair do lugar", { Session.leavePlace() }, Modifier.weight(1f), icon = Icons.Outlined.Close)
+                }
+            }
         }
         if (place == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             EoGhostButton("Escanear QR do local", { scan.launch(ScanOptions().setPrompt("Aponte para o QR do lugar").setBeepEnabled(false).setOrientationLocked(false)) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.QrCodeScanner)

@@ -225,7 +225,7 @@ fun MapScreen() {
                         val pl = g.members[0]
                         val c0 = Offset(g.x.toFloat(), g.y.toFloat())
                         val mh = g.maxR.toFloat().coerceIn(4f * density, 1e5f)
-                        drawPlaceRect(pl, c0, pxm, mh, measurer, pl.id in selected, pulse)
+                        drawPlaceRect(pl, c0, pxm, mh, measurer, pl.id in selected, pulse, mine = Session.place?.mapId == pl.id)
                         val (hw, hh) = placeHalf(pl, pxm, mh, density)
                         val nameOut = if (hw >= 22f * density && pl.name.isNotBlank()) "" else pl.name
                         val lab = listOf(nameOut, pl.label).filter { it.isNotBlank() }.joinToString(" · ")
@@ -434,11 +434,21 @@ internal fun PlaceActions(p: NearPlace, route: (NearPlace) -> Unit) {
     var join by remember { mutableStateOf<com.esquemaon.core.Place?>(null) }
     var claim by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        val here = Places.loc?.let { Geo.km(it.first, it.second, p.lat, p.lng) * 1000 <= Geo.RADIUS_M } == true
+        val sim = p.id.startsWith("sim-")           // lugar do simulador: dá para entrar e sair de mentira, mesmo sem GPS
+        val here = sim || Places.loc?.let { Geo.km(it.first, it.second, p.lat, p.lng) * 1000 <= Geo.RADIUS_M } == true
         val inThis = Session.place?.mapId == p.id
         if (p.openEntry && !inThis) {
-            if (here) EoButton("Entrar neste lugar", { join = com.esquemaon.core.Place.spot(p.id, p.name, p.lat, p.lng, ProfileStore.today()) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Login)
-            else Text("Para entrar, chegue a até 100 m daqui. A entrada é direta, sem QR.", color = Eo.Text2, fontSize = 12.sp)
+            val dist = Places.loc?.let { (Geo.km(it.first, it.second, p.lat, p.lng) * 1000).toInt() } ?: 0
+            val ready = here && Session.on
+            EoButton("Entrar neste lugar", { join = com.esquemaon.core.Place.spot(p.id, p.name, p.lat, p.lng, ProfileStore.today()) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Login, enabled = ready)
+            Text(
+                when {
+                    !sim && Places.loc == null -> "Sem GPS: ligue a localização para entrar."
+                    !here -> "Você está a $dist m do centro. Para entrar, chegue a até 100 m. A entrada é direta, sem QR."
+                    !Session.on -> "Aperte \"Ficar ON\" no Radar local para poder entrar."
+                    else -> "Você está a $dist m do centro. Toque para entrar; você escolhe se aparece só dentro ou também fora."
+                }, color = Eo.Text2, fontSize = 12.sp,
+            )
         } else if (p.kind == "v" && !inThis && here) Text("Para entrar nesta casa, leia o QR que fica lá dentro (Radar, ícone de QR).", color = Eo.Text2, fontSize = 12.sp)
         if (inThis) EoGhostButton("Sair deste lugar", { Session.leavePlace() }, Modifier.fillMaxWidth())
         if (Places.goingId == p.id) EoGhostButton("Cancelar: não vou mais", { Places.cancelGoing() }, Modifier.fillMaxWidth())
