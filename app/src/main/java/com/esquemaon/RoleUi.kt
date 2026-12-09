@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +47,11 @@ fun RoleScreen() {
     val peer = e.peers[r.peer]
     var text by remember { mutableStateOf("") }
     var confirmGiveUp by remember { mutableStateOf(false) }
+    var reportOpen by remember { mutableStateOf(false) }
+    val rctx = androidx.compose.ui.platform.LocalContext.current
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); nowMs = System.currentTimeMillis() } }
+    if (reportOpen && peer != null) ReportDialog(peer) { reportOpen = false }
     val list = rememberLazyListState()
     val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
 
@@ -65,6 +72,11 @@ fun RoleScreen() {
             }
             EoGhostButton("Não deu certo", { confirmGiveUp = true })
         }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            EoGhostButton("Avisar alguém de confiança", { shareTrusted(rctx, peer?.nick ?: "alguém", place?.name, fmt.format(java.util.Date(r.startedAt))) }, Modifier.weight(1f), icon = Icons.Outlined.Share)
+            if (peer != null) EoGhostButton("Denunciar", { reportOpen = true }, icon = Icons.Outlined.Block)
+        }
+        CheckInBanner(r.startedAt, peer?.nick ?: "alguém", place?.name, nowMs)
 
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 10.dp), state = list, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item { Spacer(Modifier.padding(2.dp)) }

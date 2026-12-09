@@ -64,6 +64,7 @@ function createPlaces(opts = {}) {
   const going = new Map();    // apelido -> { id, at }             "estou indo" para um lugar ou área
   const hist = new Map();     // id -> { n, lat, lng, b: { "dow-h": [soma, amostras] } }
   const claims = [];          // pedidos de dono/gerente
+  const reports = [];         // denúncias: { at, by, who, dv, why, id }  (sem nome real, só apelido da noite)
   let adminKey = null;
   let dirty = false;
 
@@ -75,6 +76,7 @@ function createPlaces(opts = {}) {
       for (const p of j.places || []) places.set(p.id, { ...p, joiners: new Set(p.joiners || []), who: new Map() });
       for (const [id, h] of Object.entries(j.hist || {})) hist.set(id, h);
       for (const c of j.claims || []) claims.push(c);
+      for (const r of j.reports || []) reports.push(r);
       adminKey = j.adminKey || null;
     } catch (_) { }
   }
@@ -82,7 +84,7 @@ function createPlaces(opts = {}) {
     if (!file || !dirty) return;
     dirty = false;
     const keep = [...places.values()].filter((p) => p.fx || p.owner).map((p) => ({ ...p, joiners: [...p.joiners], who: undefined }));
-    const data = { places: keep, hist: Object.fromEntries(hist), claims, adminKey };
+    const data = { places: keep, hist: Object.fromEntries(hist), claims, reports, adminKey };
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(data)); fs.renameSync(file + '.tmp', file); } catch (e) { console.error('places: não gravei', e.message); }
   }
   load();
@@ -340,7 +342,18 @@ function createPlaces(opts = {}) {
     sample(); save();
   }
 
+  const WHY = ['assedio', 'insistente', 'falso'];
+  function report(by, who, dv, why, id) {
+    if (!by || !who || !WHY.includes(why)) return 400;
+    const t = now(); const day = t - 24 * 3600_000;
+    if (reports.filter((r) => r.by === by && r.at > day).length >= 5) return 429;
+    reports.push({ at: t, by: String(by).slice(0, 24), who: String(who).slice(0, 24), dv: String(dv || '').slice(0, 16), why, id: String(id || '').slice(0, 40) });
+    while (reports.length > 500) reports.shift();
+    dirty = true; return 204;
+  }
+
   return {
+    report, reports: () => reports.slice(-200).reverse(),
     here, reg, spot, list, wave, claim, approve, reject, isAdmin, managerOk, stats, rename, tick, save,
     claims: () => claims.slice(-200).reverse(), adminKey: () => adminKey, get: (id) => places.get(id),
     _sample: () => { lastHist = 0; sample(); },

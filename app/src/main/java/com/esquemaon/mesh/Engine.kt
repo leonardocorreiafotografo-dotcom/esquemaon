@@ -446,6 +446,14 @@ class Engine(
     }
 
     /** "Não deu certo": o chamado acaba para os dois e os dois saem do radar neste dia. */
+    /** Bloquear: some do radar e dos interesses e nunca mais aparece (nem com outro nome, no mesmo aparelho). */
+    fun blockPeer(pseudo: String) {
+        val dv = peers[pseudo]?.dv.orEmpty()
+        inbox.block(pseudo); hidden += pseudo
+        if (dv.isNotEmpty()) hiddenDv += dv
+        peers.remove(pseudo); onHide(); onChange()
+    }
+
     fun giveUp() {
         val r = role ?: return
         sendToRole(JSONObject().put("k", "nok").put("id", r.id))

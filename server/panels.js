@@ -25,10 +25,10 @@ const ADMIN = page('EsquemaOn · administração', `
 <h1>Administração do EsquemaOn</h1><p class="s">Pedidos de credenciamento dos lugares. Cobre pelo canal combinado com o lugar e só depois aprove: a aprovação gera o código do gerente.</p>
 <div class="card" id="login"><label for="k">Chave de administrador</label><input id="k" type="password" autocomplete="off">
 <p class="mut">A chave aparece no registro do servidor: <code>journalctl -u esquemaon-relay | grep administrador</code></p><button id="entrar">Entrar</button><p class="err" id="e"></p></div>
-<section id="lista" hidden><h2>Pedidos</h2><div id="claims"></div></section>`, `
+<section id="lista" hidden><h2>Pedidos</h2><div id="claims"></div><h2>Denúncias</h2><div id="reports"></div></section>`, `
 const $=(i)=>document.getElementById(i);let K=sessionStorage.getItem('eo_k')||'';
 async function load(){const r=await fetch('/v1/admin/claims?k='+encodeURIComponent(K));if(!r.ok){$('e').textContent='Chave inválida.';$('lista').hidden=true;$('login').hidden=false;return}
-sessionStorage.setItem('eo_k',K);$('login').hidden=true;$('lista').hidden=false;const l=await r.json();const c=$('claims');c.innerHTML='';
+sessionStorage.setItem('eo_k',K);$('login').hidden=true;$('lista').hidden=false;fetch('/v1/admin/reports?k='+encodeURIComponent(K)).then(r=>r.json()).then(L=>{const R=$('reports');R.innerHTML='';if(!L.length)R.innerHTML='<p class="mut">Nenhuma denúncia.</p>';const W={assedio:'Desrespeito ou assédio',insistente:'Insistência depois do não',falso:'Perfil falso ou menor de idade'};for(const x of L){const d=document.createElement('div');d.className='card';const b=document.createElement('b');b.textContent=(W[x.why]||x.why)+' · contra '+x.who;const m=document.createElement('div');m.className='mut';m.textContent='Por '+x.by+' · aparelho '+(x.dv||'-')+' · lugar '+(x.id||'-')+' · '+new Date(x.at).toLocaleString('pt-BR');d.append(b,m);R.append(d)}});const l=await r.json();const c=$('claims');c.innerHTML='';
 if(!l.length)c.innerHTML='<p class="mut">Nenhum pedido ainda.</p>';
 for(const x of l){const d=document.createElement('div');d.className='card';
 d.innerHTML='<b></b> <span class="tag"></span><div class="mut"></div><div class="mut"></div><div class="out"></div>';
@@ -76,6 +76,7 @@ function panels({ places, json, bad, ipLimited }) {
     if (u.pathname.startsWith('/v1/admin/')) {
       if (!places.isAdmin(q.k)) { if (ipLimited(req)) return bad(res, 429, 'devagar'); return bad(res, 403, 'chave'); }
       if (req.method === 'GET' && u.pathname === '/v1/admin/claims') return json(res, 200, places.claims());
+      if (req.method === 'GET' && u.pathname === '/v1/admin/reports') return json(res, 200, places.reports());
       if (req.method === 'POST' && u.pathname === '/v1/admin/approve') { const r = places.approve(q.cid); places.save(); return r ? json(res, 200, r) : bad(res, 404); }
       if (req.method === 'POST' && u.pathname === '/v1/admin/reject') { const ok = places.reject(q.cid); places.save(); res.writeHead(ok ? 204 : 404); return res.end(); }
       return bad(res, 404);

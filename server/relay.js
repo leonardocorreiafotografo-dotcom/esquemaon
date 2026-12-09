@@ -8,6 +8,7 @@
  *        presença anônima: posição (x,y) e quem o Bluetooth viu (bt); reg cria/renova a casa (k = código do gerente)
  *   POST /v1/spot?p&t&lat&lng&n&x&y       ponto avulso criado no mapa (entrada direta, fica fixo com 2 entradas)
  *   POST /v1/claim?p&t&id&who&c       pedido de dono/gerente (credenciamento, aprovado pelo dono do app)
+ *   POST /v1/report?p&t&w=<apelido>&dv&why=assedio|insistente|falso[&id]  denúncia (lista no painel do dono)
  *   GET  /v1/places?lat&lng&r=<km>     lugares perto: só faixas (lvl 0/1/2) e números a partir de 10 pessoas
  *   GET  /v1/wave?id[&d]               onda de movimento por hora (0 a 1, sem quantidades)
  *   /v1/admin, /v1/gerente             painéis (dono do app e gerente credenciado)
@@ -127,6 +128,13 @@ const server = http.createServer((req, res) => {
     const r = places.spot(q.p, parseFloat(q.lat), parseFloat(q.lng), (q.n || '').trim(), parseFloat(q.x), parseFloat(q.y));
     if (!r.id) return bad(res, r.code);
     return json(res, r.code, { id: r.id });
+  }
+
+  if (req.method === 'POST' && u.pathname === '/v1/report') {
+    const q = Object.fromEntries(u.searchParams);
+    if (!tokenOk(q.p, q.t)) return bad(res, 400, 'parametros');
+    if (ipLimited(req)) return bad(res, 429, 'devagar');
+    res.writeHead(places.report(q.p, q.w, q.dv, q.why, q.id)); return res.end();
   }
 
   if (req.method === 'POST' && u.pathname === '/v1/claim') {

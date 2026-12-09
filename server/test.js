@@ -80,6 +80,10 @@ server.listen(0, '127.0.0.1', async () => {
   r = await req(port, 'POST', `/v1/claim?p=cccccccc&t=${tokC}&id=${id}&who=Z%C3%A9&c=48999990000`); assert.strictEqual(r.statusCode, 204);
   r = await req(port, 'GET', `/v1/admin/claims?k=errada-errada`); assert.strictEqual(r.statusCode, 403);
   const { places } = require('./relay.js');
+  r = await req(port, 'POST', `/v1/report?p=cccccccc&t=${tokC}&w=zzz&dv=abc&why=assedio&id=${id}`); assert.strictEqual(r.statusCode, 204);
+  r = await req(port, 'POST', `/v1/report?p=cccccccc&t=${tokC}&w=zzz&why=xx`); assert.strictEqual(r.statusCode, 400);
+  r = await req(port, 'GET', `/v1/admin/reports?k=${places.adminKey()}`); assert.strictEqual(JSON.parse(r.body.toString())[0].why, 'assedio');
+  r = await req(port, 'GET', `/v1/admin/reports?k=errada`); assert.strictEqual(r.statusCode, 403);
   r = await req(port, 'GET', `/v1/admin/claims?k=${places.adminKey()}`); assert.strictEqual(r.statusCode, 200);
   const cl = JSON.parse(r.body.toString()); assert.strictEqual(cl[0].id, id);
   r = await req(port, 'POST', `/v1/admin/approve?k=${places.adminKey()}&cid=${cl[0].cid}`); const ap = JSON.parse(r.body.toString());

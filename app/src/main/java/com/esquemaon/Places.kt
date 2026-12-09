@@ -116,6 +116,13 @@ object Places {
             onFail = { if (s == "going") error = "Não consegui avisar que você está indo." }, onCode = onCode)
     }
 
+    /** Denúncia: vai só o apelido da noite e a marca do aparelho de quem foi denunciado, nunca conversa nem foto. */
+    fun report(who: String, dv: String, why: String) {
+        val p = pseudo(); if (p.length != 8 || who.isBlank()) return
+        val q = java.net.URLEncoder.encode(who, "UTF-8")
+        call("POST", "/v1/report?p=$p&t=${Relay.token()}&w=$q&dv=${java.net.URLEncoder.encode(dv, "UTF-8")}&why=$why&id=$inId")
+    }
+
     /** Cria um ponto avulso no mapa (entrada direta, sem QR). [done] recebe o id, ou null e o motivo. */
     fun createSpot(lat: Double, lng: Double, name: String, done: (String?, String) -> Unit) {
         val p = pseudo(); if (p.length != 8) { done(null, "Abra o radar primeiro."); return }

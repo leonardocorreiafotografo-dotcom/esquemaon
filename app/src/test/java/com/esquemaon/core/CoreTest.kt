@@ -456,4 +456,14 @@ class RadarLocalTest {
         assertTrue(ppl.all { it.pub })
         assertTrue(Sim.where(ppl[0], 0L) != Sim.where(ppl[0], 4_000L))                         // muda de ponto a cada 4 s
     }
+
+    @Test fun nascimentoValidaDataEMaioridade() {
+        assertEquals(18, Birth.age("10/06/2008", 2026, 6, 10))
+        assertEquals(17, Birth.age("11/06/2008", 2026, 6, 10))
+        assertNull(Birth.age("31/02/2000", 2026, 6, 10))
+        assertNull(Birth.age("10/6/2000", 2026, 6, 10))
+        assertNull(Birth.age("10/06/2030", 2026, 6, 10))
+        assertNull(Birth.age("abc", 2026, 6, 10))
+        assertEquals(26, Birth.age("29/02/2000", 2026, 6, 10))
+    }
 }

@@ -140,7 +140,16 @@ fun ProfileScreen() {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(p.clothing, { upd { clothing = it.take(120) } }, label = { Text("Como me reconhecer (só aparece depois do aceite)") }, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
-            EoSwitchRow("Tenho 18 anos ou mais", "O app é só para maiores de idade.", p.adult) { upd { adult = it } }
+            var birth by remember { mutableStateOf(Prefs.getString("birth", "")) }
+            val cal = java.util.Calendar.getInstance()
+            val age = Birth.age(birth, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH))
+            OutlinedTextField(
+                birth, { v -> birth = v.filter { it.isDigit() || it == '/' }.take(10); Prefs.putString("birth", birth)
+                    val a = Birth.age(birth, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH) + 1, cal.get(java.util.Calendar.DAY_OF_MONTH))
+                    upd { adult = (a ?: 0) >= 18 } },
+                label = { Text("Data de nascimento (dd/mm/aaaa)") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth(),
+                supportingText = { Text(when { birth.length < 10 -> "O app é só para maiores de 18 anos. A data fica só no seu celular."; age == null -> "Data inválida."; age < 18 -> "Menores de 18 anos não podem usar o EsquemaOn."; else -> "Ok, maior de idade." }, color = if (age != null && age < 18 || (birth.length == 10 && age == null)) Eo.Danger else Eo.Text2) },
+            )
         }
 
         EoCard {

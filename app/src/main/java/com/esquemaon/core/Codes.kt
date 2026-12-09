@@ -29,6 +29,23 @@ enum class Intent(val code: Int, val label: String) {
     companion object { fun of(c: Int): Intent = entries.firstOrNull { it.code == c } ?: CONVERSAR }
 }
 
+/** Maioridade pela data de nascimento (dd/mm/aaaa). Não prova nada sozinha, mas é bem mais séria que uma caixinha. */
+object Birth {
+    /** Devolve a idade em anos, ou null se a data não existir ou for absurda. */
+    fun age(text: String, y: Int, m: Int, d: Int): Int? {
+        val t = text.trim()
+        val parts = t.split("/")
+        if (parts.size != 3 || parts[2].length != 4) return null
+        val dd = parts[0].toIntOrNull() ?: return null; val mm = parts[1].toIntOrNull() ?: return null; val yy = parts[2].toIntOrNull() ?: return null
+        if (mm !in 1..12 || dd < 1 || yy < 1900 || yy > y) return null
+        val dim = intArrayOf(31, if ((yy % 4 == 0 && yy % 100 != 0) || yy % 400 == 0) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+        if (dd > dim[mm - 1]) return null
+        var a = y - yy
+        if (m < mm || (m == mm && d < dd)) a--
+        return if (a < 0 || a > 110) null else a
+    }
+}
+
 /** Quem pode me ver no radar. Vale em qualquer lugar, dentro ou fora de um lugar. */
 enum class Vis(val code: Int, val title: String, val desc: String) {
     CHOSEN(0, "Só quem eu escolho", "Você vê todo mundo por perto, mas ninguém vê você. Sua foto só chega a quem você chamar."),

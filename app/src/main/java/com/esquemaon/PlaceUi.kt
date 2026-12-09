@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.BluetoothDisabled
 import androidx.compose.material.icons.outlined.Check
@@ -496,6 +497,8 @@ private fun PeerSheet(peer: Peer, filter: GridFilter, onClose: () -> Unit) {
     var mode by remember { mutableStateOf(Prefs.getInt(Prefs.COUPLE_MODE, Couple.BOTH)) }
     var friendStep by remember { mutableStateOf(0) }      // 0 = nada, 1 = escolher amigo, 2 = escolher ficha
     var friend by remember { mutableStateOf<Peer?>(null) }
+    var reportOpen by remember { mutableStateOf(false) }
+    if (reportOpen) ReportDialog(peer) { reportOpen = false; onClose() }
 
     Dialog(onDismissRequest = onClose) {
         EoCard(elevated = true) {
@@ -558,7 +561,7 @@ private fun PeerSheet(peer: Peer, filter: GridFilter, onClose: () -> Unit) {
                         EoButton("Esquema de amigo", { friendStep = 1 }, Modifier.fillMaxWidth(), icon = Icons.Outlined.PersonAdd, friend = true)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            EoGhostButton("Bloquear", { e.inbox.block(peer.pseudo); onClose() }, icon = Icons.Outlined.Block)
+                            EoGhostButton("Denunciar ou bloquear", { reportOpen = true }, icon = Icons.Outlined.Block)
                             EoGhostButton("Fechar", onClose)
                         }
                     }
