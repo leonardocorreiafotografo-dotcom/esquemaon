@@ -256,7 +256,7 @@ internal fun LocalRadar(
                 val a = ((h shr 3) and 0xff) / 255.0 * 6.2832; val r = 12.0 + ((h shr 11) and 0xff) / 255.0 * 28.0
                 (kotlin.math.cos(a) * r) to (kotlin.math.sin(a) * r)
             } else Geo.offsetM(base.first, base.second, p.lat, p.lng)
-            if (sqrt(e * e + n * n) > Geo.VIEW_M) return@key
+            if (sqrt(e * e + n * n) <= Geo.VIEW_M) {
             // anda devagar de um ponto ao próximo (o ponto novo vem a cada envio, dentro de 20 m)
             val ae by animateFloatAsState(e.toFloat(), tween(3500), label = "e")
             val an by animateFloatAsState(n.toFloat(), tween(3500), label = "n")
@@ -279,12 +279,13 @@ internal fun LocalRadar(
                     else if (eng?.inPlace == true) Text("fora", color = Eo.Text, fontSize = 9.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Eo.Elev).padding(horizontal = 5.dp))
                 }
             }
+            }
         }
 
         // simulador: gente de mentira andando perto, para ver o radar cheio
         if (Places.sim) for (sp in Sim.people()) key("sim${sp.id}") {
             val (e, n) = Sim.where(sp, nowMs)
-            if (sqrt(e * e + n * n) > Geo.VIEW_M) return@key
+            if (sqrt(e * e + n * n) <= Geo.VIEW_M) {
             val ae by animateFloatAsState(e.toFloat(), tween(3500), label = "se")
             val an by animateFloatAsState(n.toFloat(), tween(3500), label = "sn")
             val o = at(ae.toDouble(), an.toDouble())
@@ -293,6 +294,7 @@ internal fun LocalRadar(
                 Modifier.offset { IntOffset((o.x - 22.dp.toPx()).roundToInt(), (o.y - 22.dp.toPx()).roundToInt()) }.size(44.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(3.dp, PubColor), CircleShape),
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Outlined.Person, "Pessoa simulada", tint = Eo.Text2, modifier = Modifier.size(26.dp)) }
+            }
         }
 
         // zoom
