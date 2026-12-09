@@ -37,6 +37,8 @@ class Peer(val pseudo: String, var card: CardInfo, var phrase: String, var pk: S
     var outAt = 0L                 // última vez visto pelo grupo de fora
     var inAt = 0L                  // última vez visto pelo grupo de dentro do lugar
     var inside = false             // avisou que está dentro de um lugar (e liberou ser visto de fora)
+    var lat = Double.NaN           // posição BORRADA que a pessoa mandou (nunca o ponto exato); NaN = não mandou
+    var lng = Double.NaN
 }
 
 /**
@@ -149,6 +151,9 @@ class Engine(
         return places.values.filter { now - it.second < PRESENT_MS }.map { it.first }
     }
 
+    /** Dá a posição já borrada (outro ponto a cada envio) ou null sem GPS bom. Só o Session sabe do GPS. */
+    var blur: (() -> Pair<Double, Double>?)? = null
+
     fun sendPresence() {
         hosting?.let { h ->
             wire.send(Mesh.T_PLACE, JSONObject().put("k", h.key).put("n", h.name).put("d", h.day)
@@ -160,6 +165,7 @@ class Engine(
             .put("i", me.intent.code).put("f", me.phrase.take(60)).put("pk", pub)
             .put("c", me.coupleId).put("m", me.member).put("nk", me.nick.take(20)).put("dv", me.dv)
             .put("in", if (inside) 1 else 0)
+            .also { j -> blur?.invoke()?.let { (la, lo) -> j.put("bx", "%.5f".format(java.util.Locale.US, la)).put("by", "%.5f".format(java.util.Locale.US, lo)) } }
         if (inPlace) {
             wire.send(Mesh.T_PRES, pres(true), ephemeral = true, group = Mesh.G_IN)
             if (showOutside) wire.send(Mesh.T_PRES, pres(true), ephemeral = true, group = Mesh.G_OUT)
@@ -210,6 +216,7 @@ class Engine(
         x.inside = j.optInt("in") == 1
         x.nick = j.optString("nk")
         x.dv = dv
+        if (j.has("bx") && j.has("by")) { x.lat = j.optString("bx").toDoubleOrNull() ?: Double.NaN; x.lng = j.optString("by").toDoubleOrNull() ?: Double.NaN }
         if (visible && x.thumb == null && Filters.visibleInGrid(me.interests, GridFilter(), card)) askPhotos(x, false)
     }
 

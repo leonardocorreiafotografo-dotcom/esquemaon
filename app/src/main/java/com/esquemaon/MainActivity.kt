@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
 
 private enum class Tab(val label: String, val icon: ImageVector) {
     MAP("Mapa", Icons.Outlined.Map),
-    PLACE("Radar", Icons.Outlined.Place),
+    PLACE("Radar local", Icons.Outlined.Place),
     INBOX("Recebidos", Icons.Outlined.FavoriteBorder),
     PROFILE("Perfil", Icons.Outlined.Person),
     SETTINGS("Ajustes", Icons.Outlined.Settings),

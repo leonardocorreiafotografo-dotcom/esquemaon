@@ -77,8 +77,8 @@ const find = (l, id) => l.find((x) => x.id === id);
 // 4. ponto avulso: entrada direta; fica fixo quando 2 outras pessoas entram; não nasce em cima de outro
 {
   const pl = fresh(null);
-  const r = pl.spot(P(1), LAT, LNG, 'Praça'); assert.strictEqual(r.code, 200);
-  assert.strictEqual(pl.spot(P(2), LAT + 0.0002, LNG, 'Outra').code, 409);     // a 22 m de outro lugar
+  const r = pl.spot(P(1), LAT, LNG, 'Praça', LAT, LNG); assert.strictEqual(r.code, 200);
+  assert.strictEqual(pl.spot(P(2), LAT + 0.0002, LNG, 'Outra', LAT + 0.0002, LNG).code, 409);     // a 22 m de outro lugar
   let l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, r.id).fx, false); assert.strictEqual(find(l, r.id).k, 's');
   pl.here(P(1), r.id, 'in', { ...near(5), bt: [P(2)] });                      // quem criou não conta para fixar
   pl.here(P(2), r.id, 'in', { ...near(5), bt: [P(1)] });
@@ -86,8 +86,25 @@ const find = (l, id) => l.find((x) => x.id === id);
   pl.here(P(3), r.id, 'in', { ...near(5), bt: [P(1)] });
   assert.strictEqual(find(pl.list(LAT, LNG, 5), r.id).fx, true);
   // não fixo some depois de 6 h parado
-  const r2 = pl.spot(P(9), LAT + 0.05, LNG, 'Esquina'); T += 7 * 3600_000;
+  const r2 = pl.spot(P(9), LAT + 0.05, LNG, 'Esquina', LAT + 0.05, LNG); T += 7 * 3600_000;
   l = pl.list(LAT, LNG, 20); assert.ok(!find(l, r2.id)); assert.ok(find(l, r.id));
+}
+
+// 4b. criar lugar só a até 50 m do ponto; nasce com retângulo; bolinhas públicas e privadas viram só um percentual
+{
+  const pl = fresh(null);
+  assert.strictEqual(pl.spot(P(1), LAT + 0.001, LNG, 'Longe', LAT, LNG).code, 403);          // ~111 m do ponto
+  assert.strictEqual(pl.spot(P(1), LAT + 0.0003, LNG, 'Perto', LAT, LNG).code, 200);         // ~33 m
+  assert.strictEqual(pl.spot(P(1), LAT + 0.01, LNG, 'Sem posição', NaN, NaN).code, 400);
+  const id = '0123456789ab';
+  pl.reg(P(0), id, LAT + 0.01, LNG, 'Balada');
+  const g = Array.from({ length: 10 }, (_, i) => P(200 + i));
+  g.forEach((p, i) => pl.here(p, id, 'in', { x: (LAT + 0.01).toFixed(6), y: LNG.toFixed(6), bt: g.filter((q) => q !== p), v: i < 3 ? '1' : '0' }));
+  const o = find(pl.list(LAT, LNG, 5), id);
+  assert.strictEqual(o.lvl, 2); assert.strictEqual(o.pg, 30);                                  // 3 de 10 públicos
+  assert.ok(o.w >= 8 && o.h >= 8);
+  assert.ok(!JSON.stringify(o).includes(P(200)));                                              // nunca quem é quem
+  const sp = find(pl.list(LAT, LNG, 5), pl.list(LAT, LNG, 5).find((x) => x.n === 'Perto').id); assert.strictEqual(sp.w, 24); assert.strictEqual(sp.h, 16);
 }
 
 // 5. ondas: só proporção (0 a 1), sem quantidades

@@ -325,6 +325,26 @@ class MeshTest {
         assertTrue(rui.grid(GridFilter()).isEmpty())
     }
 
+    @Test fun posicaoBorradaChegaAoOutroCelularEPontoAndaACadaEnvio() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        val real = -27.5954 to -48.5480
+        val blur = com.esquemaon.core.Blur(java.util.Random(7))
+        ana.blur = { blur.at(real.first, real.second) }
+        ana.sendPresence(); leo.sendPresence()
+        val p1 = leo.peers["ana"]!!; val a = p1.lat to p1.lng
+        assertFalse(a.first.isNaN())
+        assertTrue(com.esquemaon.core.Geo.km(real.first, real.second, a.first, a.second) * 1000 < 75)   // perto, mas nunca o ponto exato
+        ana.sendPresence()
+        assertTrue((leo.peers["ana"]!!.lat to leo.peers["ana"]!!.lng) != a)                          // outro ponto no envio seguinte
+        // sem GPS bom, nada de posição: o outro lado fica sem posição e o radar usa o Bluetooth
+        ana.blur = { null }; ana.sendPresence()
+        assertTrue(leo.peers["leo"] == null)
+        val bia = net.add(me("bia", Gender.MULHER, setOf(Interest.HOMEM)), clk); bia.sendPresence(); leo.sendPresence()
+        assertTrue(leo.peers["bia"]!!.lat.isNaN())
+    }
+
     @Test fun sairDoLugarEsqueceQuemSoEstavaDentro() {
         val clk = Clk(); val net = Net(MeshCrypto("n"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)

@@ -6,7 +6,7 @@
  *   POST /v1/send?to=<apelido>&p=<eu>&t=<segredo> corpo = bytes do pacote (até 24 KB)
  *   POST /v1/here?p&t&id&s=reg|in|going|out[&lat&lng&n][&x&y][&la&lo][&bt=a,b][&k]
  *        presença anônima: posição (x,y) e quem o Bluetooth viu (bt); reg cria/renova a casa (k = código do gerente)
- *   POST /v1/spot?p&t&lat&lng&n       ponto avulso criado no mapa (entrada direta, fica fixo com 2 entradas)
+ *   POST /v1/spot?p&t&lat&lng&n&x&y       ponto avulso criado no mapa (entrada direta, fica fixo com 2 entradas)
  *   POST /v1/claim?p&t&id&who&c       pedido de dono/gerente (credenciamento, aprovado pelo dono do app)
  *   GET  /v1/places?lat&lng&r=<km>     lugares perto: só faixas (lvl 0/1/2) e números a partir de 10 pessoas
  *   GET  /v1/wave?id[&d]               onda de movimento por hora (0 a 1, sem quantidades)
@@ -114,7 +114,7 @@ const server = http.createServer((req, res) => {
     if (!h) return bad(res, 400, 'parametros');
     if (!bind(q.p, h)) return bad(res, 403, 'apelido em uso');
     if (limited(q.p)) return bad(res, 429, 'devagar');
-    const r = places.spot(q.p, parseFloat(q.lat), parseFloat(q.lng), (q.n || '').trim());
+    const r = places.spot(q.p, parseFloat(q.lat), parseFloat(q.lng), (q.n || '').trim(), parseFloat(q.x), parseFloat(q.y));
     if (!r.id) return bad(res, r.code);
     return json(res, r.code, { id: r.id });
   }

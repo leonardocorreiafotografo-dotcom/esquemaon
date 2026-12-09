@@ -1,0 +1,323 @@
+package com.esquemaon
+
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.esquemaon.core.Geo
+import com.esquemaon.core.NearPlace
+import com.esquemaon.core.Place
+import com.esquemaon.core.Sim
+import com.esquemaon.core.Spot
+import com.esquemaon.mesh.Peer
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/** Verde: público (aparece para quem está fora). Vermelho: privado (só quem está dentro vê). */
+internal val PubColor = Color(0xFF2ECC71)
+internal val PrivColor = Color(0xFFE53935)
+private val PlaceFill = Color(0xFFE6EDF3)
+private val PlaceFooter = Color(0xFFC3D1DE)
+private val PlaceInk = Color(0xFF1B2733)
+
+/** Meia largura e meia altura do retângulo do lugar na tela; encolhe se o vizinho estiver perto, para um não invadir o outro. */
+internal fun placeHalf(p: NearPlace, pxPerM: Float, maxHalf: Float, d: Float): Pair<Float, Float> {
+    var hw = p.w.toFloat() / 2f * pxPerM; var hh = p.h.toFloat() / 2f * pxPerM
+    val big = maxOf(hw, hh)
+    if (big > maxHalf) { val s = maxHalf / big; hw *= s; hh *= s }
+    hw = hw.coerceAtLeast(minOf(10f * d, maxHalf)); hh = hh.coerceAtLeast(minOf(7f * d, maxHalf * 0.75f))
+    return hw to hh
+}
+
+/**
+ * Lugar como retângulo de cor sólida clara, com o nome no rodapé. De fora, as bolinhas dentro são verdes (públicas) e
+ * vermelhas (privadas): só a proporção, nunca quem é quem.
+ */
+internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, maxHalf: Float, measurer: TextMeasurer, selected: Boolean, pulse: Float) {
+    val d = density
+    val (hw, hh) = placeHalf(p, pxPerM, maxHalf, d)
+    val tl = Offset(c.x - hw, c.y - hh); val sz = Size(2 * hw, 2 * hh)
+    val corner = CornerRadius(3f * d, 3f * d)
+    if (p.lvl == 2 && p.total >= Geo.HOT_MIN) {
+        val grow = pulse * 10f * d
+        drawRoundRect(Color(0xFFFFB300).copy(alpha = (1f - pulse) * 0.6f), Offset(tl.x - grow, tl.y - grow), Size(sz.width + 2 * grow, sz.height + 2 * grow), corner, style = Stroke(2.5f * d))
+    }
+    drawRoundRect(PlaceFill, tl, sz, corner)
+    drawRoundRect(if (selected) Eo.Friend else if (p.cred) Eo.On else Color(0xFF8FA3B5), tl, sz, corner, style = Stroke((if (selected) 3f else 1.5f) * d))
+    // nome no rodapé do lugar
+    var footer = 0f
+    if (p.name.isNotBlank() && hw >= 22f * d) {
+        val m = measurer.measure(
+            p.name, TextStyle(color = PlaceInk, fontSize = if (hw >= 50f * d) 12.sp else 10.sp), overflow = TextOverflow.Ellipsis, maxLines = 1,
+            constraints = Constraints(maxWidth = (2 * hw - 6f * d).toInt().coerceAtLeast(1)),
+        )
+        footer = m.size.height + 3f * d
+        if (footer < sz.height * 0.6f) {
+            drawRect(PlaceFooter, Offset(tl.x + 1f, tl.y + sz.height - footer), Size(sz.width - 2f, footer - 1f))
+            drawText(m, topLeft = Offset(c.x - m.size.width / 2f, tl.y + sz.height - footer + 1.5f * d))
+        } else footer = 0f
+    }
+    // bolinhas lá dentro (só com 4+ pessoas; de perto demais para ler, nem aparecem)
+    val n = minOf(p.dots, 60)
+    if (n > 0 && hw >= 14f * d) {
+        val x0 = tl.x + 5f * d; val y0 = tl.y + 5f * d
+        val rw = sz.width - 10f * d; val rh = sz.height - footer - 10f * d
+        if (rw > 4f && rh > 4f) {
+            val r = (sqrt(rw * rh / n) * 0.22f).coerceIn(1.6f * d, 3.4f * d)
+            val rnd = java.util.Random(p.id.hashCode().toLong())
+            val order = (0 until n).shuffled(rnd)
+            for (i in 0 until n) {
+                val x = x0 + rnd.nextFloat() * rw; val y = y0 + rnd.nextFloat() * rh
+                drawCircle(if (order[i] < p.greenDots) PubColor else PrivColor, r, Offset(x, y))
+            }
+        }
+    }
+}
+
+/** Legenda no rodapé do app. */
+@Composable
+fun Legend(modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().background(Eo.Card).padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(PubColor))
+        Text("Público: aparece para fora", color = Eo.Text2, fontSize = 11.sp, maxLines = 1)
+        Box(Modifier.size(10.dp).clip(CircleShape).background(PrivColor))
+        Text("Privado: só dentro", color = Eo.Text2, fontSize = 11.sp, maxLines = 1)
+        Box(Modifier.size(width = 14.dp, height = 10.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFE6EDF3)))
+        Text("Lugar", color = Eo.Text2, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+/**
+ * Radar local: o mapa bem apagado ao fundo, eu no centro, o círculo de 100 m e as pessoas que estão até 100 m de mim.
+ * Ninguém aparece no ponto exato: cada um manda uma posição borrada que salta até 20 m ao acaso. De longe os públicos são
+ * pontos verdes; chegando perto com o zoom (ou entrando no lugar) viram fotos. Os lugares são retângulos.
+ */
+@Composable
+internal fun LocalRadar(
+    place: Place?, people: List<Peer>, anonymous: Boolean,
+    onOpen: (Peer) -> Unit, selfThumb: ByteArray?, selfOn: Boolean, onSelf: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    val density = LocalDensity.current.density
+    val measurer = rememberTextMeasurer()
+    var zoom by remember { mutableStateOf(18.3) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var selected by remember { mutableStateOf<String?>(null) }
+    val base = Places.loc ?: (-27.5954 to -48.5480)
+    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "p")
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); nowMs = System.currentTimeMillis() } }
+    // entrou num lugar: o zoom vem automático para perto
+    LaunchedEffect(place?.mapId) { zoom = if (place != null) 19.2 else 18.3 }
+
+    Tiles.rev.let { }
+    val places = Places.view
+    val ppm = Geo.pxPerM(zoom, base.first, density.toDouble()).toFloat()
+    val cx = size.width / 2f; val cy = size.height * 0.58f
+    val close = zoom >= Geo.PHOTO_ZOOM
+    fun at(e: Double, n: Double) = Offset(cx + e.toFloat() * ppm, cy - n.toFloat() * ppm)
+
+    /** (lugar, centro na tela, espaço máximo) com cada lugar limitado pela metade da distância até o vizinho. */
+    fun layout(): List<Triple<NearPlace, Offset, Float>> {
+        val spots = places.map { pl -> val (e, n) = Geo.offsetM(base.first, base.second, pl.lat, pl.lng); val o = at(e, n); Spot(pl, o.x.toDouble(), o.y.toDouble()) }
+        return Geo.group(spots, 1.0).flatMap { g -> g.members.map { m -> val s = spots.first { it.place === m }; Triple(m, Offset(s.x.toFloat(), s.y.toFloat()), g.maxR.toFloat().coerceIn(4f * density, 1e5f)) } }
+    }
+
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)).background(Eo.Bg).border(BorderStroke(1.dp, Eo.Border), RoundedCornerShape(28.dp)).onSizeChanged { size = it },
+    ) {
+        Canvas(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) { detectTransformGestures { _, _, g, _ -> zoom = (zoom + ln(g.toDouble()) / ln(2.0)).coerceIn(17.0, 20.4) } }
+                .pointerInput(places, zoom, size) {
+                    detectTapGestures { off ->
+                        val hit = layout().firstOrNull { (p, c, mh) ->
+                            val (hw, hh) = placeHalf(p, ppm, mh, density)
+                            kotlin.math.abs(off.x - c.x) <= hw + 6 * density && kotlin.math.abs(off.y - c.y) <= hh + 6 * density
+                        }
+                        selected = hit?.first?.id
+                    }
+                },
+        ) {
+            // mapa de fundo, bem apagado
+            val z = floor(zoom).toInt().coerceIn(2, 19)
+            val tilePx = 256.0 * 2.0.pow(zoom - z) * density
+            val wx = Geo.worldX(base.second, z.toDouble()) / 256.0; val wy = Geo.worldY(base.first, z.toDouble()) / 256.0
+            val max = (1 shl z) - 1
+            for (tx in floor(wx - cx / tilePx).toInt()..floor(wx + (size.width - cx) / tilePx).toInt()) {
+                for (ty in floor(wy - cy / tilePx).toInt()..floor(wy + (size.height - cy) / tilePx).toInt()) {
+                    if (ty < 0 || ty > max) continue
+                    val img = Tiles.get(z, ((tx % (max + 1)) + max + 1) % (max + 1), ty) ?: continue
+                    drawImage(
+                        img, IntOffset.Zero, IntSize(img.width, img.height),
+                        IntOffset((cx + (tx - wx) * tilePx).roundToInt(), (cy + (ty - wy) * tilePx).roundToInt()),
+                        IntSize(tilePx.roundToInt() + 1, tilePx.roundToInt() + 1), alpha = 0.32f, colorFilter = darkMap,
+                    )
+                }
+            }
+            // círculo de 100 m: até onde o radar enxerga
+            val ring = Geo.VIEW_M.toFloat() * ppm
+            drawCircle(Eo.On.copy(alpha = 0.07f), ring, Offset(cx, cy))
+            drawCircle(Eo.On.copy(alpha = 0.55f), ring, Offset(cx, cy), style = Stroke(1.5f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f * density, 8f * density))))
+            val m100 = measurer.measure("100 m", TextStyle(color = Eo.On, fontSize = 11.sp))
+            drawText(m100, topLeft = Offset(cx - m100.size.width / 2f, cy - ring - m100.size.height - 2f * density))
+            for ((p, c, mh) in layout().sortedBy { it.first.id == selected }) {
+                if (c.x < -300f || c.y < -300f || c.x > size.width + 300f || c.y > size.height + 300f) continue
+                drawPlaceRect(p, c, ppm, mh, measurer, p.id == selected, pulse)
+            }
+        }
+
+        // eu: sempre no centro
+        Column(
+            Modifier.offset { IntOffset((cx - 30.dp.toPx()).roundToInt(), (cy - 30.dp.toPx()).roundToInt()) }.width(60.dp).clickable { onSelf() },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            if (selfThumb != null && selfThumb.isNotEmpty()) Avatar(selfThumb, "Eu", 48.dp, ring = Eo.Text)
+            else Box(Modifier.size(48.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(2.dp, Eo.Text), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Person, "Eu", tint = Eo.Text2, modifier = Modifier.size(26.dp))
+            }
+            Text(if (selfOn) "Você" else "Você · oculto", color = Eo.Text, fontSize = 11.sp, maxLines = 1)
+        }
+
+        // pessoas reais por perto, até 100 m (posição borrada; sem posição, em volta de mim, já que o Bluetooth só alcança perto)
+        for (p in people.sortedBy { it.pseudo }) key(p.pseudo) {
+            val (e, n) = if (p.lat.isNaN() || p.lng.isNaN()) {
+                val h = p.pseudo.hashCode()
+                val a = ((h shr 3) and 0xff) / 255.0 * 6.2832; val r = 12.0 + ((h shr 11) and 0xff) / 255.0 * 28.0
+                (kotlin.math.cos(a) * r) to (kotlin.math.sin(a) * r)
+            } else Geo.offsetM(base.first, base.second, p.lat, p.lng)
+            if (sqrt(e * e + n * n) > Geo.VIEW_M) return@key
+            // anda devagar de um ponto ao próximo (o ponto novo vem a cada envio, dentro de 20 m)
+            val ae by animateFloatAsState(e.toFloat(), tween(3500), label = "e")
+            val an by animateFloatAsState(n.toFloat(), tween(3500), label = "n")
+            val o = at(ae.toDouble(), an.toDouble())
+            val couple = p.coupleId.isNotEmpty()
+            val eng = Session.engine
+            val inside = eng != null && (eng.isInside(p) || p.inside)
+            when {
+                anonymous -> Box(Modifier.offset { IntOffset((o.x - 8.dp.toPx()).roundToInt(), (o.y - 8.dp.toPx()).roundToInt()) }.size(16.dp).clip(CircleShape).background(Eo.On.copy(alpha = 0.55f)))
+                !close -> Box(
+                    Modifier.offset { IntOffset((o.x - 8.dp.toPx()).roundToInt(), (o.y - 8.dp.toPx()).roundToInt()) }.size(16.dp).clip(CircleShape)
+                        .background(PubColor).border(BorderStroke(1.5.dp, Color.White), CircleShape).clickable { zoom = Geo.PHOTO_ZOOM + 0.3 },
+                )
+                else -> Column(
+                    Modifier.offset { IntOffset((o.x - 26.dp.toPx()).roundToInt(), (o.y - 26.dp.toPx()).roundToInt()) }.clickable { onOpen(p) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Avatar(p.thumb, p.nick.ifBlank { "?" }, 52.dp, ring = if (couple) Eo.Text else PubColor)
+                    if (inside) Text("dentro", color = Eo.Bg, fontSize = 9.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Eo.On).padding(horizontal = 5.dp))
+                    else if (eng?.inPlace == true) Text("fora", color = Eo.Text, fontSize = 9.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Eo.Elev).padding(horizontal = 5.dp))
+                }
+            }
+        }
+
+        // simulador: gente de mentira andando perto, para ver o radar cheio
+        if (Places.sim) for (sp in Sim.people()) key("sim${sp.id}") {
+            val (e, n) = Sim.where(sp, nowMs)
+            if (sqrt(e * e + n * n) > Geo.VIEW_M) return@key
+            val ae by animateFloatAsState(e.toFloat(), tween(3500), label = "se")
+            val an by animateFloatAsState(n.toFloat(), tween(3500), label = "sn")
+            val o = at(ae.toDouble(), an.toDouble())
+            if (!close || anonymous) Box(Modifier.offset { IntOffset((o.x - 7.dp.toPx()).roundToInt(), (o.y - 7.dp.toPx()).roundToInt()) }.size(14.dp).clip(CircleShape).background(PubColor).border(BorderStroke(1.5.dp, Color.White), CircleShape))
+            else Box(
+                Modifier.offset { IntOffset((o.x - 22.dp.toPx()).roundToInt(), (o.y - 22.dp.toPx()).roundToInt()) }.size(44.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(3.dp, PubColor), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Outlined.Person, "Pessoa simulada", tint = Eo.Text2, modifier = Modifier.size(26.dp)) }
+        }
+
+        // zoom
+        Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            IconButton(onClick = { zoom = (zoom + 0.7).coerceAtMost(20.4) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Add, "Aproximar", tint = Eo.Text) }
+            IconButton(onClick = { zoom = (zoom - 0.7).coerceAtLeast(17.0) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Remove, "Afastar", tint = Eo.Text) }
+        }
+        if (!close && !anonymous && people.isNotEmpty()) Text("Aproxime o zoom para ver as fotos", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).clip(RoundedCornerShape(10.dp)).background(Eo.Card).padding(horizontal = 10.dp, vertical = 4.dp))
+
+        // lugar tocado
+        val sel = places.firstOrNull { it.id == selected }
+        if (sel != null) Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp)) {
+            EoCard(elevated = true) {
+                Text(sel.name.ifBlank { "Área" }, color = Eo.Text, fontSize = 18.sp)
+                Text(placeLine(sel), color = Eo.Text2, fontSize = 13.sp)
+                Spacer(Modifier.height(8.dp))
+                PlaceActions(sel) { p ->
+                    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Geo.routeUri(p.lat, p.lng)))) }
+                    catch (_: Exception) { Toast.makeText(ctx, "Nenhum app de mapas encontrado.", Toast.LENGTH_LONG).show() }
+                }
+                Spacer(Modifier.height(6.dp))
+                EoGhostButton("Fechar", { selected = null }, Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+private fun Double.pow(x: Double) = Math.pow(this, x)

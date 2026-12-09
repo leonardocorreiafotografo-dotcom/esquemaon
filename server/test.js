@@ -59,9 +59,9 @@ server.listen(0, '127.0.0.1', async () => {
   let lst = JSON.parse(r.body.toString()); const bar = lst.find((x) => x.id === id);
   assert.ok(bar); assert.strictEqual(bar.n, 'Bar Teste'); assert.strictEqual(bar.lvl, 0); assert.ok(!('in' in bar));   // 2 pessoas: sem número
   assert.ok(!JSON.stringify(lst).includes('cccccccc'));
-  r = await req(port, 'POST', `/v1/spot?p=cccccccc&t=${tokC}&lat=-27.40&lng=-48.40&n=Pra%C3%A7a`); assert.strictEqual(r.statusCode, 200);
+  r = await req(port, 'POST', `/v1/spot?p=cccccccc&t=${tokC}&lat=-27.40&lng=-48.40&x=-27.40&y=-48.40&n=Pra%C3%A7a`); assert.strictEqual(r.statusCode, 200);
   const sid = JSON.parse(r.body.toString()).id; assert.ok(/^[0-9a-f]{12}$/.test(sid));
-  r = await req(port, 'POST', `/v1/spot?p=cccccccc&t=${tokC}&lat=-27.40&lng=-48.40&n=X`); assert.strictEqual(r.statusCode, 409);
+  r = await req(port, 'POST', `/v1/spot?p=cccccccc&t=${tokC}&lat=-27.40&lng=-48.40&x=-27.40&y=-48.40&n=X`); assert.strictEqual(r.statusCode, 409);
   r = await req(port, 'GET', `/v1/wave?id=${id}`); assert.strictEqual(r.statusCode, 200); assert.ok(Array.isArray(JSON.parse(r.body.toString()).w));
   r = await req(port, 'POST', `/v1/claim?p=cccccccc&t=${tokC}&id=${id}&who=Z%C3%A9&c=48999990000`); assert.strictEqual(r.statusCode, 204);
   r = await req(port, 'GET', `/v1/admin/claims?k=errada-errada`); assert.strictEqual(r.statusCode, 403);

@@ -393,3 +393,67 @@ class CellTest {
         assertEquals(c.first, Geo.cell(-27.5004, -48.3996).first)
     }
 }
+
+class RadarLocalTest {
+    private val la = -27.5954; private val lo = -48.5480
+
+    @Test fun posicaoBorradaNuncaEPrecisaEAnda() {
+        val b = Blur(java.util.Random(42))
+        val pts = (1..200).map { b.at(la, lo) }
+        val dists = pts.map { Geo.km(la, lo, it.first, it.second) * 1000 }
+        assertTrue("passou do limite: ${dists.max()}", dists.all { it <= Geo.BLUR_FIXED_M * Math.sqrt(2.0) + Geo.BLUR_HOP_M + 1 })
+        // sempre tem desvio: a média de muitos envios também não cai no ponto real (desvio fixo da sessão)
+        val mLa = pts.sumOf { it.first } / pts.size; val mLo = pts.sumOf { it.second } / pts.size
+        assertTrue(Geo.km(la, lo, mLa, mLo) * 1000 > 1.0)
+        // de um envio ao outro o ponto salta, mas no máximo 2 x 20 m
+        val hops = pts.zipWithNext().map { (a, c) -> Geo.km(a.first, a.second, c.first, c.second) * 1000 }
+        assertTrue(hops.max() <= 2 * Geo.BLUR_HOP_M + 1); assertTrue(hops.count { it > 1.0 } > 150)
+    }
+
+    @Test fun metrosEPixelsBatem() {
+        val (n, e) = (20.0 to 30.0)
+        val (a, b) = Geo.move(la, lo, n, e)
+        assertEquals(n, Geo.offsetM(la, lo, a, b).second, 0.01); assertEquals(e, Geo.offsetM(la, lo, a, b).first, 0.01)
+        assertEquals(Math.hypot(n, e), Geo.km(la, lo, a, b) * 1000, 0.5)
+        // 100 m cabem na tela no zoom do radar (celular de ~1000 px de largura)
+        assertTrue(Geo.VIEW_M * Geo.pxPerM(18.3, la, 2.6) < 1000)
+        assertTrue(Geo.pxPerM(19.0, la, 2.6) > Geo.pxPerM(18.0, la, 2.6))
+    }
+
+    @Test fun lugarTemRetanguloEBolinhasVerdesEVermelhas() {
+        val l = Geo.parse("""[{"id":"x1","n":"Balada","lat":-27.6,"lng":-48.5,"lvl":2,"in":20,"go":0,"k":"v","pg":30,"w":50,"h":30},
+            {"id":"y2","n":"Praça","lat":-27.61,"lng":-48.5,"lvl":1,"k":"s","pg":100}]""")
+        assertEquals(50.0, l[0].w, 0.01); assertEquals(30.0, l[0].h, 0.01)
+        assertEquals(20, l[0].dots); assertEquals(6, l[0].greenDots)                          // 30% públicos
+        assertEquals(Geo.FEW_DOTS, l[1].greenDots); assertEquals(Geo.defaultW("s"), l[1].w, 0.01)   // faltou tamanho: padrão do ponto avulso
+    }
+
+    @Test fun simuladorTemVizinhosColadosPublicosEPrivados() {
+        val ps = Sim.places(la, lo)
+        assertTrue(ps.size >= 6); assertEquals(ps.size, ps.map { it.id }.toSet().size)
+        assertTrue(ps.any { it.pg == 0 && it.lvl == 2 })                                       // casa 100% privada: só bolinhas vermelhas
+        assertTrue(ps.any { it.pg == 100 && it.lvl >= 1 }); assertTrue(ps.any { it.pg in 1..99 })
+        assertTrue(ps.any { it.lvl == 0 } && ps.any { it.lvl == 1 } && ps.any { it.lvl == 2 })
+        assertTrue(ps.any { it.kind == "s" && !it.fixed })
+        // lugares colados: dois a menos de 45 m, e o retângulo encolhe para não invadir o vizinho
+        val close = ps.flatMap { a -> ps.filter { it !== a }.map { a to it } }.filter { (a, b) -> Geo.km(a.lat, a.lng, b.lat, b.lng) * 1000 < 45 }
+        assertTrue(close.isNotEmpty())
+        val spots = ps.map { Spot(it, (it.lng - lo) * 111_320 * 3.0, -(it.lat - la) * 111_320 * 3.0) }       // 3 px por metro
+        val g = Geo.group(spots, 1.0)
+        val byId = g.associateBy { it.members[0].id }
+        for ((a, _) in close) assertTrue(byId[a.id]!!.maxR < 3.0 * 25)
+    }
+
+    @Test fun simuladorGenteAndaAte20mEFicaPerto() {
+        val ppl = Sim.people()
+        assertTrue(ppl.size >= 10)
+        for (p in ppl) {
+            for (t in listOf(0L, 4_000L, 8_000L, 120_000L)) {
+                val (e, n) = Sim.where(p, t)
+                assertTrue(Math.hypot(e - p.ax, n - p.ay) <= Geo.BLUR_HOP_M + 0.01)
+            }
+        }
+        assertTrue(ppl.all { it.pub })
+        assertTrue(Sim.where(ppl[0], 0L) != Sim.where(ppl[0], 4_000L))                         // muda de ponto a cada 4 s
+    }
+}

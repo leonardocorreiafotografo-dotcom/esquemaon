@@ -19,6 +19,7 @@ const path = require('path');
 
 const RADIUS_M = 100;              // raio de presença a partir do centro do lugar
 const LEAVE_M = 150;               // passou disso, saiu do lugar
+const CREATE_M = 50;               // só cria um lugar quem está a até 50 m do ponto central dele
 const IN_TTL_MS = 4 * 60_000;
 const GO_TTL_MS = 60 * 60_000;
 const CONFIRM_MS = 30 * 60_000;    // uma confirmação por Bluetooth vale por 30 min enquanto o GPS continua perto
@@ -106,10 +107,10 @@ function createPlaces(opts = {}) {
     }
   }
 
-  function setWho(id, p, s, t) {
+  function setWho(id, p, s, t, pub = true) {
     for (const pl of places.values()) if (pl.id !== id) pl.who.delete(p);
     const pl = places.get(id); if (!pl) return;
-    if (s === 'out') pl.who.delete(p); else pl.who.set(p, { s, at: t });
+    if (s === 'out') pl.who.delete(p); else pl.who.set(p, { s, at: t, pub });
   }
 
   /**
@@ -144,7 +145,7 @@ function createPlaces(opts = {}) {
     if (!hasPos) return 400;
     if (meters(x, y, pl.lat, pl.lng) > RADIUS_M) return 409;
     pos.get(p).id = id;
-    setWho(id, p, 'in', t);
+    setWho(id, p, 'in', t, q.v !== '0');                   // v=0: privado (só quem está dentro vê); o resto é público
     if (going.get(p)?.id === id) going.delete(p);
     pl.at = t;
     if (pl.k === 's' && p !== pl.by && !pl.joiners.has(sha(p)) && pl.joiners.size < 50) {
@@ -156,13 +157,14 @@ function createPlaces(opts = {}) {
 
   /** Quem conta como dentro de [pl] agora: visto há pouco, confirmado pelo Bluetooth e a até 150 m. */
   function insideOf(pl, t) {
-    let n = 0;
+    let n = 0, pubN = 0;
     for (const [p, w] of pl.who) {
       const ps = pos.get(p);
       if (w.s !== 'in' || t - w.at > IN_TTL_MS || !ps || ps.id !== pl.id) { pl.who.delete(p); continue; }
       if (meters(ps.lat, ps.lng, pl.lat, pl.lng) > LEAVE_M) { pl.who.delete(p); ps.id = null; continue; }
-      if (confirmed(p, t)) n++;
+      if (confirmed(p, t)) { n++; if (w.pub !== false) pubN++; }
     }
+    pl.pg = n ? Math.round((pubN / n) * 10) * 10 : 100;     // só o percentual, arredondado de 10 em 10: nunca quem é quem
     return n;
   }
 
@@ -219,8 +221,11 @@ function createPlaces(opts = {}) {
   }
 
   /** Ponto avulso criado no mapa por qualquer pessoa. Não pode nascer em cima de outro lugar. */
-  function spot(p, lat, lng, n) {
+  function spot(p, lat, lng, n, x, y) {
     if (!okLat(lat) || !okLng(lng) || !n) return { code: 400 };
+    // só nasce com quem está ao lado: a até 50 m do ponto central (com folga do GPS)
+    if (!okLat(x) || !okLng(y)) return { code: 400 };
+    if (meters(x, y, lat, lng) > CREATE_M + 10) return { code: 403 };
     for (const pl of places.values()) if (meters(lat, lng, pl.lat, pl.lng) < 40) return { code: 409, id: pl.id };
     if (places.size >= MAX_PLACES) return { code: 503 };
     const mine = [...places.values()].filter((pl) => pl.by === p && pl.k === 's' && !pl.fx).length;
@@ -237,19 +242,21 @@ function createPlaces(opts = {}) {
       if (t - pl.at > ttl && pl.who.size === 0 && !pl.owner) { places.delete(id); dirty = true; continue; }
       if (meters(lat, lng, pl.lat, pl.lng) > rKm * 1000) continue;
       const inn = insideOf(pl, t), go = goingTo(id, t);
-      out.push(pub(pl.id, pl.k, pl.n, pl.lat, pl.lng, inn, go, pl.fx, !!pl.owner));
+      out.push(pub(pl.id, pl.k, pl.n, pl.lat, pl.lng, inn, go, pl.fx, !!pl.owner, pl.pg ?? 100, pl.w, pl.h));
     }
     for (const a of areas(t)) {
       if (a.inn + a.go < FEW_MIN) continue;                  // área com menos de 4 pessoas não aparece
       if (meters(lat, lng, a.lat, a.lng) > rKm * 1000) continue;
-      out.push(pub(a.id, 'a', a.n, a.lat, a.lng, a.inn, a.go, false, false));
+      out.push(pub(a.id, 'a', a.n, a.lat, a.lng, a.inn, a.go, false, false, 100));
     }
     return out;
   }
 
-  function pub(id, k, n, lat, lng, inn, go, fx, cred) {
+  function pub(id, k, n, lat, lng, inn, go, fx, cred, pg, w, h) {
     const lvl = level(inn + go);
     const o = { id, k, n, lat, lng, lvl, fx, cred };
+    if (lvl >= 1) o.pg = pg;                                 // 4+ pessoas: dá para pintar bolinhas verdes (público) e vermelhas (privado)
+    if (k !== 'a') { o.w = w || (k === 's' ? 24 : 40); o.h = h || (k === 's' ? 16 : 28); }
     if (lvl === 2) { o.in = inn; o.go = go; }
     return o;
   }

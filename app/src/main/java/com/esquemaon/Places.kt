@@ -31,6 +31,13 @@ object Places {
     /** Precisão da última leitura do GPS, em metros (presença só conta com leitura boa). */
     var acc = Float.MAX_VALUE
         private set
+    /** Simulador de aglomeração: mostra lugares e pessoas de mentira ao redor, para ver o app cheio. */
+    var sim by mutableStateOf(false)
+    /** O que o mapa e o radar desenham: os lugares de verdade, ou os do simulador. */
+    val view: List<NearPlace> get() = if (sim) com.esquemaon.core.Sim.places(loc?.first ?: -27.5954, loc?.second ?: -48.5480) else nearby
+    private val blurrer = com.esquemaon.core.Blur()
+    /** Minha posição já borrada (um ponto novo a cada envio), só com GPS bom. Nunca sai o ponto exato. */
+    fun blurred(): Pair<Double, Double>? { val l = loc ?: return null; if (acc > Geo.MAX_ACCURACY_M) return null; return blurrer.at(l.first, l.second) }
     var goingId by mutableStateOf(Prefs.getString("going_id", ""))
     var dest by mutableStateOf<Pair<Double, Double>?>(Prefs.getString("dest", "").split(",").let { if (it.size == 2) it[0].toDoubleOrNull()?.let { a -> it[1].toDoubleOrNull()?.let { b -> a to b } } else null })
     private var inId = ""
@@ -94,6 +101,9 @@ object Places {
         val sb = StringBuilder()
         val l = loc
         if (l != null && acc <= Geo.MAX_ACCURACY_M) sb.append("&x=%.6f&y=%.6f".format(java.util.Locale.US, l.first, l.second))
+        // público (v=1) aparece para quem está fora; privado (v=0) só vira bolinha vermelha anônima
+        val e0 = Session.engine
+        sb.append("&v=").append(if (e0 != null && e0.inPlace && !e0.showOutside) "0" else "1")
         val seen = Session.engine?.present()?.map { it.pseudo }?.take(20).orEmpty()
         if (seen.isNotEmpty()) sb.append("&bt=").append(seen.joinToString(","))
         return sb.toString()
@@ -108,10 +118,13 @@ object Places {
     /** Cria um ponto avulso no mapa (entrada direta, sem QR). [done] recebe o id, ou null e o motivo. */
     fun createSpot(lat: Double, lng: Double, name: String, done: (String?, String) -> Unit) {
         val p = pseudo(); if (p.length != 8) { done(null, "Abra o radar primeiro."); return }
+        val me = loc
+        if (me == null || acc > Geo.MAX_ACCURACY_M) { done(null, "Sem GPS bom agora. Vá para um lugar aberto e tente de novo."); return }
+        if (Geo.km(me.first, me.second, lat, lng) * 1000 > Geo.CREATE_M) { done(null, "Você precisa estar a até 50 m do ponto do lugar."); return }
         val n = java.net.URLEncoder.encode(name.take(40), "UTF-8")
-        call("POST", "/v1/spot?p=$p&t=${Relay.token()}&lat=$lat&lng=$lng&n=$n",
+        call("POST", "/v1/spot?p=$p&t=${Relay.token()}&lat=$lat&lng=$lng&x=${me.first}&y=${me.second}&n=$n",
             onBody = { b -> val id = runCatching { org.json.JSONObject(b).optString("id") }.getOrNull(); done(id?.takeIf { it.length == 12 }, "") },
-            onFail = { m -> done(null, when { m.contains("409") -> "Já existe um lugar aqui. Toque nele no mapa."; m.contains("429") -> "Você já criou lugares demais hoje."; else -> "Sem conexão com o servidor." }) })
+            onFail = { m -> done(null, when { m.contains("409") -> "Já existe um lugar aqui. Toque nele no mapa."; m.contains("429") -> "Você já criou lugares demais hoje."; m.contains("403") -> "Você precisa estar a até 50 m do ponto do lugar."; else -> "Sem conexão com o servidor." }) })
     }
 
     /** Pedido de dono/gerente: o dono do app entra em contato para o credenciamento. */

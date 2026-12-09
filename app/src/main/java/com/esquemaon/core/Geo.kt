@@ -18,12 +18,18 @@ import kotlin.math.tan
 data class NearPlace(
     val id: String, val name: String, val lat: Double, val lng: Double, val inside: Int, val going: Int,
     val kind: String = "v", val lvl: Int = Geo.level(inside + going), val fixed: Boolean = true, val cred: Boolean = false,
+    /** Percentual (0 a 100) de quem está dentro e aparece também para fora (público); o resto é privado. */
+    val pg: Int = 100,
+    /** Tamanho do retângulo do lugar, em metros. */
+    val w: Double = Geo.defaultW("v"), val h: Double = Geo.defaultH("v"),
 ) {
     val total get() = inside + going
     /** O que o mapa escreve ao lado do ponto. */
     val label: String get() = when (lvl) { 2 -> "$total pessoas"; 1 -> Geo.FEW_LABEL; else -> "" }
     /** Quantos pontinhos desenhar: o número de verdade só a partir de 10; "poucas pessoas" vira um punhado fixo. */
     val dots: Int get() = when (lvl) { 2 -> total; 1 -> Geo.FEW_DOTS; else -> 0 }
+    /** Quantos dos pontinhos são públicos (verdes); o resto é privado (vermelho). */
+    val greenDots: Int get() = Math.round(dots * pg / 100.0).toInt().coerceIn(0, dots)
     /** Ponto avulso: entra direto, sem QR. */
     val openEntry: Boolean get() = kind == "s"
 }
@@ -57,6 +63,25 @@ object Geo {
     const val RADIUS_M = 100.0        // raio de presença a partir do centro do lugar
     const val LEAVE_M = 150.0         // passou disso, saiu do lugar
     const val MAX_ACCURACY_M = 60f    // GPS pior que isso não conta presença
+    const val CREATE_M = 50.0         // só dá para criar um lugar estando a até 50 m do ponto central dele
+    const val VIEW_M = 100.0          // o Radar local mostra pessoas até 100 m de mim
+    const val BLUR_HOP_M = 20.0       // cada ponto salta de um lugar a outro dentro de 20 m, ao acaso
+    const val BLUR_FIXED_M = 35.0     // e ainda carrega um desvio fixo da sessão, para a média nunca revelar o ponto real
+    const val PHOTO_ZOOM = 18.7       // de perto o suficiente, os pontos verdes viram fotos
+
+    fun defaultW(kind: String) = if (kind == "s") 24.0 else 40.0
+    fun defaultH(kind: String) = if (kind == "s") 16.0 else 28.0
+
+    /** Anda [northM] metros para o norte e [eastM] para o leste. */
+    fun move(lat: Double, lng: Double, northM: Double, eastM: Double): Pair<Double, Double> =
+        (lat + northM / 111_320.0) to (lng + eastM / (111_320.0 * cos(lat * PI / 180)))
+
+    /** Metros (leste, norte) de [b] em relação a [a]. */
+    fun offsetM(aLat: Double, aLng: Double, bLat: Double, bLng: Double): Pair<Double, Double> =
+        ((bLng - aLng) * 111_320.0 * cos((aLat + bLat) / 2 * PI / 180)) to ((bLat - aLat) * 111_320.0)
+
+    /** Pixels por metro na tela, no zoom [zoom] do mapa, em [lat]. */
+    fun pxPerM(zoom: Double, lat: Double, density: Double): Double = density * 2.0.pow(zoom) / (156_543.03 * cos(lat * PI / 180))
 
     fun level(total: Int) = if (total >= NUM_MIN) 2 else if (total >= FEW_MIN) 1 else 0
 
@@ -96,8 +121,10 @@ object Geo {
             val id = o.optString("id")
             if (id.isEmpty()) null else {
                 val inn = o.optInt("in"); val go = o.optInt("go")
+                val k = o.optString("k", "v")
                 NearPlace(id, o.optString("n"), o.optDouble("lat"), o.optDouble("lng"), inn, go,
-                    o.optString("k", "v"), if (o.has("lvl")) o.optInt("lvl") else level(inn + go), o.optBoolean("fx", true), o.optBoolean("cred", false))
+                    k, if (o.has("lvl")) o.optInt("lvl") else level(inn + go), o.optBoolean("fx", true), o.optBoolean("cred", false),
+                    o.optInt("pg", 100).coerceIn(0, 100), o.optDouble("w", defaultW(k)).coerceIn(8.0, 200.0), o.optDouble("h", defaultH(k)).coerceIn(8.0, 200.0))
             }
         }
     } catch (_: Exception) { emptyList() }
@@ -148,4 +175,19 @@ object Geo {
     fun routeUri(lat: Double, lng: Double): String = "geo:0,0?q=${"%.6f".format(java.util.Locale.US, lat)},${"%.6f".format(java.util.Locale.US, lng)}"
 
     fun distLabel(km: Double): String = if (km < 1) "${(km * 10).toInt() * 100} m" else "%.1f km".format(java.util.Locale.US, km)
+}
+
+/**
+ * Posição borrada que vai para os outros celulares: ninguém recebe o ponto exato. Cada sessão tem um desvio fixo
+ * (até 35 m) e, a cada envio, um salto novo ao acaso (até 20 m), então o ponto "anda" de um lugar a outro por perto.
+ */
+class Blur(private val rnd: java.util.Random = java.util.Random()) {
+    private val north = (rnd.nextDouble() * 2 - 1) * Geo.BLUR_FIXED_M
+    private val east = (rnd.nextDouble() * 2 - 1) * Geo.BLUR_FIXED_M
+
+    fun at(lat: Double, lng: Double): Pair<Double, Double> {
+        val a = rnd.nextDouble() * 2 * PI
+        val r = sqrt(rnd.nextDouble()) * Geo.BLUR_HOP_M
+        return Geo.move(lat, lng, north + r * cos(a), east + r * kotlin.math.sin(a))
+    }
 }

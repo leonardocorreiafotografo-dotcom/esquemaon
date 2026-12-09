@@ -94,6 +94,7 @@ object Session {
             if (k == "nok") { android.widget.Toast.makeText(app, "Encontro encerrado. Vocês não se veem mais esta noite; o radar segue com os outros.", android.widget.Toast.LENGTH_LONG).show(); refreshRadar() }
             else { Notify.show(app, k); if (k == "go") goTab = 0 }
         }
+        e.blur = { Places.blurred() }
         engine = e; started = true
         MeshService.start(app)
         MeshHub.start(app, place?.key, e)
