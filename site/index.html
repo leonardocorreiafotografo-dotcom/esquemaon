@@ -513,8 +513,10 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 calc(40px + env(safe
       <div>
         <div class="rules">
           <div class="rule"><h3>Quem está e quem está indo</h3><p>Cada ponto mostra duas contagens: pessoas no lugar agora e pessoas a caminho. Quem avisa que vai pode cancelar com “Cancelar: não vou mais”.</p></div>
-          <div class="rule"><h3>Ninguém aparece sozinho</h3><p>Um ponto só aparece no mapa com 2 ou mais pessoas. As posições são arredondadas em quadrados de cerca de 110 metros.</p></div>
-          <div class="rule"><h3>Marque qualquer ponto como destino</h3><p>Toque em um lugar do mapa para marcar que você está indo, mesmo que ele ainda não tenha movimento.</p></div>
+          <div class="rule"><h3>Ninguém aparece sozinho</h3><p>Até 3 pessoas, o mapa não mostra número. De 4 a 9, aparece só “Poucas pessoas ainda”. O número exato só a partir de 10. Ninguém é identificado.</p></div>
+          <div class="rule"><h3>Presença de verdade, em 100 m</h3><p>Você conta como estando num lugar quando está a até 100 m do centro dele, pelo GPS, e outro celular confirma pelo Bluetooth. GPS falso sozinho não entra. Saiu do raio, saiu do lugar.</p></div>
+          <div class="rule"><h3>Crie um lugar ou marque destino</h3><p>Toque no mapa para avisar que está indo ou para criar um lugar que ainda não existe. O lugar criado tem entrada direta, sem QR, e fica fixo depois que duas pessoas entram.</p></div>
+          <div class="rule"><h3>Ondas de movimento</h3><p>Cada lugar mostra como o movimento sobe e desce ao longo do dia, em ondas, sem números.</p></div>
         </div>
         <div class="card" style="margin-top:12px;padding:18px 20px">
           <h3 style="font-size:1.04rem">Agora, neste horário</h3>
@@ -591,12 +593,12 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 calc(40px + env(safe
     <div class="sect-head">
       <p class="eyebrow">Bares, baladas e eventos</p>
       <h2 id="h-lugares">Seu lugar no radar</h2>
-      <p class="lead">Quem tem um estabelecimento ou evento pode registrar o lugar no app, no modo “Sou o lugar”. O app gera um QR para quem chega entrar no grupo do local, e o ponto aparece no mapa para quem está por perto.</p>
+      <p class="lead">Quem tem um estabelecimento ou evento pode pedir o credenciamento no app. A casa credenciada tem gerente, QR interno com as suas configurações e um painel com a quantidade de pessoas e os horários de movimento.</p>
     </div>
     <div class="cards3">
-      <article class="card"><h3>QR na entrada</h3><p>Quem lê o QR entra no grupo fechado do lugar e vê só quem está ali dentro.</p></article>
+      <article class="card"><h3>QR interno e privacidade</h3><p>Quem lê o QR lá dentro escolhe: aparecer só para quem está dentro, ou também para quem está do lado de fora.</p></article>
       <article class="card"><h3>Ponto no mapa</h3><p>O lugar aparece como um ponto maior para quem está por perto, com a contagem anônima de quem está e de quem está indo.</p></article>
-      <article class="card"><h3>Zonas do lugar</h3><p>O lugar define zonas, como “perto do balcão”, que as pessoas escolhem na hora de combinar o ponto de encontro.</p></article>
+      <article class="card"><h3>Painel do gerente</h3><p>Pessoas no lugar agora, quantas estão indo e a média por hora de cada dia da semana. Ninguém é identificado.</p></article>
     </div>
   </div>
 </section>
@@ -750,16 +752,17 @@ footer { border-top: 1px solid var(--line); padding: 40px 0 calc(40px + env(safe
     list.innerHTML = "";
     nodes.forEach(function (n) {
       var inn = n.p.inn[h], go = n.p.go[h], total = inn + go;
-      var visible = total >= 2;                       /* regra do app: ponto só com 2 ou mais pessoas */
+      var visible = total >= 4;                       /* regra do app: sem número até 3; 4 a 9 "poucas"; número a partir de 10 */
       n.grp.style.display = visible ? "" : "none";
       var r = 14 + Math.sqrt(Math.max(inn, 1)) * 5.2;
       n.c.setAttribute("r", r); n.pu.setAttribute("r", r);
       n.go.setAttribute("r", r + 8 + Math.sqrt(go) * 2.2);
       n.go.style.display = go > 0 ? "" : "none";
-      n.t.textContent = inn;
+      n.t.textContent = total >= 10 ? inn : "•";
       var li = document.createElement("li");
-      li.innerHTML = "<span></span><span class='tag-in'>" + inn + " aqui</span><span class='tag-go'>" + go + " indo</span>";
-      li.firstChild.textContent = visible ? n.p.n : n.p.n + " (menos de 2, não aparece)";
+      var lbl = total >= 10 ? inn + " aqui · " + go + " indo" : total >= 4 ? "Poucas pessoas ainda" : "Sem número";
+      li.innerHTML = "<span></span><span class='tag-in'></span><span></span>";
+      li.firstChild.textContent = n.p.n; li.children[1].textContent = lbl;
       if (!visible) li.style.opacity = .55;
       list.appendChild(li);
     });
