@@ -16,6 +16,10 @@ object Mesh {
     /** Canal aberto do radar: todo mundo com o app perto se vê, sem QR. */
     const val RADAR_KEY = "EO-RADAR-ABERTO-v1"
 
+    /** Grupos da malha: fora (radar aberto, todo mundo) e dentro (lugar do QR, só quem entrou). */
+    const val G_OUT = 0
+    const val G_IN = 1
+
     const val MAGIC = 0x45
     const val VER = 1
     const val HEADER = 19

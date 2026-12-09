@@ -38,6 +38,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.BluetoothDisabled
 import androidx.compose.material.icons.outlined.Check
@@ -101,6 +103,9 @@ private fun RadarScreen() {
         if (btOk) { denied = false; Session.startRadar() } else denied = true
     }
     androidx.compose.runtime.LaunchedEffect(Unit) { if (!Session.started) perms.launch(btPerms()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {                  // mapa de fundo: posição e lugares por perto a cada minuto
+        while (true) { if (Places.hasPerm(ctx)) Places.refresh(ctx); kotlinx.coroutines.delay(60_000) }
+    }
 
     val e = Session.engine
     if (e == null || !Session.started) {
@@ -126,6 +131,7 @@ private fun RadarScreen() {
     var hostOpen by remember { mutableStateOf(false) }
     var needProfile by remember { mutableStateOf(false) }
     var placeDlg by remember { mutableStateOf<Place?>(null) }
+    var joinDlg by remember { mutableStateOf<Place?>(null) }        // escolher como aparecer antes de entrar
 
     val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
         val txt = r.contents ?: return@rememberLauncherForActivityResult
@@ -133,7 +139,7 @@ private fun RadarScreen() {
         when {
             pl == null -> Toast.makeText(ctx, "Esse QR não é de um lugar do EsquemaOn.", Toast.LENGTH_LONG).show()
             !PlaceCode.validTonight(pl, ProfileStore.today()) -> Toast.makeText(ctx, "Esse QR é de outra noite. Peça o QR de hoje à casa.", Toast.LENGTH_LONG).show()
-            else -> Session.joinPlace(pl)
+            else -> joinDlg = pl
         }
     }
 
@@ -169,6 +175,14 @@ private fun RadarScreen() {
             if (on) EoGhostButton("ON · Visível no local", { Session.goOff() }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Check)
             else if (Session.offToday()) EoGhostButton("Você saiu do radar hoje · volta às 06:00", { }, Modifier.fillMaxWidth(), enabled = false)
             else EoButton("Ficar ON", { if (Session.canGoOn()) Session.goOn() else needProfile = true }, Modifier.fillMaxWidth())
+        }
+        if (place != null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+            val showOut = e.showOutside
+            EoGhostButton(
+                if (showOut) "Visível dentro e fora · tocar para só dentro" else "Visível só aqui dentro · tocar para mostrar fora",
+                { Session.setShowOutside(!showOut) }, Modifier.fillMaxWidth(),
+                icon = if (showOut) Icons.Outlined.Visibility else Icons.Outlined.Lock,
+            )
         }
         if (place == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
             EoGhostButton("Escanear QR do local", { scan.launch(ScanOptions().setPrompt("Aponte para o QR do lugar").setBeepEnabled(false).setOrientationLocked(false)) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.QrCodeScanner)
@@ -210,9 +224,24 @@ private fun RadarScreen() {
                 Text(pl.name, color = Eo.On, fontSize = 18.sp)
                 Text("Entrar leva você para o grupo do lugar: só quem está nele se vê. Você pode sair quando quiser.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EoButton("Entrar", { placeDlg = null; Session.joinPlace(pl) })
+                    EoButton("Entrar", { placeDlg = null; joinDlg = pl })
                     EoGhostButton("Ficar de fora", { placeDlg = null })
                 }
+            }
+        }
+    }
+    joinDlg?.let { pl ->
+        Dialog(onDismissRequest = { joinDlg = null }) {
+            EoCard {
+                Text("Entrar em ${pl.name.ifBlank { "lugar" }}", color = Eo.On, fontSize = 18.sp)
+                Spacer(Modifier.height(6.dp))
+                Text("Como você quer aparecer? Dá para mudar depois, no topo do radar.", color = Eo.Text2, fontSize = 14.sp)
+                Spacer(Modifier.height(12.dp))
+                EoButton("Só para quem está aqui dentro", { joinDlg = null; Session.joinPlace(pl, false) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Lock)
+                Text("Quem está do lado de fora não vê sua foto: no mapa você é só um ponto sem nome. Você vê quem está dentro e fora, mas só chama quem está dentro.", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
+                EoGhostButton("Também para quem está do lado de fora", { joinDlg = null; Session.joinPlace(pl, true) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Visibility)
+                Text("Quem está fora vê sua foto, com a marca de que você está dentro, e pode te chamar.", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+                EoGhostButton("Cancelar", { joinDlg = null }, Modifier.fillMaxWidth())
             }
         }
     }
@@ -323,6 +352,9 @@ private fun MapView(
     val pulse by t.animateFloat(0f, 1f, infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart), label = "pulse")
     BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(28.dp)).background(Eo.Bg).border(BorderStroke(1.dp, Eo.Border), RoundedCornerShape(28.dp))) {
         androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            // mapa discreto de fundo, centrado em mim; lugares por perto viram pontinhos sem nome (quem está lá dentro)
+            Tiles.rev.let { }
+            Places.loc?.let { (la, lo) -> drawRadarMap(la, lo, Places.nearby) }
             val step = 22.dp.toPx()
             var gx = step / 2
             while (gx < size.width) {
@@ -383,8 +415,12 @@ private fun MapView(
                 Box(Modifier.offset(x = cx + dx, y = cy + dy).size(size).clip(CircleShape).background(Eo.On.copy(alpha = 0.55f)))
             } else {
                 val couple = p.coupleId.isNotEmpty()
-                Box(Modifier.offset(x = cx + dx, y = cy + dy).clickable { onOpen(p) }) {
+                val e = Session.engine
+                val inside = e != null && (e.isInside(p) || p.inside)
+                Column(Modifier.offset(x = cx + dx, y = cy + dy).clickable { onOpen(p) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Avatar(p.thumb, p.nick.ifBlank { "?" }, size, ring = if (couple) Eo.Text else Eo.On)
+                    if (inside) Text("dentro", color = Eo.Bg, fontSize = 9.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Eo.On).padding(horizontal = 5.dp))
+                    else if (e?.inPlace == true) Text("fora", color = Eo.Text, fontSize = 9.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Eo.Elev).padding(horizontal = 5.dp))
                 }
             }
         }
@@ -581,14 +617,16 @@ private fun PeerSheet(peer: Peer, filter: GridFilter, onClose: () -> Unit) {
                         Text("Esperar resposta por:", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                         ChipGroup(Rules.WAITS_MIN, setOf(wait), { "$it min" }, { wait = it })
                         Spacer(Modifier.height(10.dp))
-                        val can = e.sender.canSend()
+                        val reach = e.canReach(peer)
+                        val can = e.sender.canSend() && reach
+                        if (!reach) Text("Você está visível só dentro do lugar. Para chamar quem está fora, mostre-se também para fora no topo do radar.", color = Eo.Friend, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
                         Text("Ativos: ${e.sender.activeCount()} de ${Rules.MAX_ACTIVE} · Hoje: ${e.sender.sentTonight} de ${Rules.MAX_PER_NIGHT}", color = Eo.Text2, fontSize = 12.sp)
                         Spacer(Modifier.height(6.dp))
                         EoButton("Marcar interesse", {
                             if (e.sendInterest(peer, wait, mode = if (group.size > 1 && mode in Couple.options(group.map { it.card.gender })) mode else Couple.BOTH)) { Toast.makeText(ctx, "Interesse enviado.", Toast.LENGTH_SHORT).show(); onClose() }
                             else Toast.makeText(ctx, "Não foi possível agora.", Toast.LENGTH_SHORT).show()
                         }, Modifier.fillMaxWidth(), icon = Icons.Outlined.FavoriteBorder, enabled = can)
-                        if (!can) Text(
+                        if (!can && reach) Text(
                             when {
                                 e.role != null -> "Você está num encontro."
                                 e.sender.sentTonight >= Rules.MAX_PER_NIGHT -> "Você usou todos os interesses de hoje."
@@ -606,5 +644,42 @@ private fun PeerSheet(peer: Peer, filter: GridFilter, onClose: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+
+/** Zoom do mapa de fundo do radar: perto o bastante para ver a quadra (cerca de 400 m de largura na tela). */
+private const val RADAR_ZOOM = 17
+
+/** Desenha o mapa da cidade bem apagado, centrado em mim, e os lugares por perto como pontinhos sem nome. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawRadarMap(lat: Double, lng: Double, places: List<NearPlace>) {
+    val z = RADAR_ZOOM
+    val tilePx = 256.0 * density
+    val wx = Geo.worldX(lng, z.toDouble()) / 256.0; val wy = Geo.worldY(lat, z.toDouble()) / 256.0     // em blocos
+    val cx = size.width / 2.0; val cy = size.height - 84.0 * density                                   // "você" fica embaixo, no meio
+    val max = (1 shl z) - 1
+    val x0 = kotlin.math.floor(wx - cx / tilePx).toInt(); val x1 = kotlin.math.floor(wx + (size.width - cx) / tilePx).toInt()
+    val y0 = kotlin.math.floor(wy - cy / tilePx).toInt(); val y1 = kotlin.math.floor(wy + (size.height - cy) / tilePx).toInt()
+    for (tx in x0..x1) for (ty in y0..y1) {
+        if (ty < 0 || ty > max) continue
+        val img = Tiles.get(z, ((tx % (max + 1)) + max + 1) % (max + 1), ty) ?: continue
+        drawImage(
+            img, androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.ui.unit.IntSize(img.width, img.height),
+            androidx.compose.ui.unit.IntOffset((cx + (tx - wx) * tilePx).toInt(), (cy + (ty - wy) * tilePx).toInt()),
+            androidx.compose.ui.unit.IntSize(tilePx.toInt() + 1, tilePx.toInt() + 1), alpha = 0.22f, colorFilter = darkMap,
+        )
+    }
+    // lugares: só a quantidade, como pontinhos em volta do centro do lugar; nunca quem é
+    val near = places.filter { Geo.km(lat, lng, it.lat, it.lng) < 0.6 }
+    for (p in near) {
+        val px = (cx + (Geo.worldX(p.lng, z.toDouble()) / 256.0 - wx) * tilePx).toFloat()
+        val py = (cy + (Geo.worldY(p.lat, z.toDouble()) / 256.0 - wy) * tilePx).toFloat()
+        val n = p.inside.coerceAtMost(24)
+        val step = 7f * density
+        Geo.ring(n).forEach { (dx, dy) ->
+            drawCircle(Eo.Text2.copy(alpha = 0.55f), 2.6f * density, androidx.compose.ui.geometry.Offset(px + (dx * step).toFloat(), py + (dy * step).toFloat()))
+        }
+        if (p.going > 0) drawCircle(Eo.Friend.copy(alpha = 0.5f), (kotlin.math.sqrt(n.toDouble()) * step + 10 * density).toFloat(),
+            androidx.compose.ui.geometry.Offset(px, py), style = androidx.compose.ui.graphics.drawscope.Stroke(1.5f * density))
     }
 }

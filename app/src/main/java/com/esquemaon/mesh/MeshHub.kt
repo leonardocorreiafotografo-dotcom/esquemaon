@@ -10,7 +10,8 @@ import org.json.JSONObject
 /** Liga o Engine ao Bluetooth: sela, repassa, deduplica. Tudo do Engine roda na thread principal. */
 object MeshHub : Wire {
     private val main = Handler(Looper.getMainLooper())
-    private var crypto: MeshCrypto? = null
+    private var crypto: MeshCrypto? = null          // grupo de fora (radar aberto): sempre ligado
+    private var inCrypto: MeshCrypto? = null        // grupo de dentro do lugar (QR), quando entro
     private var transport: MeshTransport? = null
     private var engine: Engine? = null
     private var ctx: Context? = null
@@ -32,10 +33,11 @@ object MeshHub : Wire {
         }
     }
 
-    fun start(c: Context, key: String, e: Engine) {
+    fun start(c: Context, placeKey: String?, e: Engine) {
         stop()
         ctx = c.applicationContext
-        crypto = MeshCrypto(key)
+        crypto = MeshCrypto(Mesh.RADAR_KEY)
+        inCrypto = placeKey?.let { MeshCrypto(it) }
         engine = e
         running = true
         transport = MeshTransport(c.applicationContext).also { it.start() }
@@ -45,10 +47,10 @@ object MeshHub : Wire {
         main.postDelayed(loop, 1000)
     }
 
-    /** Entrar ou sair de um lugar: muda a chave e o motor, sem desligar o Bluetooth. */
-    fun swap(key: String, e: Engine) {
-        crypto = MeshCrypto(key); store = PacketStore(); engine = e
-        main.post { lastPresence = System.currentTimeMillis(); e.sendPresence() }
+    /** Entrar (chave do lugar) ou sair (null) de um lugar, sem desligar o Bluetooth nem o radar de fora. */
+    fun setPlace(key: String?) {
+        inCrypto = key?.let { MeshCrypto(it) }
+        main.post { lastPresence = System.currentTimeMillis(); engine?.sendPresence() }
     }
 
     fun stop() {
@@ -56,7 +58,7 @@ object MeshHub : Wire {
         main.removeCallbacks(loop)
         transport?.stop(); transport = null
         relay?.stop(); relay = null
-        engine = null; crypto = null
+        engine = null; crypto = null; inCrypto = null
     }
 
     fun isRunning() = running
@@ -64,8 +66,8 @@ object MeshHub : Wire {
     fun relayOnline() = relay?.connected == true
 
     // ----- chamados pelo Engine (thread principal)
-    override fun send(type: Int, json: JSONObject, blob: ByteArray, ephemeral: Boolean) {
-        val c = crypto ?: return
+    override fun send(type: Int, json: JSONObject, blob: ByteArray, ephemeral: Boolean, group: Int) {
+        val c = (if (group == Mesh.G_IN) inCrypto else crypto) ?: return
         val p = try { c.seal(type, json, blob, ephemeral = ephemeral) } catch (_: Exception) { return }
         store.markSeen(p.idHex)
         val local = type == Mesh.T_PRES || type == Mesh.T_PLACE           // presença: só Bluetooth, alcance curto
@@ -83,13 +85,16 @@ object MeshHub : Wire {
 
     // ----- chamados pelo transporte (thread do Bluetooth)
     fun onFrame(bytes: ByteArray) {
-        val c = crypto ?: return
+        val out = crypto ?: return
         val p = Packet.decode(bytes) ?: return
         if (!store.markSeen(p.idHex)) return
         if (!store.plausible(p)) return
-        val m = c.open(p) ?: return                 // não é deste lugar: não leio nem repasso
+        // primeiro o grupo de dentro do lugar, depois o de fora; se não abrir em nenhum, não leio nem repasso
+        val inside = inCrypto?.open(p)
+        val m = inside ?: out.open(p) ?: return
+        val group = if (inside != null) Mesh.G_IN else Mesh.G_OUT
         p.nextHop()?.let { store.keep(it, false) }
-        main.post { engine?.handle(m) }
+        main.post { engine?.handle(m, group) }
     }
 
     fun pending(sent: Set<String>): List<PacketStore.Entry> = store.pending(sent, allowForeign(), MeshTransport.MAX_SEND)

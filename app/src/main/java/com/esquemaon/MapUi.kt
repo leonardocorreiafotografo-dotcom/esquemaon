@@ -76,7 +76,7 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** Blocos do mapa da cidade (OpenStreetMap), guardados na memória. Sem foto de ninguém aqui. */
-private object Tiles {
+internal object Tiles {
     private val cache = object : android.util.LruCache<String, ImageBitmap>(160) {}
     private val busy = HashSet<String>()
     private val failed = HashMap<String, Long>()
@@ -110,9 +110,9 @@ private object Tiles {
     }
 }
 
-private const val W0 = 20.0   // zoom de referência do centro do mapa
+internal const val W0 = 20.0   // zoom de referência do centro do mapa
 
-private val darkMap = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+internal val darkMap = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
     -0.8f, 0f, 0f, 0f, 235f,
     0f, -0.8f, 0f, 0f, 235f,
     0f, 0f, -0.8f, 0f, 240f,

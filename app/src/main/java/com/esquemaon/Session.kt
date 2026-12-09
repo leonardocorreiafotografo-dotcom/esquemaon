@@ -96,7 +96,8 @@ object Session {
         }
         engine = e; started = true
         MeshService.start(app)
-        MeshHub.start(app, place?.key ?: Mesh.RADAR_KEY, e)
+        MeshHub.start(app, place?.key, e)
+        place?.let { e.enterPlace(Prefs.getBool("show_outside", false)) }
     }
 
     fun goOn(): Boolean {
@@ -117,16 +118,20 @@ object Session {
     /** Atualiza as pessoas por perto sem sair do radar nem mexer no ON/OFF. */
     fun refreshRadar() { val e = engine ?: return; MeshHub.refreshRadar(); e.refreshPeers(); tick++ }
 
-    fun joinPlace(p: Place) {
+    /** Entrar no lugar. [showOutside]: também aparecer para quem está do lado de fora (falso = só quem está dentro vê). */
+    fun joinPlace(p: Place, showOutside: Boolean) {
         val e = engine ?: return
-        place = p; e.switchGroup(); MeshHub.swap(p.key, e); tick++
+        Prefs.putBool("show_outside", showOutside)
+        place = p; MeshHub.setPlace(p.key); e.enterPlace(showOutside); tick++
         if (on) Places.beat()
     }
+
+    fun setShowOutside(show: Boolean) { Prefs.putBool("show_outside", show); engine?.setShowOutside(show); tick++ }
 
     fun leavePlace() {
         val e = engine ?: return
         Places.leave()
-        place = null; e.switchGroup(); MeshHub.swap(Mesh.RADAR_KEY, e); tick++
+        place = null; MeshHub.setPlace(null); e.leavePlace(); tick++
     }
 
     /** A casa anuncia o lugar no radar (aparece como ponto maior para quem está perto). */

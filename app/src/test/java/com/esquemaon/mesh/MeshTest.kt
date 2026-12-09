@@ -16,12 +16,12 @@ private class Net(val crypto: MeshCrypto) {
     val engines = ArrayList<Engine>()
     val sentTypes = ArrayList<Int>()
     fun wireFor(self: () -> Engine) = object : Wire {
-        override fun send(type: Int, json: JSONObject, blob: ByteArray, ephemeral: Boolean) {
+        override fun send(type: Int, json: JSONObject, blob: ByteArray, ephemeral: Boolean, group: Int) {
             val bytes = crypto.seal(type, json, blob, ephemeral = ephemeral).encode()
             sentTypes += type
             for (e in engines) if (e !== self()) {
                 val m = crypto.open(Packet.decode(bytes)!!) ?: continue
-                e.handle(m)
+                e.handle(m, group)
             }
         }
     }
@@ -285,6 +285,58 @@ class MeshTest {
         ana2.sendPresence(); leo.sendPresence()
         assertTrue(leo.grid(GridFilter()).isEmpty())
         assertTrue(leo.peers["ana2"] == null)
+    }
+
+    @Test fun noLugarPrivadoSoQuemEstaDentroMeVe() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)     // dentro, privada
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)     // dentro
+        val rui = net.add(me("rui", Gender.HOMEM, setOf(Interest.MULHER)), clk)     // do lado de fora
+        ana.enterPlace(false); leo.enterPlace(false)
+        listOf(ana, leo, rui).forEach { it.sendPresence() }
+        assertEquals(listOf("ana"), leo.grid(GridFilter()).map { it.pseudo })     // leo (dentro) vê ana
+        assertTrue(rui.grid(GridFilter()).isEmpty())                               // rui (fora) não vê ninguém de dentro
+        assertNotNull(ana.peers["rui"])                                           // quem está dentro vê quem está fora
+        assertTrue(ana.isInside(ana.peers["leo"]!!)); assertFalse(ana.isInside(ana.peers["rui"]!!))
+        assertFalse(ana.canReach(ana.peers["rui"]!!))                             // mas não chama: se revelaria
+        assertTrue(leo.sendInterest(leo.peers["ana"]!!, 5))                       // entre quem está dentro, normal
+        assertEquals(1, ana.inbox.visible().size)
+        // rui pede as fotos de ana pelo grupo de fora: ela não responde
+        rui.peers["ana"] = Peer("ana", leo.peers["ana"]!!.card, "", "", "", 1, clk.now())
+        rui.askPhotos(rui.peers["ana"]!!, false)
+        assertNull(rui.peers["ana"]!!.thumb)
+    }
+
+    @Test fun noLugarAbertoQuemEstaForaTambemVe() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val rui = net.add(me("rui", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.enterPlace(true)
+        ana.sendPresence(); rui.sendPresence()
+        val vista = rui.grid(GridFilter()).single()
+        assertEquals("ana", vista.pseudo); assertTrue(vista.inside)                // aparece, marcada como "dentro"
+        assertNotNull(vista.thumb)                                                // com foto
+        assertTrue(ana.canReach(ana.peers["rui"]!!))
+        assertTrue(rui.sendInterest(vista, 5))                                    // e dá para chamar
+        assertEquals(1, ana.inbox.visible().size)
+        ana.setShowOutside(false)                                                 // mudou de ideia: some para quem está fora
+        clk.t += Engine.PRESENT_MS + 1
+        ana.sendPresence(); rui.sendPresence()
+        assertTrue(rui.grid(GridFilter()).isEmpty())
+    }
+
+    @Test fun sairDoLugarEsqueceQuemSoEstavaDentro() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        val rui = net.add(me("rui", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.enterPlace(false); leo.enterPlace(false)
+        listOf(ana, leo, rui).forEach { it.sendPresence() }
+        assertEquals(setOf("leo", "rui"), ana.peers.keys)
+        ana.leavePlace()
+        assertEquals(setOf("rui"), ana.peers.keys)                                 // leo só estava dentro
+        leo.sendPresence()                                                        // presença de dentro não chega mais
+        assertFalse(ana.peers.containsKey("leo"))
     }
 
     @Test fun goDeEstranhoNaoAbreEncontro() {

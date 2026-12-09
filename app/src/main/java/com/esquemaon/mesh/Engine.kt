@@ -6,7 +6,7 @@ import java.security.KeyPair
 import java.security.SecureRandom
 
 /** Saída para a malha (o Hub real sela e repassa; nos testes é um fio em memória). */
-interface Wire { fun send(type: Int, json: JSONObject, blob: ByteArray = ByteArray(0), ephemeral: Boolean = false) }
+interface Wire { fun send(type: Int, json: JSONObject, blob: ByteArray = ByteArray(0), ephemeral: Boolean = false, group: Int = Mesh.G_OUT) }
 
 /** Os dados desta noite deste aparelho. */
 class Me(
@@ -34,6 +34,9 @@ class Peer(val pseudo: String, var card: CardInfo, var phrase: String, var pk: S
     val parts = HashMap<Int, Array<ByteArray?>>()   // fotos grandes chegam em pedaços
     var photosAsked = 0L
     var thumbAsked = 0L
+    var outAt = 0L                 // última vez visto pelo grupo de fora
+    var inAt = 0L                  // última vez visto pelo grupo de dentro do lugar
+    var inside = false             // avisou que está dentro de um lugar (e liberou ser visto de fora)
 }
 
 /**
@@ -66,6 +69,12 @@ class Engine(
     val introNotes = HashMap<String, Pair<String, Int>>()
     /** Só aparece para os outros depois de apertar ON. Antes disso apenas escuta o radar. */
     var visible = false
+    /** Estou dentro de um lugar (entrei pelo QR ou pelo ponto do lugar). */
+    var inPlace = false
+        private set
+    /** Dentro do lugar: também apareço para quem está do lado de fora? (falso = só quem está dentro me vê) */
+    var showOutside = false
+        private set
     /** Se este aparelho é a casa: anuncia o lugar no radar. */
     var hosting: Place? = null
     val places = LinkedHashMap<String, Pair<Place, Long>>()
@@ -92,6 +101,29 @@ class Engine(
         return peers.values.filter { now - it.seenAt < PRESENT_MS && it.pseudo !in hidden && (it.dv.isEmpty() || it.dv !in hiddenDv) }
     }
 
+    /** Visto agora pelo grupo de dentro do lugar (só quando eu também estou dentro). */
+    fun isInside(p: Peer): Boolean = inPlace && clock.now() - p.inAt < PRESENT_MS
+
+    /** Grupo para falar com [p]: dentro, se nós dois estamos no lugar; senão, o de fora. */
+    fun groupFor(p: Peer): Int = if (isInside(p)) Mesh.G_IN else Mesh.G_OUT
+
+    /** Dentro do lugar e só visível lá dentro: dá para ver quem está fora, mas não chamar (chamar revelaria você). */
+    fun canReach(p: Peer): Boolean = !(inPlace && !showOutside && groupFor(p) == Mesh.G_OUT)
+
+    /** Entrar no lugar. [show]: também aparecer para quem está do lado de fora. */
+    fun enterPlace(show: Boolean) { inPlace = true; showOutside = show; sendPresence(); onChange() }
+
+    fun setShowOutside(show: Boolean) { if (!inPlace) return; showOutside = show; sendPresence(); onChange() }
+
+    /** Sair do lugar: quem eu só via lá dentro some; o radar de fora continua. */
+    fun leavePlace() {
+        inPlace = false; showOutside = false
+        val now = clock.now()
+        peers.values.removeAll { now - it.outAt > PRESENT_MS }
+        peers.values.forEach { it.inAt = 0L }
+        sendPresence(); onChange()
+    }
+
     /** Pessoas que aparecem na minha grade (interesse + filtros); casais aparecem uma vez só. */
     fun grid(f: GridFilter): List<Peer> {
         val seen = HashSet<String>()
@@ -111,8 +143,6 @@ class Engine(
     fun members(p: Peer): List<Peer> =
         if (p.coupleId.isEmpty()) listOf(p) else present().filter { it.coupleId == p.coupleId }.sortedBy { it.member }
 
-    /** Trocar de grupo (lugar/radar): quem está em outro grupo some, o resto do estado da noite continua. */
-    fun switchGroup() { peers.clear(); places.clear(); onChange() }
 
     fun nearbyPlaces(): List<Place> {
         val now = clock.now()
@@ -125,25 +155,31 @@ class Engine(
                 .put("z", org.json.JSONArray(h.zones)), ephemeral = true)
         }
         if (!visible) return
-        wire.send(Mesh.T_PRES, JSONObject()
+        fun pres(inside: Boolean) = JSONObject()
             .put("p", me.pseudo).put("k", me.kind.code).put("g", me.gender.code).put("a", me.age.code)
             .put("i", me.intent.code).put("f", me.phrase.take(60)).put("pk", pub)
-            .put("c", me.coupleId).put("m", me.member).put("nk", me.nick.take(20)).put("dv", me.dv), ephemeral = true)
+            .put("c", me.coupleId).put("m", me.member).put("nk", me.nick.take(20)).put("dv", me.dv)
+            .put("in", if (inside) 1 else 0)
+        if (inPlace) {
+            wire.send(Mesh.T_PRES, pres(true), ephemeral = true, group = Mesh.G_IN)
+            if (showOutside) wire.send(Mesh.T_PRES, pres(true), ephemeral = true, group = Mesh.G_OUT)
+        } else wire.send(Mesh.T_PRES, pres(false), ephemeral = true, group = Mesh.G_OUT)
     }
 
     fun askPhotos(p: Peer, full: Boolean) {
         val now = clock.now()
         if (full) { if (now - p.photosAsked < 8_000L) return; p.photosAsked = now } else { if (now - p.thumbAsked < 15_000L) return; p.thumbAsked = now }
-        wire.send(Mesh.T_PEDIDO_FOTOS, JSONObject().put("f", me.pseudo).put("to", p.pseudo).put("w", if (full) "f" else "t"), ephemeral = true)
+        wire.send(Mesh.T_PEDIDO_FOTOS, JSONObject().put("f", me.pseudo).put("to", p.pseudo).put("w", if (full) "f" else "t"), ephemeral = true, group = groupFor(p))
     }
 
     // ---------------------------------------------------------------- entrada
 
-    fun handle(m: Msg) {
+    fun handle(m: Msg, group: Int = Mesh.G_OUT) {
+        if (group == Mesh.G_IN && !inPlace) return                    // sobra de um lugar de onde já saí
         when (m.type) {
-            Mesh.T_PRES -> onPres(m.json)
+            Mesh.T_PRES -> onPres(m.json, group)
             Mesh.T_PLACE -> onPlace(m.json)
-            Mesh.T_PEDIDO_FOTOS -> onPedido(m.json)
+            Mesh.T_PEDIDO_FOTOS -> onPedido(m.json, group)
             Mesh.T_FOTOS -> onFotos(m.json, m.blob)
             Mesh.T_DM -> onDm(m.json)
         }
@@ -157,7 +193,7 @@ class Engine(
         places[key] = Place(key, j.optString("n"), z, j.optInt("d").toLong()) to clock.now()
     }
 
-    private fun onPres(j: JSONObject) {
+    private fun onPres(j: JSONObject, group: Int = Mesh.G_OUT) {
         val p = j.optString("p"); if (p.isEmpty() || p == me.pseudo || p in hidden) return
         val dv = j.optString("dv")
         if (dv.isNotEmpty() && dv in hiddenDv) return                  // o mesmo aparelho, mesmo reinstalado ou com outro nome
@@ -170,22 +206,25 @@ class Engine(
         if (pe == null) peers[p] = Peer(p, card, j.optString("f"), j.optString("pk"), j.optString("c"), j.optInt("m", 1), clock.now())
         else { pe.card = card; pe.phrase = j.optString("f"); pe.pk = j.optString("pk"); pe.coupleId = j.optString("c"); pe.member = j.optInt("m", 1); pe.seenAt = clock.now() }
         val x = peers[p]!!
+        if (group == Mesh.G_IN) x.inAt = clock.now() else x.outAt = clock.now()
+        x.inside = j.optInt("in") == 1
         x.nick = j.optString("nk")
         x.dv = dv
         if (visible && x.thumb == null && Filters.visibleInGrid(me.interests, GridFilter(), card)) askPhotos(x, false)
     }
 
-    private fun onPedido(j: JSONObject) {
+    private fun onPedido(j: JSONObject, group: Int = Mesh.G_OUT) {
         if (j.optString("to") != me.pseudo) return
+        if (group == Mesh.G_OUT && inPlace && !showOutside) return        // privado no lugar: ninguém de fora recebe minhas fotos
         val to = j.optString("f")
         if (j.optString("w") == "t") {
-            wire.send(Mesh.T_FOTOS, JSONObject().put("f", me.pseudo).put("to", to).put("w", "t").put("i", 0).put("n", 1), me.thumb, true)
+            wire.send(Mesh.T_FOTOS, JSONObject().put("f", me.pseudo).put("to", to).put("w", "t").put("i", 0).put("n", 1), me.thumb, true, group)
         } else {
             me.photos.forEachIndexed { i, b ->
                 val k = (b.size + CHUNK - 1) / CHUNK
                 for (c in 0 until k) {
                     wire.send(Mesh.T_FOTOS, JSONObject().put("f", me.pseudo).put("to", to).put("w", "f").put("i", i)
-                        .put("n", me.photos.size).put("c", c).put("k", k), b.copyOfRange(c * CHUNK, minOf(b.size, (c + 1) * CHUNK)), true)
+                        .put("n", me.photos.size).put("c", c).put("k", k), b.copyOfRange(c * CHUNK, minOf(b.size, (c + 1) * CHUNK)), true, group)
                 }
             }
         }
@@ -212,7 +251,7 @@ class Engine(
     private fun dm(to: Peer, inner: JSONObject) {
         val pk = E2E.pubFromString(to.pk) ?: return
         val k = E2E.pairKey(keys.private, pk, me.pseudo, to.pseudo)
-        wire.send(Mesh.T_DM, JSONObject().put("f", me.pseudo).put("to", to.pseudo).put("e", E2E.seal(k, me.pseudo, to.pseudo, inner)))
+        wire.send(Mesh.T_DM, JSONObject().put("f", me.pseudo).put("to", to.pseudo).put("e", E2E.seal(k, me.pseudo, to.pseudo, inner)), group = groupFor(to))
     }
 
     private fun onDm(j: JSONObject) {
@@ -266,6 +305,7 @@ class Engine(
     /** Demonstrar interesse. Num casal, [mode] diz com quem (Couple.BOTH / SHE / HE). Devolve false se não pôde. */
     fun sendInterest(target: Peer, waitMin: Int, viaFriend: String? = null, ficha: Int = -1, mode: Int = Couple.BOTH): Boolean {
         if (clock.now() - target.seenAt > PRESENT_MS) return false     // só quem está no radar agora
+        if (!canReach(target)) return false                             // privado no lugar: não chama quem está fora
         val group = members(target)
         val chosen = Couple.pick(group.map { it.card.gender }, if (group.size > 1) mode else Couple.BOTH).map { group[it] }
         val id = newId()
