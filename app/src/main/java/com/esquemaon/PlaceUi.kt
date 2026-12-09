@@ -705,3 +705,4 @@ fun JoinPlaceDialog(pl: Place, onClose: () -> Unit) {
             }
         }
     }
+}
