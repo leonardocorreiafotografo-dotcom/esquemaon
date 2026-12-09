@@ -54,6 +54,28 @@ class MeshTest {
         assertTrue(s.markSeen(p.idHex)); assertFalse(s.markSeen(p.idHex))
     }
 
+    @Test fun modoSoQuemEuEscolhoFicaInvisivelAteChamar() {
+        val clk = Clk(); val net = Net(MeshCrypto("noite"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        leo.visMode = Vis.CHOSEN.code
+        ana.sendPresence(); leo.sendPresence()
+        assertNotNull(leo.peers["ana"])                // leo vê
+        assertNull(ana.peers["leo"])                   // ana não vê leo
+        assertTrue(leo.sendInterest(leo.peers["ana"]!!, 10))
+        assertNotNull(ana.peers["leo"])                // a ficha chegou só para quem foi chamada
+        assertEquals(1, ana.inbox.visible().size)
+    }
+
+    @Test fun modoMesmoLugarFicaInvisivelForaDeLugar() {
+        val clk = Clk(); val net = Net(MeshCrypto("noite"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        leo.visMode = Vis.PLACE.code
+        leo.sendPresence()
+        assertNull(ana.peers["leo"])
+    }
+
     @Test fun fluxoCompletoInteresseAceiteRole() {
         val clk = Clk(); val net = Net(MeshCrypto("noite"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)

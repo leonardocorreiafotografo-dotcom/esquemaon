@@ -71,6 +71,8 @@ class Engine(
     val introNotes = HashMap<String, Pair<String, Int>>()
     /** Só aparece para os outros depois de apertar ON. Antes disso apenas escuta o radar. */
     var visible = false
+    /** Quem pode me ver (Vis.code): 0 só quem eu escolho · 1 quem está no mesmo lugar · 2 todo mundo perto. */
+    var visMode = 2
     /** Estou dentro de um lugar (entrei pelo QR ou pelo ponto do lugar). */
     var inPlace = false
         private set
@@ -160,12 +162,21 @@ class Engine(
                 .put("z", org.json.JSONArray(h.zones)), ephemeral = true)
         }
         if (!visible) return
+        if (visMode == Vis.CHOSEN.code) return                              // só quem eu escolho: não apareço para ninguém
+        if (visMode == Vis.PLACE.code && !inPlace) return                    // só no mesmo lugar: fora de um lugar fico invisível
+        sendPres(null)
+    }
+
+    /** Minha ficha para [only] (ou para todos, se null). No modo "só quem eu escolho", é assim que a pessoa me conhece. */
+    private fun sendPres(only: Peer?) {
         fun pres(inside: Boolean) = JSONObject()
             .put("p", me.pseudo).put("k", me.kind.code).put("g", me.gender.code).put("a", me.age.code)
             .put("i", me.intent.code).put("f", me.phrase.take(60)).put("pk", pub)
             .put("c", me.coupleId).put("m", me.member).put("nk", me.nick.take(20)).put("dv", me.dv)
             .put("in", if (inside) 1 else 0)
             .also { j -> blur?.invoke()?.let { (la, lo) -> j.put("bx", "%.5f".format(java.util.Locale.US, la)).put("by", "%.5f".format(java.util.Locale.US, lo)) } }
+        fun mark(j: JSONObject) = j.also { if (only != null) it.put("to", only.pseudo) }
+        if (only != null) { wire.send(Mesh.T_PRES, mark(pres(inPlace)), ephemeral = true, group = groupFor(only)); return }
         if (inPlace) {
             wire.send(Mesh.T_PRES, pres(true), ephemeral = true, group = Mesh.G_IN)
             if (showOutside) wire.send(Mesh.T_PRES, pres(true), ephemeral = true, group = Mesh.G_OUT)
@@ -201,6 +212,7 @@ class Engine(
 
     private fun onPres(j: JSONObject, group: Int = Mesh.G_OUT) {
         val p = j.optString("p"); if (p.isEmpty() || p == me.pseudo || p in hidden) return
+        val to = j.optString("to"); if (to.isNotEmpty() && to != me.pseudo) return      // ficha mandada só para outra pessoa
         val dv = j.optString("dv")
         if (dv.isNotEmpty() && dv in hiddenDv) return                  // o mesmo aparelho, mesmo reinstalado ou com outro nome
         if (dv.isNotEmpty()) {
@@ -318,6 +330,8 @@ class Engine(
         val id = newId()
         val o = sender.send(id, target.pseudo, waitMin, required = 1, viaFriend = viaFriend) ?: return false
         o.recipients = chosen.map { it.pseudo }; o.mode = if (group.size > 1) mode else Couple.BOTH
+        // modo "só quem eu escolho": a ficha vai só para quem eu chamei, antes do interesse
+        if (visMode == Vis.CHOSEN.code || (visMode == Vis.PLACE.code && !inPlace)) chosen.forEach { sendPres(it) }
         chosen.forEach { p ->
             dm(p, JSONObject().put("k", "int").put("id", o.id).put("w", waitMin).put("md", o.mode)
                 .apply { if (viaFriend != null) put("via", viaFriend).put("fi", ficha) })

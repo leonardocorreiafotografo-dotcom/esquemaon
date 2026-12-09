@@ -6,6 +6,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
@@ -53,8 +54,8 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    MAP("Mapa", Icons.Outlined.Map),
-    PLACE("Radar local", Icons.Outlined.Place),
+    MAP("Onde rola", Icons.Outlined.Map),
+    PLACE("Quem está aqui", Icons.Outlined.Place),
     INBOX("Recebidos", Icons.Outlined.FavoriteBorder),
     PROFILE("Perfil", Icons.Outlined.Person),
     SETTINGS("Ajustes", Icons.Outlined.Settings),
@@ -104,7 +105,9 @@ fun AppRoot() {
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
+          SimBanner()
+          Box(Modifier.weight(1f).fillMaxWidth()) {
             Session.tick.let { }
             if (Session.engine?.role != null) RoleScreen() else when (tabs[tab]) {
                 Tab.MAP -> MapScreen()
@@ -113,6 +116,7 @@ fun AppRoot() {
                 Tab.PROFILE -> ProfileScreen()
                 Tab.SETTINGS -> SettingsScreen()
             }
+          }
         }
     }
 }

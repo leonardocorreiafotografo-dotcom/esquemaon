@@ -29,6 +29,14 @@ enum class Intent(val code: Int, val label: String) {
     companion object { fun of(c: Int): Intent = entries.firstOrNull { it.code == c } ?: CONVERSAR }
 }
 
+/** Quem pode me ver no radar. Vale em qualquer lugar, dentro ou fora de um lugar. */
+enum class Vis(val code: Int, val title: String, val desc: String) {
+    CHOSEN(0, "Só quem eu escolho", "Você vê todo mundo por perto, mas ninguém vê você. Sua foto só chega a quem você chamar."),
+    PLACE(1, "Quem está no mesmo lugar", "Você só aparece para quem está dentro do mesmo lugar que você. Fora de um lugar, fica invisível."),
+    ALL(2, "Todo mundo perto", "Quem estiver no radar a até 100 m vê sua foto.");
+    companion object { fun of(c: Int): Vis? = entries.firstOrNull { it.code == c } }
+}
+
 /** Tom da aproximação, escolhido por quem aceitou. Sem nenhuma opção de contato físico. */
 enum class Tone(val code: Int, val label: String) {
     EDUCADO(1, "Educado"), ROMANTICO(2, "Romântico"), BRINCALHAO(3, "Brincalhão"), DIRETO(4, "Direto");

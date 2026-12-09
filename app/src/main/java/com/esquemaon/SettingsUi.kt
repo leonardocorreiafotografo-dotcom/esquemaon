@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import com.esquemaon.core.Vis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -70,8 +71,10 @@ fun SettingsScreen() {
     var relayCharging by remember { mutableStateOf(Prefs.getBool(Prefs.RELAY_ONLY_CHARGING, false)) }
     var limitMb by remember { mutableStateOf(Prefs.getInt(Prefs.RELAY_LIMIT_MB, 20)) }
     var confirmWipe by remember { mutableStateOf(false) }
+    var visDlg by remember { mutableStateOf(false) }
     var batteryDone by remember { mutableStateOf(batteryOk(ctx)) }
 
+    if (visDlg) VisDialog(false) { visDlg = false }
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -185,6 +188,16 @@ fun SettingsScreen() {
         }
 
         // ---------------- Privacidade
+        EoCard {
+            SectionTitle("Quem pode te ver", Icons.Outlined.Visibility)
+            Text("Agora: ${Session.vis.title}", color = Eo.Text, fontSize = 14.sp)
+            Text(Session.vis.desc, color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
+            EoGhostButton("Mudar", { visDlg = true }, Modifier.fillMaxWidth())
+        }
+        EoCard {
+            SectionTitle("Modo demonstração", Icons.Outlined.Groups)
+            EoSwitchRow("Simulador de aglomeração", "Mostra lugares e pessoas de mentira para você entender o app. Uma faixa vermelha avisa enquanto estiver ligado.", Places.sim) { Places.sim = it }
+        }
         EoCard {
             SectionTitle("Privacidade e avisos", Icons.Outlined.Lock)
             EoSwitchRow(

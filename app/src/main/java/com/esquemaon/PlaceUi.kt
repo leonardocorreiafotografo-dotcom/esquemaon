@@ -143,6 +143,10 @@ private fun RadarScreen() {
         }
     }
 
+    var visDlg by remember { mutableStateOf<Boolean?>(null) }     // true = primeira vez (antes do ON), false = mudar depois
+    var glossary by remember { mutableStateOf(false) }
+    fun tryOn() { if (!Session.canGoOn()) needProfile = true else if (!Session.visChosen) visDlg = true else Session.goOn() }
+
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.logo_esquemaon), "EsquemaOn", Modifier.size(34.dp).clip(CircleShape))
@@ -164,7 +168,7 @@ private fun RadarScreen() {
                     )
                 }
             }
-            IconButton(modifier = Modifier.size(40.dp), onClick = { Places.sim = !Places.sim }) { Icon(Icons.Outlined.Groups, "Simulador de aglomeração", tint = if (Places.sim) Eo.On else Eo.Text2) }
+            IconButton(modifier = Modifier.size(40.dp), onClick = { glossary = true }) { Icon(Icons.Outlined.HelpOutline, "Como funciona", tint = Eo.Text2) }
             IconButton(modifier = Modifier.size(40.dp), onClick = { Session.refreshRadar() }) { Icon(Icons.Outlined.Refresh, "Atualizar pessoas por perto", tint = Eo.Text2) }
             if (on) IconButton(modifier = Modifier.size(40.dp), onClick = { showFilter = !showFilter }) { Icon(Icons.Outlined.Tune, "Filtros", tint = if (showFilter) Eo.On else Eo.Text2) }
             if (place == null) {
@@ -175,8 +179,10 @@ private fun RadarScreen() {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
             if (on) EoGhostButton("ON · Visível no local", { Session.goOff() }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Check)
             else if (Session.offToday()) EoGhostButton("Você saiu do radar hoje · volta às 06:00", { }, Modifier.fillMaxWidth(), enabled = false)
-            else EoButton("Ficar ON", { if (Session.canGoOn()) Session.goOn() else needProfile = true }, Modifier.fillMaxWidth())
+            else EoButton("Ficar ON", { tryOn() }, Modifier.fillMaxWidth())
         }
+        VisChip(on, place != null, Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) { visDlg = false }
+        if (!on && !Session.offToday()) ReadyChecklist(ctx, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         if (place != null) {
             val showOut = e.showOutside
             Column(
@@ -185,12 +191,13 @@ private fun RadarScreen() {
             ) {
                 Text("✓ Você está DENTRO de ${place.name.ifBlank { "lugar" }}", color = Eo.On, fontSize = 15.sp)
                 Text(
-                    if (showOut) "Visível dentro e fora: quem está do lado de fora vê sua foto, com a marca de que você está dentro."
+                    if (Session.vis == Vis.CHOSEN) "Você segue invisível: só quem você chamar vê sua foto. Dá para mudar em \"Quem pode te ver?\"."
+                    else if (showOut) "Visível dentro e fora: quem está do lado de fora vê sua foto, com a marca de que você está dentro."
                     else "Visível só aqui dentro: quem está do lado de fora vê você apenas como um ponto sem nome.",
                     color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EoGhostButton(if (showOut) "Mostrar só dentro" else "Mostrar também fora", { Session.setShowOutside(!showOut) }, Modifier.weight(1f), icon = if (showOut) Icons.Outlined.Lock else Icons.Outlined.Visibility)
+                    if (Session.vis == Vis.ALL) EoGhostButton(if (showOut) "Mostrar só dentro" else "Mostrar também fora", { Session.setShowOutside(!showOut) }, Modifier.weight(1f), icon = if (showOut) Icons.Outlined.Lock else Icons.Outlined.Visibility)
                     EoGhostButton("Sair do lugar", { Session.leavePlace() }, Modifier.weight(1f), icon = Icons.Outlined.Close)
                 }
             }
@@ -208,7 +215,10 @@ private fun RadarScreen() {
                 else "Aperte \"Ficar ON\" para ver as fotos.", color = Eo.Text2, fontSize = 14.sp,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
             )
-            else if (people.isEmpty()) Text("Ninguém por perto ainda. Quem chegar aparece aqui.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp, start = 32.dp, end = 32.dp))
+            else if (people.isEmpty()) Text(
+                if (place != null) "Você é uma das primeiras pessoas aqui. Quem chegar aparece nesta tela. Chame amigos: quanto mais gente, mais rola."
+                else "Ainda não tem ninguém por perto. Que tal ver \"Onde está rolando\" e ir para um lugar movimentado?",
+                color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp, start = 32.dp, end = 32.dp))
         }
         Legend()
         if (on) {
@@ -249,6 +259,8 @@ private fun RadarScreen() {
         }
     }
     if (hostOpen) HostDialog { hostOpen = false }
+    visDlg?.let { first -> VisDialog(first) { visDlg = null; if (first && Session.visChosen && Session.canGoOn()) Session.goOn() } }
+    if (glossary) GlossaryDialog { glossary = false }
 }
 
 @Composable

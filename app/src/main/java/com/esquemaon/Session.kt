@@ -44,6 +44,13 @@ object Session {
     fun clearBlock() { Prefs.putLong("off_day", -1); tick++ }
     @Volatile var foreground = false
 
+    /** Quem pode me ver. -1 = ainda não escolheu (a tela "Quem pode te ver?" aparece antes do primeiro ON). */
+    var visMode: Int
+        get() = Prefs.getInt("vis_mode", -1)
+        set(v) { Prefs.putInt("vis_mode", v); engine?.visMode = if (v < 0) Vis.CHOSEN.code else v; engine?.sendPresence(); tick++ }
+    val visChosen get() = visMode >= 0
+    val vis get() = Vis.of(visMode) ?: Vis.CHOSEN
+
     fun canGoOn() = !offToday() && Gate.canEnter(if (photoOk()) ProfileStore.today() else -1, ProfileStore.today(), profile.interests, profile.adult) && profile.nick.isNotBlank()
 
     /** Apelido interno e chaves fixos durante a noite (mesmo reabrindo o app): sem bolinhas fantasmas. */
@@ -98,13 +105,14 @@ object Session {
         engine = e; started = true
         MeshService.start(app)
         MeshHub.start(app, place?.key, e)
-        place?.let { e.enterPlace(Prefs.getBool("show_outside", false)) }
+        e.visMode = vis.code
+        place?.let { e.enterPlace(Prefs.getBool("show_outside", false) && vis == Vis.ALL) }
     }
 
     fun goOn(): Boolean {
         if (!started || !canGoOn()) return false
         val e = engine ?: return false
-        fillMe(e, profile); e.visible = true; on = true
+        fillMe(e, profile); e.visMode = vis.code; e.visible = true; on = true
         e.sendPresence(); tick++
         Places.beat()
         return true
@@ -123,8 +131,13 @@ object Session {
     fun joinPlace(p: Place, showOutside: Boolean) {
         val e = engine ?: return
         Prefs.putBool("show_outside", showOutside)
-        place = p; MeshHub.setPlace(p.key); e.enterPlace(showOutside); tick++
-        say("Você entrou em ${p.name.ifBlank { "lugar" }}. " + if (showOutside) "Quem está fora também vê você." else "Só quem está dentro vê você.")
+        val fora = showOutside && vis == Vis.ALL
+        place = p; MeshHub.setPlace(p.key); e.visMode = vis.code; e.enterPlace(fora); tick++
+        say("Você entrou em ${p.name.ifBlank { "lugar" }}. " + when {
+            vis == Vis.CHOSEN -> "Você segue invisível: só quem você chamar vê sua foto."
+            fora -> "Quem está fora também vê você."
+            else -> "Só quem está dentro vê você."
+        })
         if (on) Places.beat()
     }
 
@@ -132,8 +145,10 @@ object Session {
     fun say(msg: String) { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() }
 
     fun setShowOutside(show: Boolean) {
-        Prefs.putBool("show_outside", show); engine?.setShowOutside(show); tick++
-        say(if (show) "Agora quem está do lado de fora também vê você." else "Agora só quem está dentro vê você.")
+        val s = show && vis == Vis.ALL
+        Prefs.putBool("show_outside", s); engine?.setShowOutside(s); tick++
+        if (show && !s) { say("Para aparecer a quem está fora, mude \"Quem pode te ver?\" para \"Todo mundo perto\" em Ajustes."); return }
+        say(if (s) "Agora quem está do lado de fora também vê você." else "Agora só quem está dentro vê você.")
     }
 
     fun leavePlace() {

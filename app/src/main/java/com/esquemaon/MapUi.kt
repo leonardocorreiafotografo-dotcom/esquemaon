@@ -310,7 +310,6 @@ fun MapScreen() {
         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 EoGhostButton(if (list) "Ver mapa" else "Ver lista", { list = !list; selected = emptySet() })
-                EoGhostButton(if (Places.sim) "Simulador: ligado" else "Simulador", { Places.sim = !Places.sim })
                 EoGhostButton("Minha posição", { Places.locate(ctx) { l -> if (l != null) center(l.first, l.second, 15.0) else perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) } })
             }
             if (dest != null && !list) Box(
