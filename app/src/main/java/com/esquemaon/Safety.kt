@@ -66,3 +66,34 @@ fun CheckInBanner(startedAt: Long, nick: String, place: String?, now: Long) {
         }
     }
 }
+
+/** No dia seguinte a um encontro: "Foi tranquilo?". Se não, a denúncia sai com um toque. */
+@Composable
+fun FollowUp() {
+    val day = Prefs.getString("meet_day", "")
+    val today = ProfileStore.today().toString()
+    var tick by remember { mutableStateOf(0) }
+    tick.let { }
+    if (day.isEmpty() || day == today) return
+    val nick = Prefs.getString("meet_nick", "a pessoa")
+    fun clear() { Prefs.putString("meet_day", ""); tick++ }
+    var bad by remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = { clear() }) {
+        EoCard(elevated = true) {
+            if (!bad) {
+                Text("Ontem: foi tranquilo com ${nick.ifBlank { "a pessoa" }}?", color = Eo.Text, fontSize = 18.sp)
+                Text("Só você vê esta resposta.", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EoButton("Foi tranquilo", { clear() }, Modifier.weight(1f))
+                    EoGhostButton("Não foi", { bad = true }, Modifier.weight(1f))
+                }
+            } else {
+                Text("O que aconteceu?", color = Eo.Text, fontSize = 18.sp)
+                REASONS.forEach { (code, label) ->
+                    EoGhostButton(label, { Places.report(Prefs.getString("meet_pseudo", ""), Prefs.getString("meet_dv", ""), code); Session.say("Denúncia enviada. Obrigado."); clear() }, Modifier.fillMaxWidth().padding(vertical = 3.dp))
+                }
+                EoGhostButton("Prefiro não dizer", { clear() }, Modifier.fillMaxWidth().padding(vertical = 3.dp))
+            }
+        }
+    }
+}

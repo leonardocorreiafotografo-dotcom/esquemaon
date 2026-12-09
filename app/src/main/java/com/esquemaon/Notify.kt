@@ -23,6 +23,7 @@ object Notify {
             "amg" -> "Pedido de esquema de amigo" to "Um amigo quer te apresentar a alguém. Você decide."
             "acc" -> "Aceitaram seu interesse!" to "Abra o app para combinar o encontro."
             "msg" -> { if (Session.foreground) return; "Nova mensagem" to "Abra o app para responder o encontro." }
+            "fill" -> "Um lugar que você acompanha encheu" to "Abra o app e veja onde está rolando."
             "go" -> "Encontro confirmado" to "Abra o app para combinar o ponto."
             else -> return
         }

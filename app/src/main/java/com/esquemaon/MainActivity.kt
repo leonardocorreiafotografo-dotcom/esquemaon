@@ -107,6 +107,7 @@ fun AppRoot() {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
           SimBanner()
+          FollowUp()
           Box(Modifier.weight(1f).fillMaxWidth()) {
             Session.tick.let { }
             if (Session.engine?.role != null) RoleScreen() else when (tabs[tab]) {

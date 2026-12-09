@@ -25,7 +25,7 @@ enum class AgeBand(val code: Int, val label: String) {
 
 /** Intenção do momento (sem opções de natureza sexual). */
 enum class Intent(val code: Int, val label: String) {
-    CONVERSAR(1, "Conversar"), BEBER(2, "Companhia pra beber"), DANCAR(3, "Dançar"), AMIZADE(4, "Fazer amizade");
+    CONVERSAR(1, "Conversar"), BEBER(2, "Companhia pra beber"), DANCAR(3, "Dançar"), AMIZADE(4, "Fazer amizade"), CURTIR(5, "Curtir a noite");
     companion object { fun of(c: Int): Intent = entries.firstOrNull { it.code == c } ?: CONVERSAR }
 }
 
@@ -43,6 +43,17 @@ object Birth {
         var a = y - yy
         if (m < mm || (m == mm && d < dd)) a--
         return if (a < 0 || a > 110) null else a
+    }
+}
+
+/** Cor do encontro: as duas pessoas abrem a mesma cor na tela e se reconhecem de longe. Mesma dupla + mesma noite = mesma cor. */
+object MeetColor {
+    val names = listOf("Vermelho", "Laranja", "Amarelo", "Verde", "Azul-claro", "Azul", "Roxo", "Rosa")
+    val argb = longArrayOf(0xFFE53935, 0xFFFB8C00, 0xFFFDD835, 0xFF43A047, 0xFF29B6F6, 0xFF3949AB, 0xFF8E24AA, 0xFFEC407A)
+    fun index(a: String, b: String, day: Long): Int {
+        val key = listOf(a, b).sorted().joinToString("|") + "|$day"
+        val h = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
+        return (h[0].toInt() and 0xFF) % names.size
     }
 }
 

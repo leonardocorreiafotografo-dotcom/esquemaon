@@ -41,7 +41,7 @@ import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.BluetoothDisabled
 import androidx.compose.material.icons.outlined.Check
@@ -169,7 +169,7 @@ private fun RadarScreen() {
                     )
                 }
             }
-            IconButton(modifier = Modifier.size(40.dp), onClick = { glossary = true }) { Icon(Icons.Outlined.HelpOutline, "Como funciona", tint = Eo.Text2) }
+            IconButton(modifier = Modifier.size(40.dp), onClick = { glossary = true }) { Icon(Icons.Outlined.Info, "Como funciona", tint = Eo.Text2) }
             IconButton(modifier = Modifier.size(40.dp), onClick = { Session.refreshRadar() }) { Icon(Icons.Outlined.Refresh, "Atualizar pessoas por perto", tint = Eo.Text2) }
             if (on) IconButton(modifier = Modifier.size(40.dp), onClick = { showFilter = !showFilter }) { Icon(Icons.Outlined.Tune, "Filtros", tint = if (showFilter) Eo.On else Eo.Text2) }
             if (place == null) {
@@ -559,6 +559,7 @@ private fun PeerSheet(peer: Peer, filter: GridFilter, onClose: () -> Unit) {
                         )
                         Spacer(Modifier.height(8.dp))
                         EoButton("Esquema de amigo", { friendStep = 1 }, Modifier.fillMaxWidth(), icon = Icons.Outlined.PersonAdd, friend = true)
+                        Text("Prefere sem constrangimento? Peça a um amigo solteiro que apresente você.", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             EoGhostButton("Denunciar ou bloquear", { reportOpen = true }, icon = Icons.Outlined.Block)

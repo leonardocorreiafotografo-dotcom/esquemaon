@@ -403,7 +403,8 @@ fun Wave(id: String) {
     LaunchedEffect(id) { Places.wave(id) { w = it } }
     if (w.none { it > 0f }) { Text("Ainda sem histórico de movimento aqui.", color = Eo.Text2, fontSize = 12.sp); return }
     val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-    Text("Movimento de hoje por horário", color = Eo.Text2, fontSize = 12.sp)
+    val peak = w.indices.maxByOrNull { w[it] } ?: 0
+    Text("Movimento de hoje por horário · costuma encher às ${peak}h", color = Eo.Text2, fontSize = 12.sp)
     Canvas(Modifier.fillMaxWidth().height(56.dp).padding(vertical = 4.dp)) {
         val stepX = size.width / 23f
         val path = androidx.compose.ui.graphics.Path()
@@ -452,6 +453,18 @@ internal fun PlaceActions(p: NearPlace, route: (NearPlace) -> Unit) {
         if (inThis) EoGhostButton("Sair deste lugar", { Session.leavePlace() }, Modifier.fillMaxWidth())
         if (Places.goingId == p.id) EoGhostButton("Cancelar: não vou mais", { Places.cancelGoing() }, Modifier.fillMaxWidth())
         else if (!inThis) EoButton("Estou indo pra lá", { Places.setGoing(p) }, Modifier.fillMaxWidth())
+        if (!inThis && !sim) {
+            val watching = p.id in Places.watched()
+            EoGhostButton(if (watching) "Avisando quando encher ✓ (tocar para parar)" else "Avise-me quando encher", {
+                val on = Places.toggleWatch(p.id)
+                Session.say(if (on) "Combinado: avisamos quando este lugar passar de 10 pessoas." else "Aviso desligado.")
+            }, Modifier.fillMaxWidth())
+        }
+        val ctx2 = LocalContext.current
+        EoGhostButton("Chamar amigos para ${p.name.ifBlank { "este lugar" }}", {
+            val txt = "Bora para ${p.name.ifBlank { "esse lugar" }}? Estou usando o EsquemaOn para ver onde a noite está rolando e conhecer gente sem pressão: https://github.com/leonardocorreiafotografo-dotcom/esquemaon/releases/download/latest/EsquemaOn-release.apk"
+            try { ctx2.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, txt), "Convidar").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+        }, Modifier.fillMaxWidth())
         if (p.lvl == 2 && p.total >= Geo.ROUTE_MIN) EoGhostButton("Abrir rota no GPS", { route(p) }, Modifier.fillMaxWidth())
         if (p.kind != "a" && !p.cred) EoGhostButton("Sou dono ou gerente deste lugar", { claim = true }, Modifier.fillMaxWidth())
     }

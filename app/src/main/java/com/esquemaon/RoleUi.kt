@@ -1,6 +1,7 @@
 package com.esquemaon
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,16 @@ fun RoleScreen() {
     val rctx = androidx.compose.ui.platform.LocalContext.current
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); nowMs = System.currentTimeMillis() } }
+    var colorOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(r.id) { if (peer != null) { Prefs.putString("meet_pseudo", peer.pseudo); Prefs.putString("meet_nick", peer.nick); Prefs.putString("meet_dv", peer.dv); Prefs.putString("meet_day", ProfileStore.today().toString()) } }
+    if (colorOpen) {
+        val ci = MeetColor.index(e.me.pseudo, r.peer, ProfileStore.today())
+        androidx.compose.ui.window.Dialog(onDismissRequest = { colorOpen = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(MeetColor.argb[ci])).clickable { colorOpen = false }, contentAlignment = Alignment.Center) {
+                Text("${MeetColor.names[ci]}\nMostre esta cor. Quem estiver com a mesma cor é seu encontro.\n(toque para fechar)", color = androidx.compose.ui.graphics.Color.White, fontSize = 22.sp, modifier = Modifier.padding(32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+    }
     if (reportOpen && peer != null) ReportDialog(peer) { reportOpen = false }
     val list = rememberLazyListState()
     val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
@@ -75,6 +86,9 @@ fun RoleScreen() {
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             EoGhostButton("Avisar alguém de confiança", { shareTrusted(rctx, peer?.nick ?: "alguém", place?.name, fmt.format(java.util.Date(r.startedAt))) }, Modifier.weight(1f), icon = Icons.Outlined.Share)
             if (peer != null) EoGhostButton("Denunciar", { reportOpen = true }, icon = Icons.Outlined.Block)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp)) {
+            EoGhostButton("Cor do encontro: mostrar na tela", { colorOpen = true }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Share)
         }
         CheckInBanner(r.startedAt, peer?.nick ?: "alguém", place?.name, nowMs)
 

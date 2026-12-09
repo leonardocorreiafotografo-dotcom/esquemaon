@@ -38,6 +38,18 @@ object Places {
     private val blurrer = com.esquemaon.core.Blur()
     /** Minha posição já borrada (um ponto novo a cada envio), só com GPS bom. Nunca sai o ponto exato. */
     fun blurred(): Pair<Double, Double>? { val l = loc ?: return null; if (acc > Geo.MAX_ACCURACY_M) return null; return blurrer.at(l.first, l.second) }
+    /** Lugares que quero acompanhar: aviso quando passarem de 10 pessoas (no máximo uma vez por dia cada). */
+    fun watched(): Set<String> = Prefs.getString("watch", "").split(",").filter { it.isNotBlank() }.toSet()
+    fun toggleWatch(id: String): Boolean {
+        val w = watched().toMutableSet(); val on = if (id in w) { w -= id; false } else { w += id; true }
+        Prefs.putString("watch", w.joinToString(",")); Session.tick++; return on
+    }
+    private fun notifyWatched(c: Context, list: List<NearPlace>) {
+        val day = ProfileStore.today().toString()
+        for (p in list) if (p.id in watched() && p.lvl == 2 && Prefs.getString("watch_ok_${p.id}", "") != day) {
+            Prefs.putString("watch_ok_${p.id}", day); Notify.show(c, "fill")
+        }
+    }
     var goingId by mutableStateOf(Prefs.getString("going_id", ""))
     var dest by mutableStateOf<Pair<Double, Double>?>(Prefs.getString("dest", "").split(",").let { if (it.size == 2) it[0].toDoubleOrNull()?.let { a -> it[1].toDoubleOrNull()?.let { b -> a to b } } else null })
     private var inId = ""
@@ -155,7 +167,7 @@ object Places {
         loading = true; error = ""
         locate(c) { l ->
             val (lat, lng) = l ?: loc ?: (-27.5954 to -48.5480)
-            call("GET", "/v1/places?lat=$lat&lng=$lng&r=40", onBody = { b -> nearby = Geo.parse(b); loading = false },
+            call("GET", "/v1/places?lat=$lat&lng=$lng&r=40", onBody = { b -> nearby = Geo.parse(b); loading = false; notifyWatched(c, nearby) },
                 onFail = { m -> loading = false; error = if (m.contains("404")) "Servidor desatualizado: atualize o servidor na VPS." else "Sem conexão com o servidor." })
         }
     }

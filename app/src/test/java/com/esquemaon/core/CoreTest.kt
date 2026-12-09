@@ -461,9 +461,21 @@ class RadarLocalTest {
         assertEquals(18, Birth.age("10/06/2008", 2026, 6, 10))
         assertEquals(17, Birth.age("11/06/2008", 2026, 6, 10))
         assertNull(Birth.age("31/02/2000", 2026, 6, 10))
-        assertNull(Birth.age("10/6/2000", 2026, 6, 10))
+        assertEquals(26, Birth.age("10/6/2000", 2026, 6, 10))
         assertNull(Birth.age("10/06/2030", 2026, 6, 10))
         assertNull(Birth.age("abc", 2026, 6, 10))
         assertEquals(26, Birth.age("29/02/2000", 2026, 6, 10))
+    }
+
+    @Test fun corDoEncontroIgualParaAsDuasPessoas() {
+        assertEquals(MeetColor.index("aaaa1111", "bbbb2222", 10), MeetColor.index("bbbb2222", "aaaa1111", 10))
+        assertTrue(MeetColor.index("aaaa1111", "bbbb2222", 10) in MeetColor.names.indices)
+        assertEquals(MeetColor.names.size, MeetColor.argb.size)
+    }
+
+    @Test fun intencaoCurtirTemFichaECodeNovo() {
+        assertEquals(Intent.CURTIR, Intent.of(5))
+        assertTrue(Fichas.quebraGelo(Intent.CURTIR).isNotEmpty())
+        assertEquals(Intent.CONVERSAR, Intent.of(99))
     }
 }

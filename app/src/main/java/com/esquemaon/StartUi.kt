@@ -94,7 +94,7 @@ fun StartScreen(onSkip: () -> Unit) {
             else -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("Tudo pronto", color = Eo.Text, fontSize = 26.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("Aperte para aparecer no radar com a foto de hoje.", color = Eo.Text2, fontSize = 14.sp)
+                Text("Todo mundo aqui quer se relacionar: pode ser um papo, uma dança, uma aventura de balada ou algo a mais. Sem pressão. Aperte para entrar no radar.", color = Eo.Text2, fontSize = 14.sp)
                 Spacer(Modifier.height(24.dp))
                 EoButton("Ficar ON", { Session.goOn() }, Modifier.fillMaxWidth().height(64.dp))
             }
