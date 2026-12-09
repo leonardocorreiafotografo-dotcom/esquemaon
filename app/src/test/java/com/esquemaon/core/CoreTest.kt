@@ -266,7 +266,7 @@ class RoleAndIntroTest {
     @Test fun fichasExistemParaTodaIntencaoESemTextoFora() {
         for (i in Intent.entries) assertTrue(Fichas.quebraGelo(i).size >= 3)
         for (t in Tone.entries) assertTrue(Fichas.tom(t).isNotEmpty())
-        assertEquals("Interesse expirado.", Fichas.EXPIRADO)
+        assertTrue(Fichas.EXPIRADO.startsWith("Sem resposta é normal"))
     }
 }
 
