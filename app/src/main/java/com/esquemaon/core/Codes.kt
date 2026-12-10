@@ -48,8 +48,9 @@ object Birth {
 
 /** Cor do encontro: as duas pessoas abrem a mesma cor na tela e se reconhecem de longe. Mesma dupla + mesma noite = mesma cor. */
 object MeetColor {
-    val names = listOf("Vermelho", "Laranja", "Amarelo", "Verde", "Azul-claro", "Azul", "Roxo", "Rosa")
-    val argb = longArrayOf(0xFFE53935, 0xFFFB8C00, 0xFFFDD835, 0xFF43A047, 0xFF29B6F6, 0xFF3949AB, 0xFF8E24AA, 0xFFEC407A)
+    /** Nenhuma destas se confunde com as cores do app: verde e vermelho (lugares), roxo (a caminho), âmbar (movimentado), azul (eu no mapa). */
+    val names = listOf("Laranja", "Ciano", "Rosa-choque", "Marrom", "Branco", "Cinza-escuro")
+    val argb = longArrayOf(0xFFFF6D00, 0xFF00E5FF, 0xFFFF1493, 0xFF8D5524, 0xFFFFFFFF, 0xFF37474F)
     fun index(a: String, b: String, day: Long): Int {
         val key = listOf(a, b).sorted().joinToString("|") + "|$day"
         val h = java.security.MessageDigest.getInstance("SHA-256").digest(key.toByteArray())

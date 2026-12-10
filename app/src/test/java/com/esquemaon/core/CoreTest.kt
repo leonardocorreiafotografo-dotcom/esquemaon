@@ -476,6 +476,9 @@ class RadarLocalTest {
         assertEquals(MeetColor.index("aaaa1111", "bbbb2222", 10), MeetColor.index("bbbb2222", "aaaa1111", 10))
         assertTrue(MeetColor.index("aaaa1111", "bbbb2222", 10) in MeetColor.names.indices)
         assertEquals(MeetColor.names.size, MeetColor.argb.size)
+        // nenhuma cor do encontro pode ser igual às cores do app (verde, vermelho, roxo, âmbar, azul)
+        val app = setOf(0xFF2ECC71, 0xFF00E676, 0xFFE53935, 0xFF7C4DFF, 0xFFFFB300, 0xFF2979FF)
+        assertTrue(MeetColor.argb.none { it in app })
     }
 
     @Test fun intencaoCurtirTemFichaECodeNovo() {
