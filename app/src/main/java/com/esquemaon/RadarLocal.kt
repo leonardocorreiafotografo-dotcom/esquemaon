@@ -474,11 +474,11 @@ internal fun LocalRadar(
             when {
                 // eu estou dentro e só para quem está dentro: quem está fora aparece com a foto coberta por uma faixa (quem vê é visto)
                 eng != null && eng.inPlace && !eng.showOutside && !inside && close -> Canvas(Modifier.offset { IntOffset((o.x - (sz / 2).toPx()).roundToInt(), (o.y - (sz / 2).toPx()).roundToInt()) }.size(sz)) {
-                    drawBalloon(Offset(size.width / 2f, size.height / 2f), size.width / 2f - 2f, true)
+                    drawBalloon(Offset(this.size.width / 2f, this.size.height / 2f), this.size.width / 2f - 2f, true)
                 }
                 // dentro de um lugar e sem aceitar ser visto de fora: balão vermelho com faixa, sem foto
                 inside && !inMode && !p.vis -> Canvas(Modifier.offset { IntOffset((o.x - 12.dp.toPx()).roundToInt(), (o.y - 12.dp.toPx()).roundToInt()) }.size(24.dp)) {
-                    drawBalloon(Offset(size.width / 2f, size.height / 2f), size.width / 2f - 1f, true)
+                    drawBalloon(Offset(this.size.width / 2f, this.size.height / 2f), this.size.width / 2f - 1f, true)
                 }
                 anonymous || !p.vis -> Box(Modifier.offset { val q = now(); IntOffset((q.x - (dt / 2).toPx()).roundToInt(), (q.y - (dt / 2).toPx()).roundToInt()) }.size(dt).clip(CircleShape).background(Eo.On.copy(alpha = 0.55f)).let { m -> if (inside) m.border(BorderStroke(2.dp, Eo.On), CircleShape) else m })
                 !close -> Box(
