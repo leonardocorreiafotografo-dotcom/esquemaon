@@ -102,7 +102,7 @@ internal fun placeHalf(p: NearPlace, pxPerM: Float, maxHalf: Float, d: Float): P
  * Lugar como retângulo de cor sólida clara, com o nome no rodapé. De fora, as bolinhas dentro são verdes (públicas) e
  * vermelhas (privadas): só a proporção, nunca quem é quem.
  */
-internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, maxHalf: Float, measurer: TextMeasurer, selected: Boolean, pulse: Float, mine: Boolean = false, phase: Float = 0f, leaving: Int = 0, leaveT: Float = 0f) {
+internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, maxHalf: Float, measurer: TextMeasurer, selected: Boolean, pulse: Float, mine: Boolean = false, phase: Float = 0f, leaving: Int = 0, leaveT: Float = 0f, crowd: Boolean = true) {
     val d = density
     val (hw, hh) = placeHalf(p, pxPerM, maxHalf, d)
     val tl = Offset(c.x - hw, c.y - hh); val sz = Size(2 * hw, 2 * hh)
@@ -133,7 +133,7 @@ internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, max
         } else footer = 0f
     }
     // bolinhas lá dentro (só com 4+ pessoas; de perto demais para ler, nem aparecem)
-    val n = minOf(p.dots, 60)
+    val n = if (crowd) minOf(p.dots, 60) else 0
     if (n > 0 && hw >= 14f * d) {
         val x0 = tl.x + 5f * d; val y0 = tl.y + 5f * d
         val rw = sz.width - 10f * d; val rh = sz.height - footer - 10f * d
@@ -151,7 +151,7 @@ internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, max
         }
     }
     // gente chegando (indo para lá) e saindo: pontinhos que cruzam a borda, sempre aproximados
-    if (hw >= 14f * d) {
+    if (crowd && hw >= 14f * d) {
         val rr = java.util.Random(p.id.hashCode().toLong() * 31 + 7)
         val dist = maxOf(hw, hh) * 0.9f + 18f * d
         val rad = (2.2f * d).coerceAtLeast(1.6f * d)
@@ -244,11 +244,14 @@ internal fun LocalRadar(
     val cx = if (inMode) size.width / 2f - ((pe + pan.x) * ppm).toFloat() else size.width / 2f - pan.x * ppm
     val cy = if (inMode) size.height / 2f + ((pn + pan.y) * ppm).toFloat() else size.height - 84f * density + pan.y * ppm
     /** Mantém um ponto (em metros) dentro do retângulo do meu lugar. */
-    fun clampIn(e: Double, n: Double): Pair<Double, Double> {
+    fun clampIn(e: Double, n: Double, seed: Int): Pair<Double, Double> {
         val hw = maxOf(1.0, (mp?.w ?: 0.0) / 2 - 3); val hh = maxOf(1.0, (mp?.h ?: 0.0) / 2 - 3)
-        return (pe + (e - pe).coerceIn(-hw, hw)) to (pn + (n - pn).coerceIn(-hh, hh))
+        if (kotlin.math.abs(e - pe) <= hw && kotlin.math.abs(n - pn) <= hh) return e to n
+        // a posição aproximada passou da borda: a pessoa continua dentro, num ponto qualquer (fixo) do lugar, sem amontoar na borda
+        val rnd = java.util.Random(seed.toLong())
+        return (pe + (rnd.nextDouble() * 2 - 1) * hw * 0.9) to (pn + (rnd.nextDouble() * 2 - 1) * hh * 0.9)
     }
-    val myPt = if (inMode) { val (me, mn) = clampIn(0.0, 0.0); Offset(cx + me.toFloat() * ppm, cy - mn.toFloat() * ppm) } else Offset(cx, cy)
+    val myPt = if (inMode) Offset(cx + pe.toFloat() * ppm, cy - pn.toFloat() * ppm) else Offset(cx, cy)   // dentro: eu no centro do lugar
     val close = zoom >= Geo.PHOTO_ZOOM
     val dpm = ppm / density                                              // dp por metro neste zoom: gente e círculo seguem a escala do mapa
     val av = (dpm * 2.5).coerceIn(30.0, 52.0).dp                        // foto: cresce com o zoom, entre 30 e 52 dp
@@ -311,7 +314,7 @@ internal fun LocalRadar(
             drawText(mr, topLeft = Offset(myPt.x - mr.size.width / 2f, myPt.y - ring - mr.size.height - 2f * density))
             for ((p, c, mh) in layout().sortedBy { it.first.id == selected }) {
                 if (c.x < -300f || c.y < -300f || c.x > size.width + 300f || c.y > size.height + 300f) continue
-                drawPlaceRect(p, c, ppm, mh, measurer, p.id == selected, pulse, mine = place?.mapId == p.id)
+                drawPlaceRect(p, c, ppm, mh, measurer, p.id == selected, pulse, mine = place?.mapId == p.id, crowd = place?.mapId != p.id)
             }
         }
 
@@ -337,7 +340,7 @@ internal fun LocalRadar(
             val eng = Session.engine
             val inside = eng != null && (eng.isInside(p) || p.inside)
             // quem está dentro do meu lugar fica DENTRO do retângulo (a posição borrada pode passar da borda)
-            val (e, n) = if (inMode && inside) clampIn(e0, n0) else (e0 to n0)
+            val (e, n) = if (inMode && inside) clampIn(e0, n0, p.pseudo.hashCode()) else (e0 to n0)
             if ((inMode && inside) || sqrt(e * e + n * n) <= vr) {
             // anda devagar de um ponto ao próximo (o ponto novo vem a cada envio, dentro de 20 m)
             val ae by animateFloatAsState(e.toFloat(), tween(3500), label = "e")
@@ -357,8 +360,6 @@ internal fun LocalRadar(
                     // dentro do lugar: contorno da mesma cor do lugar (verde grosso). Quem está fora, contorno fino e neutro.
                     if (inside) Avatar(p.thumb, p.nick.ifBlank { "?" }, av, ring = Eo.On, ringWidth = 4.dp)
                     else Avatar(p.thumb, p.nick.ifBlank { "?" }, av, ring = if (eng?.inPlace == true) Eo.Text2 else if (couple) Eo.Text else PubColor)
-                    if (inside) Text("dentro", color = Eo.Bg, fontSize = 9.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Eo.On).padding(horizontal = 5.dp))
-                    else if (eng?.inPlace == true) Text("fora", color = Eo.Text, fontSize = 9.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Eo.Elev).padding(horizontal = 5.dp))
                 }
             }
             }
