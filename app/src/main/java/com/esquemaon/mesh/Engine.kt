@@ -108,10 +108,23 @@ class Engine(
 
     fun cardOf(p: Peer) = p.card
 
-    fun present(): List<Peer> {
-        val now = clock.now()
-        return peers.values.filter { now - it.seenAt < PRESENT_MS && it.pseudo !in hidden && (it.dv.isEmpty() || it.dv !in hiddenDv) && inRange(it) }
+    fun present(): List<Peer> = peers.values.filter { alive(it) && inRange(it) }
+
+    private fun alive(p: Peer): Boolean = clock.now() - p.seenAt < PRESENT_MS && p.pseudo !in hidden && (p.dv.isEmpty() || p.dv !in hiddenDv)
+
+    /** Distância de verdade até [p], só para medir aqui no aparelho. Null se um dos dois não tem posição. */
+    private fun distM(p: Peer): Double? {
+        if (p.lat.isNaN() || p.lng.isNaN()) return null
+        val my = myPos?.invoke() ?: return null
+        return com.esquemaon.core.Geo.km(my.first, my.second, p.lat, p.lng) * 1000
     }
+
+    /** Gente solta (fora de qualquer lugar) além do meu alcance, até [maxM]: aparece só como ponto, sem nome nem foto. */
+    fun far(maxM: Double = 300.0): List<Peer> =
+        peers.values.filter { alive(it) && !isInside(it) && !it.inside && !inRange(it) && (distM(it) ?: Double.MAX_VALUE) <= maxM }
+
+    /** Quantas pessoas soltas (fora de lugares) há até [m] metros de mim. Sem posição conta como perto (veio por Bluetooth). */
+    fun looseWithin(m: Double): Int = peers.values.count { alive(it) && !isInside(it) && !it.inside && (distM(it)?.let { d -> d <= m } ?: true) }
 
     /** Fora de um lugar, duas pessoas só se veem dentro do menor alcance entre as duas. Sem posição, não filtra. */
     private fun inRange(p: Peer): Boolean {

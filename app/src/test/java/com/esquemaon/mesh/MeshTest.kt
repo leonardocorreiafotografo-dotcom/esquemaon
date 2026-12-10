@@ -112,6 +112,25 @@ class MeshTest {
         assertTrue(leo.grid(GridFilter()).isEmpty())                    // ana só aceita 50 m: vale o menor
     }
 
+    @Test fun alemDoRaioViraPontoEContaComoSolto() {
+        val clk = Clk(); val net = Net(MeshCrypto("noite"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        val real = -27.5954 to -48.5480
+        leo.myPos = { real }
+        ana.blur = { real.first + 0.0015 to real.second }              // ~167 m ao norte
+        ana.viewR = 100; leo.viewR = 50
+        ana.sendPresence(); leo.sendPresence()
+        assertTrue(leo.present().isEmpty())                              // fora do raio: não é balão
+        assertEquals(1, leo.far(300.0).size)                             // mas aparece como ponto
+        assertTrue(leo.far(100.0).isEmpty())                             // e não passa do limite de 300 m
+        assertEquals(0, leo.looseWithin(100.0)); assertEquals(1, leo.looseWithin(200.0))
+        ana.blur = { real.first + 0.0004 to real.second }              // ~44 m: entra no raio de 50 m
+        ana.sendPresence()
+        assertEquals(1, leo.present().size); assertTrue(leo.far(300.0).isEmpty())   // virou balão
+        assertEquals(1, leo.looseWithin(100.0))
+    }
+
     @Test fun fluxoCompletoInteresseAceiteRole() {
         val clk = Clk(); val net = Net(MeshCrypto("noite"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
