@@ -39,7 +39,7 @@ function createRadar(opts = {}) {
     if (!(acc <= MAX_ACC_M)) return 422;                                   // GPS ruim não conta
     const nick = clean(o.nick, 20); if (!nick) return 400;
     const vis = o.vis !== false;                                           // "Visível" (com foto) ou "Ponto" (sem foto)
-    const r = Number(o.r) >= 100 ? 100 : 50;                               // alcance de visão: 50 m (padrão) ou 100 m (limite)
+    const rn = Number(o.r); const r = rn >= 100 ? 100 : rn >= 50 ? 50 : 25;    // alcance de visão: 25, 50 (padrão) ou 100 m (limite)
     const thumb = String(o.thumb || '');
     if (vis && (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(thumb) || thumb.length > MAX_THUMB)) return 400;
     if (!vis && thumb) return 400;                                         // ponto não manda foto

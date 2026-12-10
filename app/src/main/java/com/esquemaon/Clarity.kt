@@ -65,11 +65,11 @@ fun VisDialog(first: Boolean, onDone: () -> Unit) {
                 }
                 Text("Até que distância você enxerga, fora de um lugar?", color = Eo.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-                    listOf(Vis.R_MIN, Vis.R_MAX).forEach { m ->
+                    Vis.R_LEVELS.forEach { m ->
                         if (r == m) EoButton("$m m", { r = m }, Modifier.weight(1f)) else EoGhostButton("$m m", { r = m }, Modifier.weight(1f))
                     }
                 }
-                Text("Duas pessoas se veem dentro do menor alcance entre as duas. O limite é 100 m.", color = Eo.Text2, fontSize = 11.sp)
+                Text("Duas pessoas se veem dentro do menor alcance entre as duas. Você escolhe 25, 50 ou 100 m e pode trocar rápido no próprio radar.", color = Eo.Text2, fontSize = 11.sp)
                 if (first) Row(Modifier.fillMaxWidth().clickable { ok = !ok }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (ok) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, null, tint = if (ok) Eo.On else Eo.Text2)
                     Spacer(Modifier.width(8.dp))

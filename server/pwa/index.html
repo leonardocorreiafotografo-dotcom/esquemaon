@@ -104,7 +104,7 @@ if (!id) { id = { p: hex(4), t: hex(16) }; store.set('id', id); }
 const nightDay = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000 - 6 * 3600000) / 86400000);
 const today = () => String(nightDay());
 let appearVisible = store.get('vis', false);              // false = Ponto (sem foto, só vê pontos) · true = Visível (com foto)
-let viewR = store.get('r', 50) >= 100 ? 100 : 50;         // alcance fora de um lugar: 50 m (padrão) ou 100 m (limite)
+let viewR = [25, 50, 100].includes(Number(store.get('r', 50))) ? Number(store.get('r', 50)) : 50;         // alcance fora de um lugar: 50 m (padrão) ou 100 m (limite)
 let prof = store.get('prof', null);                       // { nick, thumb, day, adult }
 let blocked = new Set(store.get('blocked', []));
 
@@ -132,10 +132,10 @@ async function api(method, path, body) {
 
 function renderMode() {
   $('bVis').textContent = appearVisible ? 'Visível com foto · tocar para virar ponto' : 'Ponto sem foto · tocar para ficar visível';
-  $('bRad').textContent = 'Alcance: ' + viewR + ' m · tocar para ' + (viewR === 50 ? '100 m' : '50 m');
+  $('bRad').textContent = 'Alcance: ' + viewR + ' m · tocar para ' + (viewR === 25 ? '50 m' : viewR === 50 ? '100 m' : '25 m');
 }
 async function modeChanged() { store.set('vis', appearVisible); store.set('r', viewR); renderMode(); if (S.on) { const e = await sendOn(); if (e) toast(e); } S.people.clear(); pollNear(); }
-document.addEventListener('DOMContentLoaded', () => { renderMode(); $('bVis').onclick = () => { appearVisible = !appearVisible; modeChanged(); }; $('bRad').onclick = () => { viewR = viewR === 50 ? 100 : 50; modeChanged(); }; });
+document.addEventListener('DOMContentLoaded', () => { renderMode(); $('bVis').onclick = () => { appearVisible = !appearVisible; modeChanged(); }; $('bRad').onclick = () => { viewR = viewR === 25 ? 50 : viewR === 50 ? 100 : 25; modeChanged(); }; });
 function toast(t, ms = 3500) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), ms); }
 
 function readyToOn() {

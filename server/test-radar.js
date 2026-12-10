@@ -76,6 +76,14 @@ assert.strictEqual(put('llllllll', 80, 0, { nick: 'Léa', r: 100 }), 204);
 assert.ok(r.near('aaaaaaaa', x0, y0).some((o) => o.id === 'llllllll'));
 ['jjjjjjjj', 'kkkkkkkk', 'llllllll'].forEach((x) => r.off(x));
 
+// alcance de 25 m: quem escolhe 25 m só enxerga (e só é visto) até 25 m
+assert.strictEqual(put('aaaaaaaa', 0, 0, { r: 25 }), 204);
+assert.strictEqual(put('mmmmmmmm', 40, 0, { nick: 'Mia', r: 100 }), 204);
+assert.ok(!r.near('aaaaaaaa', x0, y0).some((o) => o.id === 'mmmmmmmm'));
+assert.strictEqual(put('mmmmmmmm', 20, 0, { nick: 'Mia', r: 100 }), 204);
+assert.ok(r.near('aaaaaaaa', x0, y0).some((o) => o.id === 'mmmmmmmm'));
+r.off('mmmmmmmm'); put('aaaaaaaa', 0, 0);
+
 // sair e expirar
 r.off('bbbbbbbb'); assert.strictEqual(r.near('aaaaaaaa', x0, y0).length, 0);
 put('bbbbbbbb', 60, 0); T += 3 * 60_000 + 1; r.tick(); assert.strictEqual(r.count(), 0);

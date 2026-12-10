@@ -17,6 +17,11 @@ private fun card(p: String, kind: Kind = Kind.INDIVIDUAL, g: Gender = Gender.MUL
     CardInfo(p, kind, g, a, i)
 
 class FiltersTest {
+    @Test fun alcanceTemTresNiveis() {
+        assertEquals(listOf(25, 50, 100), Vis.R_LEVELS)
+        assertEquals(50, Vis.R_DEF)
+    }
+
     @Test fun casalSoApareceParaQuemMarcouCasais() {
         val casal = card("c", kind = Kind.CASAL, g = Gender.HOMEM)
         assertFalse(Filters.matchesInterest(setOf(Interest.HOMEM, Interest.MULHER), casal))

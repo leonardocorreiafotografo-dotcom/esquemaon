@@ -57,7 +57,7 @@ object Session {
     val vis get() = Vis.of(visMode) ?: Vis.PONTO
     /** Alcance de visão fora de um lugar: 50 m (padrão) ou 100 m (limite). */
     var viewR: Int
-        get() = Prefs.getInt("view_r", Vis.R_MIN).coerceIn(Vis.R_MIN, Vis.R_MAX)
+        get() = Prefs.getInt("view_r", Vis.R_DEF).coerceIn(Vis.R_MIN, Vis.R_MAX)
         set(v) { Prefs.putInt("view_r", v.coerceIn(Vis.R_MIN, Vis.R_MAX)); engine?.viewR = viewR; engine?.sendPresence(); tick++ }
 
     fun canGoOn() = !offToday() && Gate.canEnter(if (photoOk()) ProfileStore.today() else -1, ProfileStore.today(), profile.interests, profile.adult) && profile.nick.isNotBlank()

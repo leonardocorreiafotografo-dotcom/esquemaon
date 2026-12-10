@@ -20,6 +20,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +30,12 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -154,6 +161,16 @@ fun MapScreen() {
     val places = Places.view
     val pulse by rememberInfiniteTransition(label = "hot").animateFloat(0f, 1f, infiniteRepeatable(tween(1400), RepeatMode.Restart), label = "pulse")
     val dest = Places.dest
+    // deriva lenta dos pontinhos (nunca a posição exata de ninguém) e, abaixo, quem saiu de um lugar há pouco
+    val phase by rememberInfiniteTransition(label = "drift").animateFloat(0f, 1f, infiniteRepeatable(tween(24_000, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart), label = "ph")
+    val prevIn = remember { HashMap<String, Int>() }
+    var leaveAt by remember { mutableStateOf<Map<String, Pair<Int, Long>>>(emptyMap()) }
+    LaunchedEffect(places) {
+        val now = System.currentTimeMillis()
+        val m = leaveAt.filter { now - it.value.second < 6000 }.toMutableMap()
+        for (pl in places) { val before = prevIn[pl.id]; if (before != null && pl.inside < before) m[pl.id] = (before - pl.inside) to now; prevIn[pl.id] = pl.inside }
+        leaveAt = m
+    }
     var pin by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var newSpot by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     val hot = Places.loc?.let { Geo.hot(places, it.first, it.second) } ?: Geo.hot(places, -27.5954, -48.5480, 1e6)
@@ -225,7 +242,8 @@ fun MapScreen() {
                         val pl = g.members[0]
                         val c0 = Offset(g.x.toFloat(), g.y.toFloat())
                         val mh = g.maxR.toFloat().coerceIn(4f * density, 1e5f)
-                        drawPlaceRect(pl, c0, pxm, mh, measurer, pl.id in selected, pulse, mine = Session.place?.mapId == pl.id)
+                        val lv = leaveAt[pl.id]?.takeIf { System.currentTimeMillis() - it.second < 6000 }?.first ?: 0
+                        drawPlaceRect(pl, c0, pxm, mh, measurer, pl.id in selected, pulse, mine = Session.place?.mapId == pl.id, phase = phase, leaving = lv, leaveT = pulse)
                         val (hw, hh) = placeHalf(pl, pxm, mh, density)
                         val nameOut = if (hw >= 22f * density && pl.name.isNotBlank()) "" else pl.name
                         val lab = listOf(nameOut, pl.label).filter { it.isNotBlank() }.joinToString(" · ")
@@ -306,6 +324,20 @@ fun MapScreen() {
             }
         }
 
+        // zoom e GPS (centraliza em mim)
+        if (!list) Column(Modifier.align(Alignment.CenterEnd).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            @Composable fun Round(ic: androidx.compose.ui.graphics.vector.ImageVector, desc: String, go: () -> Unit) = Box(
+                Modifier.size(46.dp).clip(CircleShape).background(Eo.Card).border(androidx.compose.foundation.BorderStroke(1.dp, Eo.Border), CircleShape).clickable(onClick = go),
+                contentAlignment = Alignment.Center,
+            ) { Icon(ic, desc, tint = Eo.Text, modifier = Modifier.size(24.dp)) }
+            Round(Icons.Outlined.MyLocation, "Minha localização") {
+                val l = Places.loc
+                if (l != null) center(l.first, l.second, 16.0)
+                Places.locate(ctx) { n -> if (n != null) center(n.first, n.second, 16.0) else if (l == null) perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }
+            }
+            Round(Icons.Outlined.Add, "Aproximar") { zoom = (zoom + 1.0).coerceAtMost(19.0) }
+            Round(Icons.Outlined.Remove, "Afastar") { zoom = (zoom - 1.0).coerceAtLeast(3.0) }
+        }
         // barra de cima
         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -367,6 +399,7 @@ fun MapScreen() {
                         val p = sel[0]
                         Text(p.name.ifBlank { "Área" }, color = Eo.Text, fontSize = 18.sp)
                         Text(placeLine(p), color = Eo.Text2, fontSize = 13.sp)
+                        if (p.lvl == 2) Text("${p.inside} com o app aberto lá dentro agora · ${p.going} a caminho. As bolinhas são aproximadas, nunca a posição exata de alguém.", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 2.dp))
                         Spacer(Modifier.height(6.dp))
                         Wave(p.id)
                     } else Text(Group(0.0, 0.0, sel).label.ifEmpty { "${sel.size} lugares" }, color = Eo.Text, fontSize = 18.sp)

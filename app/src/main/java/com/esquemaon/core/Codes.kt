@@ -63,9 +63,11 @@ enum class Vis(val code: Int, val title: String, val desc: String) {
     VISIVEL(1, "Visível", "Você aparece com foto e vê a foto de quem também está visível. Dá para mandar e receber esquema mesmo fora de um lugar. Quem vê é visto: ninguém olha sem ser olhado.");
     companion object {
         fun of(c: Int): Vis? = entries.firstOrNull { it.code == c }
-        /** Alcance de visão fora de um lugar: 50 m (padrão) ou 100 m (limite). */
-        const val R_MIN = 50
+        /** Alcance de visão fora de um lugar: 25, 50 m (padrão) ou 100 m (limite). */
+        const val R_MIN = 25
+        const val R_DEF = 50
         const val R_MAX = 100
+        val R_LEVELS = listOf(R_MIN, R_DEF, R_MAX)
     }
 }
 
