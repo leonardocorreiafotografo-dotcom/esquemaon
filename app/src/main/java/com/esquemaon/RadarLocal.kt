@@ -122,9 +122,12 @@ internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, max
             val grow = pulse * 10f * d
             drawRoundRect(Color(0xFFFFB300).copy(alpha = (1f - pulse) * 0.6f), Offset(tl.x - grow, tl.y - grow), Size(sz.width + 2 * grow, sz.height + 2 * grow), corner, style = Stroke(2.5f * d))
         }
+        // vidro escuro tingido: verde = maioria pública, roxo = maioria privada; borda com brilho neon
+        val tint = if (mine) Eo.On else if (selected) Eo.Friend else if (p.lvl == 0 || p.pg >= 50) PubColor else Eo.Friend
         drawRoundRect(PlaceFill, tl, sz, corner)
-        if (mine || selected) drawRoundRect((if (mine) Eo.On else Eo.Friend).copy(alpha = 0.22f), Offset(tl.x - 3f * d, tl.y - 3f * d), Size(sz.width + 6f * d, sz.height + 6f * d), CornerRadius(6f * d, 6f * d), style = Stroke(7f * d))   // brilho suave em volta
-        drawRoundRect(if (mine) Eo.On else if (selected) Eo.Friend else if (p.cred) Eo.On else Color(0xFF8FA3B5), tl, sz, corner, style = Stroke((if (mine) 4.5f else if (selected) 3f else 1.5f) * d))
+        drawRoundRect(tint.copy(alpha = 0.13f), tl, sz, corner)
+        drawRoundRect(tint.copy(alpha = if (mine || selected) 0.28f else 0.14f), Offset(tl.x - 3f * d, tl.y - 3f * d), Size(sz.width + 6f * d, sz.height + 6f * d), CornerRadius(7f * d, 7f * d), style = Stroke(7f * d))   // brilho em volta
+        drawRoundRect(tint, tl, sz, corner, style = Stroke((if (mine) 3.5f else if (selected) 3f else 2f) * d))
     }
     if (mine) {                                                          // o lugar em que estou fica marcado, sem dúvida
         val tag = measurer.measure("✓ VOCÊ ESTÁ AQUI", TextStyle(color = Eo.Bg, fontSize = 11.sp))
@@ -141,15 +144,17 @@ internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, max
         drawRoundRect(PlaceFooter, Offset(tx - 4f * d, ty - 1f * d), Size(m.size.width + 8f * d, m.size.height + 2f * d), CornerRadius(5f * d, 5f * d))
         drawText(m, topLeft = Offset(tx, ty))
     } else if (p.name.isNotBlank() && hw >= 22f * d) {
-        val m = measurer.measure(
-            if (p.lvl == 2) "${p.name} · ${p.total}" else p.name, TextStyle(color = PlaceInk, fontSize = if (hw >= 50f * d) 12.sp else 10.sp), overflow = TextOverflow.Ellipsis, maxLines = 1,
-            constraints = Constraints(maxWidth = (2 * hw - 6f * d).toInt().coerceAtLeast(1)),
-        )
-        footer = m.size.height + 3f * d
-        if (footer < sz.height * 0.6f) {
-            drawRect(PlaceFooter, Offset(tl.x + 1f, tl.y + sz.height - footer), Size(sz.width - 2f, footer - 1f))
-            drawText(m, topLeft = Offset(c.x - m.size.width / 2f, tl.y + sz.height - footer + 1.5f * d))
-        } else footer = 0f
+        // etiqueta em pílula no topo do lugar: nome e quantas pessoas
+        val maxW = (2 * hw - 14f * d).toInt().coerceAtLeast(1)
+        val m = measurer.measure(p.name, TextStyle(color = PlaceInk, fontSize = if (hw >= 50f * d) 12.sp else 10.sp), overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = maxW))
+        val cnt = when (p.lvl) { 2 -> "${p.total} pessoas"; 1 -> Geo.FEW_LABEL; else -> "" }
+        val m2 = if (cnt.isNotEmpty() && hh >= 26f * d) measurer.measure(cnt, TextStyle(color = Eo.Text2, fontSize = 9.sp), overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = maxW)) else null
+        val pw = maxOf(m.size.width, m2?.size?.width ?: 0) + 14f * d; val ph0 = m.size.height + (m2?.size?.height ?: 0) + 6f * d
+        val px = c.x - pw / 2f; val py = tl.y + 4f * d
+        drawRoundRect(Color(0xE6101820), Offset(px, py), Size(pw, ph0), CornerRadius(ph0 / 2f, ph0 / 2f))
+        drawRoundRect(PlaceFooter, Offset(px, py), Size(pw, ph0), CornerRadius(ph0 / 2f, ph0 / 2f), style = Stroke(1f * d))
+        drawText(m, topLeft = Offset(c.x - m.size.width / 2f, py + 3f * d))
+        if (m2 != null) drawText(m2, topLeft = Offset(c.x - m2.size.width / 2f, py + 3f * d + m.size.height))
     }
     // pontinhos lá dentro; os que estão dentro do meu raio viram balões (vermelho = oculto), os de fora do raio ficam pontos
     if (crowd && hw >= 14f * d) {
@@ -160,7 +165,7 @@ internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, max
             val ph = phase * 6.2832f * (2 + i % 3) + i * 1.7f            // ciclos inteiros por volta: sem salto quando a fase recomeça
             val loc = Offset(
                 (pd.pos.x + kotlin.math.sin(ph) * wob).coerceIn(tl.x + 4f * d, tl.x + sz.width - 4f * d),
-                (pd.pos.y + kotlin.math.cos(ph + 1.1f) * wob).coerceIn(tl.y + 4f * d, tl.y + sz.height - footer - 4f * d),
+                (pd.pos.y + kotlin.math.cos(ph + 1.1f) * wob).coerceIn(tl.y + 4f * d + sz.height * 0.14f, tl.y + sz.height - footer - 4f * d),
             )
             val pos = rotPt(loc, c, -ang)
             val base = rotPt(pd.pos, c, -ang)
@@ -211,7 +216,7 @@ internal fun placeDots(p: NearPlace, c: Offset, hw: Float, hh: Float, d: Float, 
     val n = minOf(p.dots, 60); if (n <= 0) return emptyList()
     val green = p.greenDots.coerceAtMost(n); val red = n - green
     val skipR = minOf(seenRed, red); val skipG = minOf(seenGreen, green)
-    val x0 = c.x - hw + 5f * d; val w = 2 * hw - 10f * d; val y0 = c.y - hh + 5f * d; val h = (2 * hh - 10f * d) * 0.82f
+    val x0 = c.x - hw + 5f * d; val w = 2 * hw - 10f * d; val y0 = c.y - hh + 5f * d + 2 * hh * 0.16f; val h = (2 * hh - 10f * d) * 0.74f
     val out = ArrayList<PlaceDot>()
     for (i in 0 until n) {
         val isRed = i < red
