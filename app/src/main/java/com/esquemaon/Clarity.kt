@@ -173,26 +173,29 @@ fun MiniBtn(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
 }
 
 /**
- * Interruptor bem declarado: o botão inteiro fica verde (ligado) ou vermelho (desligado), a bolinha desliza de um lado para o
- * outro, o título diz o estado e a linha de baixo diz o que acontece (e o que o toque faz).
+ * Interruptor compacto: toda a pílula fica verde (ligado) ou vermelha (desligado), a bolinha desliza e o título diz o estado.
+ * Responde na hora: o visual muda no toque e só depois confere com o estado de verdade.
  */
 @Composable
 fun ModeSwitch(title: String, hint: String, on: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, onToggle: () -> Unit) {
-    val tone by androidx.compose.animation.animateColorAsState(if (on) Eo.On else Eo.Danger, androidx.compose.animation.core.tween(250), label = "tone")
-    val thumb by androidx.compose.animation.core.animateDpAsState(if (on) 24.dp else 0.dp, androidx.compose.animation.core.tween(250), label = "thumb")
+    var shown by remember(on) { mutableStateOf(on) }
+    androidx.compose.runtime.LaunchedEffect(shown) { if (shown != on) { kotlinx.coroutines.delay(900); shown = on } }   // se o app recusar, volta ao estado real
+    val tone by androidx.compose.animation.animateColorAsState(if (shown) Eo.On else Eo.Danger, androidx.compose.animation.core.tween(140), label = "tone")
+    val thumb by androidx.compose.animation.core.animateDpAsState(if (shown) 18.dp else 0.dp, androidx.compose.animation.core.tween(140), label = "thumb")
     Row(
-        modifier.clip(RoundedCornerShape(16.dp)).background(tone.copy(alpha = 0.16f))
-            .border(BorderStroke(1.5.dp, tone), RoundedCornerShape(16.dp)).clickable(onClick = onToggle).padding(horizontal = 10.dp, vertical = 8.dp),
+        modifier.clip(RoundedCornerShape(14.dp)).background(tone.copy(alpha = 0.12f))
+            .border(BorderStroke(1.dp, tone.copy(alpha = 0.8f)), RoundedCornerShape(14.dp))
+            .clickable { shown = !shown; onToggle() }.padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = tone, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+        Icon(icon, null, tint = tone, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = tone, fontSize = 14.sp, maxLines = 1)
-            Text(hint, color = Eo.Text2, fontSize = 10.sp, maxLines = 2, lineHeight = 12.sp)
+            Text(title, color = Eo.Text, fontSize = 13.sp, maxLines = 1)
+            Text(hint, color = Eo.Text2, fontSize = 10.sp, maxLines = 1)
         }
         Spacer(Modifier.width(6.dp))
-        Box(Modifier.size(width = 54.dp, height = 30.dp).clip(RoundedCornerShape(15.dp)).background(tone)) {
-            Box(Modifier.padding(3.dp).offset(x = thumb).size(24.dp).clip(CircleShape).background(Color.White))
+        Box(Modifier.size(width = 42.dp, height = 24.dp).clip(RoundedCornerShape(12.dp)).background(tone)) {
+            Box(Modifier.padding(3.dp).offset(x = thumb).size(18.dp).clip(CircleShape).background(Color.White))
         }
     }
 }

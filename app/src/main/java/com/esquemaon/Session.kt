@@ -117,7 +117,7 @@ object Session {
         MeshService.start(app)
         MeshHub.start(app, place?.key, e)
         e.visMode = vis.code; e.viewR = viewR; e.myPos = { Places.loc }
-        place?.let { e.enterPlace(Prefs.getBool("show_outside", false) && vis == Vis.VISIVEL) }
+        place?.let { e.enterPlace(Prefs.getBool("show_outside", false)) }
     }
 
     fun goOn(): Boolean {
@@ -142,7 +142,7 @@ object Session {
     fun joinPlace(p: Place, showOutside: Boolean) {
         val e = engine ?: return
         Prefs.putBool("show_outside", showOutside)
-        val fora = showOutside && vis == Vis.VISIVEL
+        val fora = showOutside
         place = p; MeshHub.setPlace(p.key); e.visMode = vis.code; e.enterPlace(fora); tick++
         say("Você entrou em ${p.name.ifBlank { "lugar" }}. " + when {
             fora -> "Quem está fora também vê sua foto."
@@ -161,10 +161,8 @@ object Session {
     }
 
     fun setShowOutside(show: Boolean) {
-        val s = show && vis == Vis.VISIVEL
-        Prefs.putBool("show_outside", s); engine?.setShowOutside(s); tick++
-        if (show && !s) { say("Para aparecer com foto a quem está fora, mude \"Como você aparece\" para \"Visível\" em Ajustes."); return }
-        say(if (s) "Agora quem está do lado de fora também vê sua foto." else "Agora quem está fora vê você só como ponto.")
+        Prefs.putBool("show_outside", show); engine?.setShowOutside(show); tick++
+        say(if (show) "Agora quem está do lado de fora também vê você, e você vê quem está fora." else "Agora só quem está dentro vê você.")
     }
 
     fun leavePlace() {

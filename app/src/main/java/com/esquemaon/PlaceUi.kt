@@ -187,8 +187,8 @@ private fun RadarScreen() {
             // interruptor padrão: ver e ser visto (com foto) ou só ponto (não vê, não é visto)
             val sees = Session.visChosen && Session.vis == Vis.VISIVEL
             ModeSwitch(
-                if (sees) "Ver e ser visto" else "Só ponto: não vê, não é visto",
-                if (sees) "Você aparece com foto e vê a foto de quem também aparece. Toque para virar só um ponto." else "Você é só um ponto sem foto e só vê pontos. Toque para ver e ser visto.",
+                if (sees) "Ver e ser visto" else "Só ponto",
+                if (sees) "Com foto, os dois lados" else "Sem foto: não vê, não é visto",
                 sees, if (sees) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
             ) { if (sees) Session.visMode = Vis.PONTO.code else if (!Prefs.getBool("rule_ok", false)) visDlg = false else Session.visMode = Vis.VISIVEL.code }
         }
@@ -207,13 +207,11 @@ private fun RadarScreen() {
             // dois interruptores: o nome mostra o estado atual e muda ao tocar
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModeSwitch(
-                    if (showOut) "Dentro e fora" else "Só para dentro",
-                    if (showOut) "Quem está fora também vê você. Toque para só dentro." else "Quem está fora não vê você. Toque para dentro e fora.",
+                    if (showOut) "Dentro e fora" else "Só dentro", if (showOut) "Quem está fora também te vê" else "Só quem está aqui te vê",
                     showOut, if (showOut) Icons.Outlined.Visibility else Icons.Outlined.Lock, Modifier.weight(1f),
                 ) { Session.setShowOutside(!showOut) }
                 ModeSwitch(
-                    if (e.photoHidden) "Oculto: não vê, não é visto" else "Ver e ser visto",
-                    if (e.photoHidden) "Ninguém vê você e você não vê ninguém. Toque para voltar." else "Quem está aqui vê você e você vê quem está aqui. Toque para ocultar.",
+                    if (e.photoHidden) "Oculto" else "Ver e ser visto", if (e.photoHidden) "Não vê, não é visto" else "Você vê e é visto",
                     !e.photoHidden, if (e.photoHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, Modifier.weight(1f),
                 ) { Session.setPhotoHidden(!e.photoHidden) }
             }

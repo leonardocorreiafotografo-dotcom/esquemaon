@@ -139,7 +139,7 @@ class Engine(
 
     /** Estou com foto visível para quem está neste grupo? Dentro do lugar, sim para quem está dentro. */
     private fun shownTo(group: Int): Boolean =
-        if (photoHidden && inPlace) false else if (group == Mesh.G_IN) inPlace else visMode == Vis.VISIVEL.code && (!inPlace || showOutside)
+        if (photoHidden && inPlace) false else if (group == Mesh.G_IN) inPlace else if (inPlace) showOutside else visMode == Vis.VISIVEL.code
 
     /** Vejo a foto de [p]? Só se ele aparece com foto e eu também apareço para ele (quem vê é visto). */
     fun seesPhoto(p: Peer): Boolean = visFor(p) && shownTo(groupFor(p))
