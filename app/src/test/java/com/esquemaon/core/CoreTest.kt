@@ -24,11 +24,11 @@ class FiltersTest {
         repeat(600) { stepCrowd(cur, tgt, geo, 0.016) }
         val pts = cur.values.toList()
         for (i in pts.indices) {
-            assertTrue(Math.hypot(pts[i][0], pts[i][1]) >= 2.3, "em cima de mim")
-            for (j in i + 1 until pts.size) assertTrue(Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) >= 1.7, "bolinhas sobrepostas")
+            assertTrue("em cima de mim", Math.hypot(pts[i][0], pts[i][1]) >= 2.3)
+            for (j in i + 1 until pts.size) assertTrue("bolinhas sobrepostas", Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) >= 1.7)
             val pl = NearPlace("x", "x", 0.0, 0.0, 12, 0, w = 30.0, h = 20.0, a = 25.0)
             val (le, ln0) = toLocal(pl, pts[i][0], pts[i][1])
-            assertTrue(Math.abs(le) <= 15.0 && Math.abs(ln0) <= 10.0, "saiu do retângulo")
+            assertTrue("saiu do retângulo", Math.abs(le) <= 15.0 && Math.abs(ln0) <= 10.0)
         }
     }
 
