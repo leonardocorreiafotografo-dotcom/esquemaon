@@ -34,7 +34,7 @@ object Places {
     /** Simulador de aglomeração: mostra lugares e pessoas de mentira ao redor, para ver o app cheio. */
     var sim by mutableStateOf(false)
         private set
-    fun setSim(on: Boolean) {
+    fun toggleSim(on: Boolean) {
         sim = on
         if (on) { SimBots.start(); if (Session.vis != com.esquemaon.core.Vis.VISIVEL) Session.say("Simulador ligado. Para ver as fotos e mandar esquema, mude \"Como você aparece\" para Visível em Ajustes.") }
         else SimBots.stop()

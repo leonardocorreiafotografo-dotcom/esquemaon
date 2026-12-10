@@ -31,7 +31,7 @@ fun SimBanner(modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("SIMULADOR LIGADO: pessoas e fotos fictícias. Mande esquema e veja o que acontece", color = Eo.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
-        Text("DESLIGAR", color = Eo.Text, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Places.setSim(false) }.padding(horizontal = 8.dp, vertical = 4.dp))
+        Text("DESLIGAR", color = Eo.Text, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { Places.toggleSim(false) }.padding(horizontal = 8.dp, vertical = 4.dp))
     }
 }
 
