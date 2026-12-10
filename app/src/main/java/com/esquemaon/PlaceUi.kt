@@ -189,8 +189,8 @@ private fun RadarScreen() {
             ModeSwitch(
                 if (sees) "Ver e ser visto" else "Só ponto",
                 if (sees) "Com foto, os dois lados" else "Sem foto: não vê, não é visto",
-                sees, if (sees) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-            ) { if (sees) Session.visMode = Vis.PONTO.code else if (!Prefs.getBool("rule_ok", false)) visDlg = false else Session.visMode = Vis.VISIVEL.code }
+                sees, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            ) { want -> if (!want) Session.visMode = Vis.PONTO.code else if (!Prefs.getBool("rule_ok", false)) visDlg = false else Session.visMode = Vis.VISIVEL.code }
         }
         if (!on && !Session.offToday()) ReadyChecklist(ctx, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         if (place != null) {
@@ -208,12 +208,12 @@ private fun RadarScreen() {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModeSwitch(
                     if (showOut) "Dentro e fora" else "Só dentro", if (showOut) "Quem está fora também te vê" else "Só quem está aqui te vê",
-                    showOut, if (showOut) Icons.Outlined.Visibility else Icons.Outlined.Lock, Modifier.weight(1f),
-                ) { Session.setShowOutside(!showOut) }
+                    showOut, Modifier.weight(1f),
+                ) { want -> if (want != e.showOutside) Session.setShowOutside(want) }
                 ModeSwitch(
                     if (e.photoHidden) "Oculto" else "Ver e ser visto", if (e.photoHidden) "Não vê, não é visto" else "Você vê e é visto",
-                    !e.photoHidden, if (e.photoHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, Modifier.weight(1f),
-                ) { Session.setPhotoHidden(!e.photoHidden) }
+                    !e.photoHidden, Modifier.weight(1f),
+                ) { want -> if (want == e.photoHidden) Session.setPhotoHidden(!want) }
             }
         }
         if (showFilter && on) FilterBar(filter) { filter = it }

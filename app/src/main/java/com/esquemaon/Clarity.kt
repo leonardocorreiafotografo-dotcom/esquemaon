@@ -13,9 +13,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -172,23 +172,56 @@ fun MiniBtn(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
     }
 }
 
+/** Olho que anima: aberto e verde (sem corte) ou fechado e vermelho (com o corte riscando por cima). */
+@Composable
+fun EyeToggleIcon(open: Boolean, tint: Color, modifier: Modifier = Modifier) {
+    val cut by androidx.compose.animation.core.animateFloatAsState(if (open) 0f else 1f, androidx.compose.animation.core.tween(160), label = "cut")
+    androidx.compose.foundation.Canvas(modifier.size(22.dp)) {
+        val w = size.width; val h = size.height; val sw = w * 0.1f
+        val eye = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.04f, h * 0.5f)
+            cubicTo(w * 0.28f, h * 0.12f, w * 0.72f, h * 0.12f, w * 0.96f, h * 0.5f)
+            cubicTo(w * 0.72f, h * 0.88f, w * 0.28f, h * 0.88f, w * 0.04f, h * 0.5f)
+            close()
+        }
+        drawPath(eye, tint, style = androidx.compose.ui.graphics.drawscope.Stroke(sw, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        drawCircle(tint, w * 0.15f, androidx.compose.ui.geometry.Offset(w / 2f, h / 2f))
+        if (cut > 0.01f) {
+            val a = androidx.compose.ui.geometry.Offset(w * 0.14f, h * 0.1f); val b = androidx.compose.ui.geometry.Offset(w * 0.86f, h * 0.9f)
+            val e = androidx.compose.ui.geometry.Offset(a.x + (b.x - a.x) * cut, a.y + (b.y - a.y) * cut)
+            drawLine(Eo.Bg, a, e, strokeWidth = sw * 2.6f, cap = androidx.compose.ui.graphics.StrokeCap.Round)   // vão em volta do corte
+            drawLine(tint, a, e, strokeWidth = sw, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        }
+    }
+}
+
 /**
- * Interruptor compacto: toda a pílula fica verde (ligado) ou vermelha (desligado), a bolinha desliza e o título diz o estado.
- * Responde na hora: o visual muda no toque e só depois confere com o estado de verdade.
+ * Interruptor compacto e instantâneo: a pílula fica verde (olho aberto) ou vermelha (olho cortado), a bolinha desliza e o
+ * título diz o estado. O visual muda no mesmo toque; o trabalho de verdade ([onChange]) roda logo depois e, em toques
+ * rápidos, só o último estado vale.
  */
 @Composable
-fun ModeSwitch(title: String, hint: String, on: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+fun ModeSwitch(title: String, hint: String, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     var shown by remember(on) { mutableStateOf(on) }
-    androidx.compose.runtime.LaunchedEffect(shown) { if (shown != on) { kotlinx.coroutines.delay(900); shown = on } }   // se o app recusar, volta ao estado real
-    val tone by androidx.compose.animation.animateColorAsState(if (shown) Eo.On else Eo.Danger, androidx.compose.animation.core.tween(140), label = "tone")
-    val thumb by androidx.compose.animation.core.animateDpAsState(if (shown) 18.dp else 0.dp, androidx.compose.animation.core.tween(140), label = "thumb")
+    val realOn by rememberUpdatedState(on)
+    val change by rememberUpdatedState(onChange)
+    val scope = rememberCoroutineScope()
+    val pending = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+    androidx.compose.runtime.LaunchedEffect(shown, on) { if (shown != on) { kotlinx.coroutines.delay(1500); shown = on } }   // se o app recusar, volta ao estado real
+    val tone by androidx.compose.animation.animateColorAsState(if (shown) Eo.On else Eo.Danger, androidx.compose.animation.core.tween(120), label = "tone")
+    val thumb by androidx.compose.animation.core.animateDpAsState(if (shown) 18.dp else 0.dp, androidx.compose.animation.core.tween(120), label = "thumb")
     Row(
         modifier.clip(RoundedCornerShape(14.dp)).background(tone.copy(alpha = 0.12f))
             .border(BorderStroke(1.dp, tone.copy(alpha = 0.8f)), RoundedCornerShape(14.dp))
-            .clickable { shown = !shown; onToggle() }.padding(horizontal = 10.dp, vertical = 6.dp),
+            .clickable {
+                shown = !shown
+                val want = shown
+                pending[0]?.cancel()
+                pending[0] = scope.launch { kotlinx.coroutines.delay(80); if (want != realOn) change(want) }
+            }.padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = tone, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+        EyeToggleIcon(shown, tone); Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = Eo.Text, fontSize = 13.sp, maxLines = 1)
             Text(hint, color = Eo.Text2, fontSize = 10.sp, maxLines = 1)
