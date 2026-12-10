@@ -243,18 +243,21 @@ class Engine(
             if (dv == me.dv) return                                     // eu mesmo com apelido interno antigo
             peers.values.removeAll { it.dv == dv && it.pseudo != p }    // o mesmo aparelho que trocou de apelido interno
         }
-        val card = CardInfo(p, Kind.of(j.optInt("k")), Gender.of(j.optInt("g")), AgeBand.of(j.optInt("a")), Intent.of(j.optInt("i")))
+        val full = j.optInt("ph", 1) == 1
         val pe = peers[p]
+        // ponto (sem foto) só traz o básico; não pode apagar a ficha completa que veio pelo outro grupo
+        val card = CardInfo(p, Kind.of(j.optInt("k")), Gender.of(j.optInt("g")), AgeBand.of(j.optInt("a")), if (full || pe == null) Intent.of(j.optInt("i")) else pe.card.intent)
         if (pe == null) peers[p] = Peer(p, card, j.optString("f"), j.optString("pk"), j.optString("c"), j.optInt("m", 1), clock.now())
-        else { pe.card = card; pe.phrase = j.optString("f"); pe.pk = j.optString("pk"); pe.coupleId = j.optString("c"); pe.member = j.optInt("m", 1); pe.seenAt = clock.now() }
+        else if (full) { pe.card = card; pe.phrase = j.optString("f"); pe.pk = j.optString("pk"); pe.coupleId = j.optString("c"); pe.member = j.optInt("m", 1); pe.seenAt = clock.now() }
+        else { pe.card = card; pe.seenAt = clock.now() }
         val x = peers[p]!!
         if (group == Mesh.G_IN) x.inAt = clock.now() else x.outAt = clock.now()
         x.inside = j.optInt("in") == 1
         val ph = j.optInt("ph", 1) == 1                                 // versões antigas não mandam: contam como visíveis
         if (group == Mesh.G_IN) x.visIn = ph else x.visOut = ph
         x.viewR = j.optInt("vr", Vis.R_MAX).coerceIn(Vis.R_MIN, Vis.R_MAX)
-        if (!visFor(x)) { x.thumb = null; x.photos.clear() }          // virou ponto: some a foto que eu tinha
-        x.nick = j.optString("nk")
+        if (!visFor(x)) { x.thumb = null; x.photos.clear(); x.nick = "" }          // virou ponto: some a foto que eu tinha
+        if (full) x.nick = j.optString("nk")
         x.dv = dv
         if (j.has("bx") && j.has("by")) { x.lat = j.optString("bx").toDoubleOrNull() ?: Double.NaN; x.lng = j.optString("by").toDoubleOrNull() ?: Double.NaN }
         if (visible && x.thumb == null && seesPhoto(x) && Filters.visibleInGrid(me.interests, GridFilter(), card)) askPhotos(x, false)
