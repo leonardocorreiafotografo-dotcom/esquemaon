@@ -152,11 +152,11 @@ internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, max
     }
     // pontinhos lá dentro; os que estão dentro do meu raio viram balões (vermelho = oculto), os de fora do raio ficam pontos
     if (crowd && hw >= 14f * d) {
-        val wob = minOf(sz.width, sz.height) * 0.05f                     // cada um vagueia devagar: nunca é a posição exata de ninguém
+        val wob = maxOf(minOf(sz.width, sz.height) * 0.11f, 5f * d)     // cada um vagueia: nunca é a posição exata de ninguém, e dá para ver que se mexem
         val dots = placeDots(p, c, hw, hh, d, seenRed, seenGreen)
         val r = (sqrt(sz.width * sz.height / maxOf(1, dots.size)) * 0.22f).coerceIn(1.6f * d, 3.4f * d)
         dots.forEachIndexed { i, pd ->
-            val ph = phase * 6.2832f + i * 1.7f
+            val ph = phase * 6.2832f * (2 + i % 3) + i * 1.7f            // ciclos inteiros por volta: sem salto quando a fase recomeça
             val loc = Offset(
                 (pd.pos.x + kotlin.math.sin(ph) * wob).coerceIn(tl.x + 4f * d, tl.x + sz.width - 4f * d),
                 (pd.pos.y + kotlin.math.cos(ph + 1.1f) * wob).coerceIn(tl.y + 4f * d, tl.y + sz.height - footer - 4f * d),
@@ -472,6 +472,10 @@ internal fun LocalRadar(
             val sz = if (collide) avIn else av
             val couple = p.coupleId.isNotEmpty()
             when {
+                // eu estou dentro e só para quem está dentro: quem está fora aparece com a foto coberta por uma faixa (quem vê é visto)
+                eng != null && eng.inPlace && !eng.showOutside && !inside && close -> Canvas(Modifier.offset { IntOffset((o.x - (sz / 2).toPx()).roundToInt(), (o.y - (sz / 2).toPx()).roundToInt()) }.size(sz)) {
+                    drawBalloon(Offset(size.width / 2f, size.height / 2f), size.width / 2f - 2f, true)
+                }
                 // dentro de um lugar e sem aceitar ser visto de fora: balão vermelho com faixa, sem foto
                 inside && !inMode && !p.vis -> Canvas(Modifier.offset { IntOffset((o.x - 12.dp.toPx()).roundToInt(), (o.y - 12.dp.toPx()).roundToInt()) }.size(24.dp)) {
                     drawBalloon(Offset(size.width / 2f, size.height / 2f), size.width / 2f - 1f, true)
