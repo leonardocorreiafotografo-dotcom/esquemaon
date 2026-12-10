@@ -37,7 +37,9 @@ class Peer(val pseudo: String, var card: CardInfo, var phrase: String, var pk: S
     var outAt = 0L                 // última vez visto pelo grupo de fora
     var inAt = 0L                  // última vez visto pelo grupo de dentro do lugar
     var inside = false             // avisou que está dentro de um lugar (e liberou ser visto de fora)
-    var vis = true                 // aparece com foto (fora de um lugar só quem escolheu "Visível"); falso = ponto sem foto
+    var visIn = false              // aparece com foto para quem está dentro do mesmo lugar (mensagem do grupo de dentro)
+    var visOut = true              // aparece com foto para quem está fora (grupo de fora); falso = ponto sem foto
+    val vis: Boolean get() = visOut
     var viewR = Vis.R_MAX          // alcance de visão que a pessoa escolheu (50 ou 100 m)
     var lat = Double.NaN           // posição BORRADA que a pessoa mandou (nunca o ponto exato); NaN = não mandou
     var lng = Double.NaN
@@ -124,7 +126,8 @@ class Engine(
         if (group == Mesh.G_IN) inPlace else visMode == Vis.VISIVEL.code && (!inPlace || showOutside)
 
     /** Vejo a foto de [p]? Só se ele aparece com foto e eu também apareço para ele (quem vê é visto). */
-    fun seesPhoto(p: Peer): Boolean = p.vis && shownTo(groupFor(p))
+    fun seesPhoto(p: Peer): Boolean = visFor(p) && shownTo(groupFor(p))
+    private fun visFor(p: Peer): Boolean = if (isInside(p)) p.visIn else p.visOut
 
     /** Visto agora pelo grupo de dentro do lugar (só quando eu também estou dentro). */
     fun isInside(p: Peer): Boolean = inPlace && clock.now() - p.inAt < PRESENT_MS
@@ -247,9 +250,10 @@ class Engine(
         val x = peers[p]!!
         if (group == Mesh.G_IN) x.inAt = clock.now() else x.outAt = clock.now()
         x.inside = j.optInt("in") == 1
-        x.vis = j.optInt("ph", 1) == 1                                  // versões antigas não mandam: contam como visíveis
+        val ph = j.optInt("ph", 1) == 1                                 // versões antigas não mandam: contam como visíveis
+        if (group == Mesh.G_IN) x.visIn = ph else x.visOut = ph
         x.viewR = j.optInt("vr", Vis.R_MAX).coerceIn(Vis.R_MIN, Vis.R_MAX)
-        if (!x.vis) { x.thumb = null; x.photos.clear() }               // virou ponto: some a foto que eu tinha
+        if (!visFor(x)) { x.thumb = null; x.photos.clear() }          // virou ponto: some a foto que eu tinha
         x.nick = j.optString("nk")
         x.dv = dv
         if (j.has("bx") && j.has("by")) { x.lat = j.optString("bx").toDoubleOrNull() ?: Double.NaN; x.lng = j.optString("by").toDoubleOrNull() ?: Double.NaN }
@@ -337,7 +341,7 @@ class Engine(
     private fun onInterest(from: Peer, j: JSONObject) {
         if (role != null) return
         if (clock.now() - from.seenAt > PROXIMITY_MS) return        // quem não vejo agora não pode me chamar
-        if (!from.vis || !shownTo(groupFor(from))) return            // sem foto, sem esquema (de nenhum dos lados)
+        if (!seesPhoto(from)) return            // sem foto, sem esquema (de nenhum dos lados)
         val wait = j.optInt("w", 5)
         if (wait !in Rules.WAITS_MIN) return
         val via = j.optString("via").ifEmpty { null }

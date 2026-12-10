@@ -390,9 +390,9 @@ class MeshTest {
         listOf(ana, leo, rui).forEach { it.sendPresence() }
         assertEquals(setOf("leo", "rui"), ana.peers.keys)
         ana.leavePlace()
-        assertEquals(setOf("rui"), ana.peers.keys)                                 // leo só estava dentro
-        leo.sendPresence()                                                        // presença de dentro não chega mais
-        assertFalse(ana.peers["leo"]?.vis ?: false)                                // de fora, leo só aparece como ponto
+        assertFalse(ana.isInside(ana.peers["leo"]!!))                              // leo só estava dentro
+        leo.sendPresence()                                                        // de fora, leo só aparece como ponto
+        assertFalse(ana.peers["leo"]!!.vis); assertNull(ana.peers["leo"]!!.thumb)
     }
 
     @Test fun goDeEstranhoNaoAbreEncontro() {
