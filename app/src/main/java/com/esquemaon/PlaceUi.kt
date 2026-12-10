@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.BluetoothDisabled
@@ -193,8 +194,12 @@ private fun RadarScreen() {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text("✓ DENTRO", color = Eo.On, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                if (Session.vis == Vis.VISIVEL) MiniBtn(if (showOut) "Só dentro" else "Também fora", if (showOut) Icons.Outlined.Lock else Icons.Outlined.Visibility) { Session.setShowOutside(!showOut) }
                 MiniBtn("Sair", Icons.Outlined.Close) { Session.leavePlace() }
+            }
+            // dois interruptores: o nome mostra o estado atual e muda ao tocar
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModeSwitch(if (showOut) "Para dentro e fora" else "Só para dentro", showOut, if (showOut) Icons.Outlined.Visibility else Icons.Outlined.Lock, Modifier.weight(1f)) { Session.setShowOutside(!showOut) }
+                ModeSwitch(if (e.photoHidden) "Foto oculta" else "Foto visível", !e.photoHidden, if (e.photoHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, Modifier.weight(1f)) { Session.setPhotoHidden(!e.photoHidden) }
             }
         }
         if (place == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -204,7 +209,7 @@ private fun RadarScreen() {
 
         val people = if (on) e.grid(filter) else e.present()
         Box(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
-            LocalRadar(place, people, !on, onOpen = { open = it.pseudo }, selfThumb = ProfileStore.thumb(ctx), selfOn = on, onSelf = { Session.goTab = 2 })
+            LocalRadar(place, people, !on, onOpen = { if (e.photoHidden) Session.say(HIDDEN_MSG) else open = it.pseudo }, selfThumb = ProfileStore.thumb(ctx), selfOn = on, onSelf = { Session.goTab = 2 })
             if (!on) Text(
                 if (people.isEmpty()) "Radar ligado. Aperte \"Ficar ON\" para aparecer e ver as fotos de quem estiver por perto."
                 else "Aperte \"Ficar ON\" para ver as fotos.", color = Eo.Text2, fontSize = 14.sp,
@@ -215,7 +220,8 @@ private fun RadarScreen() {
                 else "Ainda não tem ninguém por perto. Que tal ver \"Onde está rolando\" e ir para um lugar movimentado?",
                 color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp, start = 32.dp, end = 32.dp))
         }
-        if (place != null) InsideStrip(people.filter { e.isInside(it) && e.seesPhoto(it) }) { open = it.pseudo }
+        if (place != null && e.photoHidden) Text("Foto oculta: você não vê as fotos nem abre perfis de quem está aqui.", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+        else if (place != null) InsideStrip(people.filter { e.isInside(it) && e.seesPhoto(it) }) { open = it.pseudo }
         else Legend()
         if (on) {
             val nIn = e.inbox.visible().size + e.intros.pending().size
@@ -402,7 +408,7 @@ fun InboxContent(full: Boolean) {
             val left = inc.waitMs - Rules.RECEIVER_MARGIN_MS - (now - inc.receivedAt)
             EoCard(elevated = true) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clickable { view = inc.id }) { Avatar(p?.thumb, p?.nick ?: "?", 64.dp, if (inc.viaFriend != null) Eo.Friend else Eo.On) }
+                    Box(Modifier.clickable { if (Session.engine?.photoHidden == true) Session.say(HIDDEN_MSG) else view = inc.id }) { Avatar(p?.thumb, p?.nick ?: "?", 64.dp, if (inc.viaFriend != null) Eo.Friend else Eo.On) }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text("${p?.nick ?: "Alguém"} · ${p?.card?.age?.label ?: ""}", color = Eo.Text, fontSize = 15.sp)
@@ -421,7 +427,7 @@ fun InboxContent(full: Boolean) {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     EoButton("Quero conhecer", { accept(ctx, inc.id) }, icon = Icons.Outlined.Check)
-                    EoGhostButton("Ver perfil", { view = inc.id })
+                    EoGhostButton("Ver perfil", { if (Session.engine?.photoHidden == true) Session.say(HIDDEN_MSG) else view = inc.id })
                 }
                 Spacer(Modifier.height(6.dp))
                 Row {
@@ -587,3 +593,5 @@ fun JoinPlaceDialog(pl: Place, onClose: () -> Unit) {
         }
     }
 }
+
+internal const val HIDDEN_MSG = "Com a foto oculta você também não abre perfis. Ligue \"Foto visível\" para ver."

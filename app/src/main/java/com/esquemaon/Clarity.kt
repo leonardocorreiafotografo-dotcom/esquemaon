@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -166,6 +167,19 @@ fun MiniBtn(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, null, tint = Eo.Text, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text(text, color = Eo.Text, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+/** Interruptor com o nome do estado atual: tocar liga/desliga e o nome muda. */
+@Composable
+fun ModeSwitch(label: String, checked: Boolean, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+    Row(
+        modifier.clip(RoundedCornerShape(16.dp)).background(Eo.Elev).clickable(onClick = onToggle).padding(start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = if (checked) Eo.On else Eo.Text2, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp))
+        Text(label, color = Eo.Text, fontSize = 12.sp, maxLines = 2, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = { onToggle() })
     }
 }
 

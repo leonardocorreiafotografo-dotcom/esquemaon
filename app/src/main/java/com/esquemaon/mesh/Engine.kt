@@ -84,6 +84,9 @@ class Engine(
     /** Estou dentro de um lugar (entrei pelo QR ou pelo ponto do lugar). */
     var inPlace = false
         private set
+    /** Dentro do lugar: escondi minha foto de todos (dentro e fora). Vale a regra: quem se oculta também não vê fotos nem perfis. */
+    var photoHidden = false
+        private set
     /** Dentro do lugar: também apareço para quem está do lado de fora? (falso = só quem está dentro me vê) */
     var showOutside = false
         private set
@@ -136,7 +139,7 @@ class Engine(
 
     /** Estou com foto visível para quem está neste grupo? Dentro do lugar, sim para quem está dentro. */
     private fun shownTo(group: Int): Boolean =
-        if (group == Mesh.G_IN) inPlace else visMode == Vis.VISIVEL.code && (!inPlace || showOutside)
+        if (photoHidden && inPlace) false else if (group == Mesh.G_IN) inPlace else visMode == Vis.VISIVEL.code && (!inPlace || showOutside)
 
     /** Vejo a foto de [p]? Só se ele aparece com foto e eu também apareço para ele (quem vê é visto). */
     fun seesPhoto(p: Peer): Boolean = visFor(p) && shownTo(groupFor(p))
@@ -154,11 +157,18 @@ class Engine(
     /** Entrar no lugar. [show]: também aparecer para quem está do lado de fora. */
     fun enterPlace(show: Boolean) { inPlace = true; showOutside = show; sendPresence(); onChange() }
 
+    /** Esconde (ou mostra de novo) minha foto de todos. Escondida, eu também deixo de ver fotos e perfis. */
+    fun setPhotoHidden(hide: Boolean) {
+        if (!inPlace) return
+        photoHidden = hide
+        if (hide) peers.values.forEach { it.thumb = null; it.photos.clear(); it.parts.clear() }
+        sendPresence(); onChange()
+    }
     fun setShowOutside(show: Boolean) { if (!inPlace) return; showOutside = show; sendPresence(); onChange() }
 
     /** Sair do lugar: quem eu só via lá dentro some; o radar de fora continua. */
     fun leavePlace() {
-        inPlace = false; showOutside = false
+        inPlace = false; showOutside = false; photoHidden = false
         val now = clock.now()
         peers.values.removeAll { now - it.outAt > PRESENT_MS }
         peers.values.forEach { it.inAt = 0L }
@@ -209,7 +219,10 @@ class Engine(
         fun dot(inside: Boolean) = JSONObject()
             .put("p", me.pseudo).put("k", me.kind.code).put("g", me.gender.code).put("a", me.age.code)
             .put("dv", me.dv).put("in", if (inside) 1 else 0).put("ph", 0).put("vr", viewR).also { putPos(it, pos) }
-        if (inPlace) {
+        if (inPlace && photoHidden) {
+            wire.send(Mesh.T_PRES, dot(true), ephemeral = true, group = Mesh.G_IN)
+            wire.send(Mesh.T_PRES, dot(true), ephemeral = true, group = Mesh.G_OUT)
+        } else if (inPlace) {
             wire.send(Mesh.T_PRES, full(true), ephemeral = true, group = Mesh.G_IN)
             wire.send(Mesh.T_PRES, if (showOutside) full(true) else dot(true), ephemeral = true, group = Mesh.G_OUT)
         } else wire.send(Mesh.T_PRES, if (visMode == Vis.VISIVEL.code) full(false) else dot(false), ephemeral = true, group = Mesh.G_OUT)

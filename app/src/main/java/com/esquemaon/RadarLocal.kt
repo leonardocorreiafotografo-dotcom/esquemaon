@@ -473,7 +473,7 @@ internal fun LocalRadar(
             val couple = p.coupleId.isNotEmpty()
             when {
                 // eu estou dentro e só para quem está dentro: quem está fora aparece com a foto coberta por uma faixa (quem vê é visto)
-                eng != null && eng.inPlace && !eng.showOutside && !inside && close -> Canvas(Modifier.offset { IntOffset((o.x - (sz / 2).toPx()).roundToInt(), (o.y - (sz / 2).toPx()).roundToInt()) }.size(sz)) {
+                eng != null && eng.inPlace && (eng.photoHidden || (!eng.showOutside && !inside)) && close -> Canvas(Modifier.offset { val q = now(); IntOffset((q.x - (sz / 2).toPx()).roundToInt(), (q.y - (sz / 2).toPx()).roundToInt()) }.size(sz)) {
                     drawBalloon(Offset(this.size.width / 2f, this.size.height / 2f), this.size.width / 2f - 2f, true)
                 }
                 // dentro de um lugar e sem aceitar ser visto de fora: balão vermelho com faixa, sem foto

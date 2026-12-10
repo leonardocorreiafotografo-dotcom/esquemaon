@@ -384,6 +384,23 @@ class MeshTest {
         assertNull(rui.peers["ana"]!!.thumb)
     }
 
+    @Test fun fotoOcultaDentroDoLugarEscondeDeTodosEImpedeVer() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.enterPlace(false); leo.enterPlace(false)
+        ana.sendPresence(); leo.sendPresence()
+        assertTrue(ana.seesPhoto(ana.peers["leo"]!!) && leo.seesPhoto(leo.peers["ana"]!!))      // dentro, todos se veem
+        ana.setPhotoHidden(true)
+        assertTrue(ana.photoHidden)
+        assertFalse(leo.seesPhoto(leo.peers["ana"]!!)); assertNull(leo.peers["ana"]!!.thumb)  // oculta de quem está dentro também
+        assertFalse(ana.seesPhoto(ana.peers["leo"]!!)); assertNull(ana.peers["leo"]!!.thumb)  // e quem se oculta não vê foto de ninguém
+        ana.setPhotoHidden(false); leo.sendPresence()
+        assertTrue(leo.seesPhoto(leo.peers["ana"]!!) && ana.seesPhoto(ana.peers["leo"]!!))
+        ana.setPhotoHidden(true); ana.leavePlace()
+        assertFalse(ana.photoHidden)                                                          // sair do lugar desliga
+    }
+
     @Test fun noLugarAbertoQuemEstaForaTambemVe() {
         val clk = Clk(); val net = Net(MeshCrypto("n"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)

@@ -154,6 +154,12 @@ object Session {
     /** Aviso curto na tela: toda ação mostra o que aconteceu. */
     fun say(msg: String) { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() }
 
+    /** Foto oculta dentro do lugar: ninguém me vê com foto, e eu também não vejo fotos nem abro perfis. */
+    fun setPhotoHidden(hide: Boolean) {
+        engine?.setPhotoHidden(hide); tick++
+        say(if (hide) "Foto oculta para todos. Você também não vê fotos nem abre perfis enquanto estiver oculto." else "Foto visível de novo: quem pode te ver volta a ver sua foto.")
+    }
+
     fun setShowOutside(show: Boolean) {
         val s = show && vis == Vis.VISIVEL
         Prefs.putBool("show_outside", s); engine?.setShowOutside(s); tick++
