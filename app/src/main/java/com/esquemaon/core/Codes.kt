@@ -59,9 +59,9 @@ object MeetColor {
 
 /** Quem pode me ver no radar. Vale em qualquer lugar, dentro ou fora de um lugar. */
 enum class Vis(val code: Int, val title: String, val desc: String) {
-    CHOSEN(0, "Só quem eu escolho", "Você vê todo mundo por perto, mas ninguém vê você. Sua foto só chega a quem você chamar."),
-    PLACE(1, "Quem está no mesmo lugar", "Você só aparece para quem está dentro do mesmo lugar que você. Fora de um lugar, fica invisível."),
-    ALL(2, "Todo mundo perto", "Quem estiver no radar a até 100 m vê sua foto.");
+    CHOSEN(0, "Só quem eu escolho", "Como na festa: você olha o salão inteiro sem ser visto. Quando alguém te interessar, o app vai até a pessoa por você, como aquela amiga que chegava e fazia o esquema. Sua foto só aparece para quem você chamar."),
+    PLACE(1, "Quem está no mesmo lugar", "Quem está na mesma festa ou lugar que você pode te ver, como na pista. Fora de um lugar você some do radar. Bom para quem quer ser notado só por quem está ali."),
+    ALL(2, "Todo mundo perto", "Vitrine: qualquer pessoa no radar a até 100 m vê sua foto, mesmo antes de você chegar a um lugar. Mais chance de ser chamado(a), menos controle sobre quem te vê.");
     companion object { fun of(c: Int): Vis? = entries.firstOrNull { it.code == c } }
 }
 

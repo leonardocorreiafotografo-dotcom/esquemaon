@@ -41,7 +41,7 @@ fun VisDialog(first: Boolean, onDone: () -> Unit) {
     Dialog(onDismissRequest = { if (!first) onDone() }) {
         EoCard {
             Text("Quem pode te ver?", color = Eo.Text, fontSize = 20.sp)
-            Text("Todo mundo aqui quer se relacionar. Vai de um papo, uma dança, uma aventura de noite… ou algo a mais. Sem pressão: você escolhe o ritmo.", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
+            Text("Lembra de ver alguém interessante na festa e pedir para uma amiga ir lá fazer o esquema? O app é essa amiga. Aqui você escolhe o quanto quer ser visto(a) antes de alguém aceitar o seu chamado. Todo mundo aqui quer se relacionar: pode ser um papo, uma dança ou algo a mais, sem pressão.", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
             Vis.entries.forEach { v ->
                 val on = sel == v.code
                 Column(
