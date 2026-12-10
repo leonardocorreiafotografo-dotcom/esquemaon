@@ -177,29 +177,24 @@ private fun RadarScreen() {
                 IconButton(modifier = Modifier.size(40.dp), onClick = { hostOpen = true }) { Icon(Icons.Outlined.Storefront, "Sou o lugar", tint = Eo.Text2) }
             } else IconButton(modifier = Modifier.size(40.dp), onClick = { Session.leavePlace() }) { Icon(Icons.Outlined.Close, "Sair do lugar", tint = Eo.Text2) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        if (place == null || !on) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
             if (on) EoGhostButton("ON · Visível no local", { Session.goOff() }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Check)
             else if (Session.offToday()) EoGhostButton("Você saiu do radar hoje · volta às 06:00", { }, Modifier.fillMaxWidth(), enabled = false)
             else EoButton("Ficar ON", { tryOn() }, Modifier.fillMaxWidth())
         }
-        VisChip(on, place != null, Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) { visDlg = false }
+        if (place == null) VisChip(on, false, Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) { visDlg = false }
         if (!on && !Session.offToday()) ReadyChecklist(ctx, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         if (place != null) {
             val showOut = e.showOutside
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp))
-                    .background(Eo.On.copy(alpha = 0.16f)).border(BorderStroke(1.5.dp, Eo.On), RoundedCornerShape(16.dp)).padding(12.dp),
+            // faixa compacta: a tela fica para o radar
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp).clip(RoundedCornerShape(14.dp))
+                    .background(Eo.On.copy(alpha = 0.16f)).border(BorderStroke(1.5.dp, Eo.On), RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("✓ Você está DENTRO de ${place.name.ifBlank { "lugar" }}", color = Eo.On, fontSize = 15.sp)
-                Text(
-                    if (showOut) "Dentro todos se veem. Quem está do lado de fora também vê sua foto, com a marca de que você está dentro."
-                    else "Dentro todos se veem com foto. Quem está do lado de fora vê você apenas como um ponto sem nome.",
-                    color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (Session.vis == Vis.VISIVEL) EoGhostButton(if (showOut) "Mostrar só dentro" else "Mostrar também fora", { Session.setShowOutside(!showOut) }, Modifier.weight(1f), icon = if (showOut) Icons.Outlined.Lock else Icons.Outlined.Visibility)
-                    EoGhostButton("Sair do lugar", { Session.leavePlace() }, Modifier.weight(1f), icon = Icons.Outlined.Close)
-                }
+                Text("✓ DENTRO", color = Eo.On, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                if (Session.vis == Vis.VISIVEL) MiniBtn(if (showOut) "Só dentro" else "Também fora", if (showOut) Icons.Outlined.Lock else Icons.Outlined.Visibility) { Session.setShowOutside(!showOut) }
+                MiniBtn("Sair", Icons.Outlined.Close) { Session.leavePlace() }
             }
         }
         if (place == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -220,7 +215,8 @@ private fun RadarScreen() {
                 else "Ainda não tem ninguém por perto. Que tal ver \"Onde está rolando\" e ir para um lugar movimentado?",
                 color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp, start = 32.dp, end = 32.dp))
         }
-        Legend()
+        if (place != null) InsideStrip(people.filter { e.isInside(it) && e.seesPhoto(it) }) { open = it.pseudo }
+        else Legend()
         if (on) {
             val nIn = e.inbox.visible().size + e.intros.pending().size
             val nOut = e.sender.activeCount()

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -153,6 +154,34 @@ fun GlossaryDialog(onClose: () -> Unit) {
             ).forEach { Text("• $it", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp)) }
             Spacer(Modifier.height(8.dp))
             EoButton("Entendi", onClose)
+        }
+    }
+}
+
+/** Botão pequeno em texto, para faixas compactas. */
+@Composable
+fun MiniBtn(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(16.dp)).background(Eo.Elev).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Eo.Text, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(4.dp)); Text(text, color = Eo.Text, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+/** Quem está dentro do lugar agora: fotos com o contorno verde do lugar. Toque para abrir o perfil. */
+@Composable
+fun InsideStrip(list: List<com.esquemaon.mesh.Peer>, onOpen: (com.esquemaon.mesh.Peer) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Text(if (list.isEmpty()) "Ninguém mais aqui dentro ainda." else "Dentro agora (${list.size})", color = Eo.On, fontSize = 12.sp)
+        if (list.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+            items(list.size) { i ->
+                val p = list[i]
+                Column(Modifier.clickable { onOpen(p) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Avatar(p.thumb, p.nick.ifBlank { "?" }, 52.dp, ring = Eo.On, ringWidth = 3.dp)
+                    Text(p.nick.ifBlank { "?" }, color = Eo.Text2, fontSize = 10.sp, maxLines = 1, modifier = Modifier.widthIn(max = 56.dp))
+                }
+            }
         }
     }
 }

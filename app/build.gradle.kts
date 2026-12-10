@@ -28,8 +28,8 @@ android {
         applicationId = "com.esquemaon"
         minSdk = 26          // Android 8.0
         targetSdk = 34
-        versionCode = 31
-        versionName = "0.13.1"
+        versionCode = 32
+        versionName = "0.13.2"
     }
 
     signingConfigs {

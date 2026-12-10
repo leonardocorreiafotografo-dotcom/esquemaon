@@ -285,7 +285,7 @@ internal fun LocalRadar(
             val eng = Session.engine
             val inside = eng != null && (eng.isInside(p) || p.inside)
             when {
-                anonymous || !p.vis -> Box(Modifier.offset { IntOffset((o.x - 8.dp.toPx()).roundToInt(), (o.y - 8.dp.toPx()).roundToInt()) }.size(16.dp).clip(CircleShape).background(Eo.On.copy(alpha = 0.55f)))
+                anonymous || !p.vis -> Box(Modifier.offset { IntOffset((o.x - 8.dp.toPx()).roundToInt(), (o.y - 8.dp.toPx()).roundToInt()) }.size(16.dp).clip(CircleShape).background(Eo.On.copy(alpha = 0.55f)).let { m -> if (inside) m.border(BorderStroke(2.dp, Eo.On), CircleShape) else m })
                 !close -> Box(
                     Modifier.offset { IntOffset((o.x - 8.dp.toPx()).roundToInt(), (o.y - 8.dp.toPx()).roundToInt()) }.size(16.dp).clip(CircleShape)
                         .background(PubColor).border(BorderStroke(1.5.dp, Color.White), CircleShape).clickable { zoom = Geo.PHOTO_ZOOM + 0.3 },
@@ -294,7 +294,9 @@ internal fun LocalRadar(
                     Modifier.offset { IntOffset((o.x - 26.dp.toPx()).roundToInt(), (o.y - 26.dp.toPx()).roundToInt()) }.clickable { onOpen(p) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Avatar(p.thumb, p.nick.ifBlank { "?" }, 52.dp, ring = if (couple) Eo.Text else PubColor)
+                    // dentro do lugar: contorno da mesma cor do lugar (verde grosso). Quem está fora, contorno fino e neutro.
+                    if (inside) Avatar(p.thumb, p.nick.ifBlank { "?" }, 52.dp, ring = Eo.On, ringWidth = 4.dp)
+                    else Avatar(p.thumb, p.nick.ifBlank { "?" }, 52.dp, ring = if (eng?.inPlace == true) Eo.Text2 else if (couple) Eo.Text else PubColor)
                     if (inside) Text("dentro", color = Eo.Bg, fontSize = 9.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Eo.On).padding(horizontal = 5.dp))
                     else if (eng?.inPlace == true) Text("fora", color = Eo.Text, fontSize = 9.sp, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Eo.Elev).padding(horizontal = 5.dp))
                 }

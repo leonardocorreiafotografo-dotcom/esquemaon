@@ -53,10 +53,10 @@ fun <T> ChipGroup(items: List<T>, selected: Set<T>, label: (T) -> String, onTogg
 
 /** Foto redonda (ou a inicial do apelido enquanto a foto não chega). */
 @Composable
-fun Avatar(bytes: ByteArray?, name: String, size: Dp, ring: Color = Eo.On) {
+fun Avatar(bytes: ByteArray?, name: String, size: Dp, ring: Color = Eo.On, ringWidth: Dp = 2.dp) {
     val bmp = remember(bytes) { Photos.decode(bytes) }
     Box(
-        Modifier.size(size).clip(CircleShape).background(Eo.Card).border(BorderStroke(2.dp, ring), CircleShape),
+        Modifier.size(size).clip(CircleShape).background(Eo.Card).border(BorderStroke(ringWidth, ring), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         if (bmp != null) Image(bmp.asImageBitmap(), contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.size(size))
