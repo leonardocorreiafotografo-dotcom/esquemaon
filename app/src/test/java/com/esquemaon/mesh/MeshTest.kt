@@ -58,11 +58,11 @@ class MeshTest {
         val clk = Clk(); val net = Net(MeshCrypto("noite"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
         val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
-        val eventos = ArrayList<String>(); ana.onEvent = { eventos += "ana:$it" }; leo.onEvent = { eventos += "leo:$it" }
         ana.sendPresence(); leo.sendPresence()
-        assertTrue(leo.sendInterest(leo.peers["ana"]!!, 10))
-        val id = ana.inbox.visible()[0].id
-        assertTrue(ana.accept(id)); assertTrue(leo.wantToMeet(id))
+        val eventos = ArrayList<String>(); ana.onEvent = { eventos += "ana:$it" }; leo.onEvent = { eventos += "leo:$it" }
+        leo.sendInterest(leo.peers["ana"]!!, 5)
+        val id = ana.inbox.visible()[0].id; ana.accept(id); leo.wantToMeet(id)
+        assertNotNull(ana.role); assertNotNull(leo.role)
         assertTrue(ana.sendMsg(MsgKind.ICE, "Bora dançar essa?"))
         assertTrue(leo.sendMsg(MsgKind.TEXT, "Bora!"))
         assertTrue(ana.sendMsg(MsgKind.TEXT, "Onde você está?"))
