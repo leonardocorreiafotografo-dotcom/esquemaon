@@ -38,8 +38,11 @@ function createRadar(opts = {}) {
     if (!okLat(lat) || !okLng(lng)) return 400;
     if (!(acc <= MAX_ACC_M)) return 422;                                   // GPS ruim não conta
     const nick = clean(o.nick, 20); if (!nick) return 400;
+    const vis = o.vis !== false;                                           // "Visível" (com foto) ou "Ponto" (sem foto)
+    const r = Number(o.r) >= 100 ? 100 : 50;                               // alcance de visão: 50 m (padrão) ou 100 m (limite)
     const thumb = String(o.thumb || '');
-    if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(thumb) || thumb.length > MAX_THUMB) return 400;
+    if (vis && (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(thumb) || thumb.length > MAX_THUMB)) return 400;
+    if (!vis && thumb) return 400;                                         // ponto não manda foto
     if (o.adult !== true) return 403;                                      // só maiores de 18
     const pl = o.pl == null ? null : String(o.pl);
     if (pl !== null && !/^[0-9a-f]{12}$/.test(pl)) return 400;
@@ -49,7 +52,7 @@ function createRadar(opts = {}) {
       e = { fn: (rnd() * 2 - 1) * FIXED_M, fe: (rnd() * 2 - 1) * FIXED_M, seed: crypto.randomBytes(8).toString('hex') };
       ppl.set(p, e);
     }
-    Object.assign(e, { lat, lng, at: now(), nick, thumb, pl, pub: pl === null ? true : o.pub !== false });
+    Object.assign(e, { lat, lng, at: now(), nick, thumb, pl, vis, r, pub: pl === null ? true : o.pub !== false });
     return 204;
   }
   function off(p) { ppl.delete(p); return 204; }
@@ -68,12 +71,17 @@ function createRadar(opts = {}) {
     for (const [q, e] of ppl) {
       if (t - e.at > TTL_MS) { ppl.delete(q); continue; }
       if (q === p) continue;
-      if (meters(lat, lng, e.lat, e.lng) > VIEW_M) continue;
+      const mine = me && t - me.at <= TTL_MS ? me : null;
+      const same = !!(mine && e.pl && mine.pl === e.pl);                   // os dois dentro do mesmo lugar: todos se veem
+      // fora de um lugar, só dentro do menor alcance entre os dois (quem não está ON vê pontos a até 50 m)
+      const lim = same ? VIEW_M : Math.min(mine ? mine.r : 50, e.r);
+      if (meters(lat, lng, e.lat, e.lng) > lim) continue;
       // privado dentro de um lugar: só quem está no mesmo lugar vê
       if (e.pl && e.pub === false && !(me && t - me.at <= TTL_MS && me.pl === e.pl)) continue;
       const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
       const o = { id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0 };
-      if (me && t - me.at <= TTL_MS) { o.nick = e.nick; o.th = e.thumb; }
+      // quem vê é visto: foto e nome só entre quem aparece com foto (ou está no mesmo lugar)
+      if (same || (mine && mine.vis && e.vis)) { o.nick = e.nick; o.th = e.thumb; o.ph = 1; } else o.ph = 0;
       out.push(o);
     }
     return out;

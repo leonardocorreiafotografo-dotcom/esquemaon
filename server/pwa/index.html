@@ -61,6 +61,7 @@ input[type=text]{width:100%;padding:12px;border-radius:12px;border:1px solid var
     <button class="ic" id="bProf" title="Meu perfil" aria-label="Meu perfil">👤</button>
   </header>
   <div class="bar"><button class="btn" id="bOn">Ficar ON</button></div>
+  <div class="bar" id="modeBar" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="bVis" style="flex:1;font-size:13px;padding:9px"></button><button class="btn ghost" id="bRad" style="flex:1;font-size:13px;padding:9px"></button></div>
   <div id="inb" class="bar" hidden></div>
   <div id="stage">
     <canvas id="cv"></canvas>
@@ -102,6 +103,8 @@ let id = store.get('id', null);
 if (!id) { id = { p: hex(4), t: hex(16) }; store.set('id', id); }
 const nightDay = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000 - 6 * 3600000) / 86400000);
 const today = () => String(nightDay());
+let appearVisible = store.get('vis', false);              // false = Ponto (sem foto, só vê pontos) · true = Visível (com foto)
+let viewR = store.get('r', 50) >= 100 ? 100 : 50;         // alcance fora de um lugar: 50 m (padrão) ou 100 m (limite)
 let prof = store.get('prof', null);                       // { nick, thumb, day, adult }
 let blocked = new Set(store.get('blocked', []));
 
@@ -126,25 +129,32 @@ async function api(method, path, body) {
   const r = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
   return r;
 }
+
+function renderMode() {
+  $('bVis').textContent = appearVisible ? 'Visível com foto · tocar para virar ponto' : 'Ponto sem foto · tocar para ficar visível';
+  $('bRad').textContent = 'Alcance: ' + viewR + ' m · tocar para ' + (viewR === 50 ? '100 m' : '50 m');
+}
+async function modeChanged() { store.set('vis', appearVisible); store.set('r', viewR); renderMode(); if (S.on) { const e = await sendOn(); if (e) toast(e); } S.people.clear(); pollNear(); }
+document.addEventListener('DOMContentLoaded', () => { renderMode(); $('bVis').onclick = () => { appearVisible = !appearVisible; modeChanged(); }; $('bRad').onclick = () => { viewR = viewR === 50 ? 100 : 50; modeChanged(); }; });
 function toast(t, ms = 3500) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), ms); }
 
 function readyToOn() {
-  if (!prof || !prof.adult || !prof.thumb || !prof.nick) return 'Falta preencher o perfil.';
-  if (prof.day !== today()) return 'A foto é de outro dia. Tire uma nova.';
+  if (!prof || !prof.adult || !prof.nick || (appearVisible && !prof.thumb)) return 'Falta preencher o perfil.';
+  if (appearVisible && prof.day !== today()) return 'A foto é de outro dia. Tire uma nova.';
   if (!S.loc) return 'Ligue a localização do celular.';
   if (S.acc > MAX_ACC) return 'GPS impreciso agora (' + Math.round(S.acc) + ' m). Vá para um lugar aberto.';
   return '';
 }
 async function sendOn() {
   const bad = readyToOn(); if (bad) return bad;
-  const r = await api('POST', `/v1/radar/on?${q()}`, { x: S.loc.lat, y: S.loc.lng, acc: S.acc, nick: prof.nick, thumb: prof.thumb, adult: true, pl: S.inPlace && !String(S.inPlace.id).startsWith('sim-') ? S.inPlace.id : null, pub: S.inPlace ? S.inPlace.pub : true });
+  const r = await api('POST', `/v1/radar/on?${q()}`, { x: S.loc.lat, y: S.loc.lng, acc: S.acc, nick: prof.nick, thumb: appearVisible ? prof.thumb : '', vis: appearVisible, r: viewR, adult: true, pl: S.inPlace && !String(S.inPlace.id).startsWith('sim-') ? S.inPlace.id : null, pub: S.inPlace ? S.inPlace.pub : true });
   if (r.status === 204) return '';
   return r.status === 422 ? 'GPS impreciso agora.' : r.status === 429 ? 'Devagar um pouco…' : 'Não consegui entrar no radar (' + r.status + ').';
 }
 async function goOn() {
   if (!prof) { openSetup(); return; }
   S.on = true; render(); const e = await sendOn();
-  if (e) { S.on = false; toast(e); render(); } else toast('Você está ON: quem está até 100 m vê você.');
+  if (e) { S.on = false; toast(e); render(); } else toast(appearVisible ? 'Você está ON, visível com foto até ' + viewR + ' m. Quem vê é visto.' : 'Você está ON como ponto: sem foto, e só vê pontos.');
 }
 async function goOff() { S.on = false; render(); try { await api('POST', `/v1/radar/off?${q()}`); } catch (_) { } }
 
@@ -161,7 +171,7 @@ async function pollNear() {
       let p = S.people.get(o.id);
       if (!p) { p = { id: o.id, ae: o.e, an: o.n, fe: o.e, fn: o.n, t0: performance.now(), te: o.e, tn: o.n }; S.people.set(o.id, p); }
       p.fe = p.ae; p.fn = p.an; p.te = o.e; p.tn = o.n; p.t0 = performance.now(); p.inside = !!o.in;            // anda do ponto atual até o novo
-      if (o.nick) { p.nick = o.nick; if (o.th && p.th !== o.th) { p.th = o.th; p.img = null; } } else { p.nick = null; p.th = null; p.img = null; }
+      if (o.nick && o.ph !== 0) { p.nick = o.nick; if (o.th && p.th !== o.th) { p.th = o.th; p.img = null; } } else { p.nick = null; p.th = null; p.img = null; }
     }
     for (const k of [...S.people.keys()]) if (!seen.has(k)) S.people.delete(k);
   } catch (e) { S.error = 'Sem conexão com o servidor.'; }
@@ -269,7 +279,7 @@ function frame(now) {
   }
   ctx.globalAlpha = 1;
   // círculo de 100 m
-  const R = VIEW_M * pp; ctx.fillStyle = 'rgba(0,230,118,.07)'; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+  const R = (S.inPlace ? VIEW_M : viewR) * pp; ctx.fillStyle = 'rgba(0,230,118,.07)'; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
   ctx.setLineDash([10, 8]); ctx.strokeStyle = 'rgba(0,230,118,.55)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
   ctx.fillStyle = '#00E676'; ctx.font = '11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText('100 m', cx, cy - R - 2);
   // lugares
@@ -356,6 +366,7 @@ function line(p) {
   return kind + ' · ' + (p.lvl === 2 ? `${p.inn} lá agora · ${p.go} indo` : p.lvl === 1 ? 'Poucas pessoas ainda' : 'Movimento baixo');
 }
 function openPerson(p) {
+  if (!p.th) { toast('É só um ponto: sem foto, sem esquema. Para ver fotos, fique "Visível".'); return; }
   const sh = $('sheet'); sh.innerHTML = ''; const im = document.createElement('img'); im.src = p.th; im.alt = p.nick || '';
   const h = document.createElement('h3'); h.style.textAlign = 'center'; h.textContent = p.nick || ''; const t = document.createElement('p'); t.style.textAlign = 'center'; t.textContent = 'Está a até 100 m de você. A posição é aproximada, de propósito.';
   const row = document.createElement('div'); row.className = 'row';

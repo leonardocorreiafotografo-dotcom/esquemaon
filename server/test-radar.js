@@ -6,7 +6,7 @@ const r = createRadar({ now: () => T });
 const JPG = 'data:image/jpeg;base64,' + Buffer.from('foto').toString('base64');
 const LAT = -27.5954, LNG = -48.548;
 const mv = (n, e) => [LAT + n / 111320, LNG + e / (111320 * Math.cos(LAT * Math.PI / 180))];
-const base = { acc: 10, nick: 'Ana', thumb: JPG, adult: true };
+const base = { acc: 10, nick: 'Ana', thumb: JPG, adult: true, r: 100 };
 const put = (p, n, e, extra = {}) => { const [x, y] = mv(n, e); return r.on(p, { ...base, x, y, ...extra }); };
 const dist = (a) => Math.hypot(a.e, a.n);
 
@@ -57,6 +57,24 @@ assert.strictEqual(put('hhhhhhhh', 5, 5, { nick: 'Hal', pl: PL, pub: true }), 20
 assert.ok(r.near('aaaaaaaa', x0, y0).some((o) => o.id === 'hhhhhhhh' && o.in === 1));
 assert.strictEqual(put('iiiiiiii', 5, 5, { pl: 'xyz' }), 400);
 ['eeeeeeee', 'ffffffff', 'gggggggg', 'hhhhhhhh'].forEach((x) => r.off(x));
+
+// ponto x visível, e alcance de 50 m: quem vê é visto
+T += 10_000;
+assert.strictEqual(put('jjjjjjjj', 20, 0, { nick: 'Jo', vis: false, thumb: '' }), 204);           // Jo é só ponto
+assert.strictEqual(put('aaaaaaaa', 0, 0), 204);
+let lj = r.near('aaaaaaaa', x0, y0).find((o) => o.id === 'jjjjjjjj');
+assert.ok(lj && lj.ph === 0 && lj.nick === undefined && lj.th === undefined);                    // ana (visível) vê Jo só como ponto
+assert.strictEqual(put('jjjjjjjj', 20, 0, { nick: 'Jo', vis: false, thumb: JPG }), 400);          // ponto não manda foto
+assert.strictEqual(put('kkkkkkkk', 25, 0, { nick: 'Kau' }), 204);
+const lk = r.near('aaaaaaaa', x0, y0).find((o) => o.id === 'kkkkkkkk'); assert.ok(lk.ph === 1 && lk.nick === 'Kau' && lk.th);
+// Jo (ponto) olhando: vê todo mundo só como ponto
+const lJo = r.near('jjjjjjjj', ...mv(20, 0)); assert.ok(lJo.length >= 2 && lJo.every((o) => o.ph === 0 && o.nick === undefined && o.th === undefined));
+// alcance: Léa a 80 m com r=50 não aparece nem para Ana (r=100); com r=100 aparece
+assert.strictEqual(put('llllllll', 80, 0, { nick: 'Léa', r: 50 }), 204);
+assert.ok(!r.near('aaaaaaaa', x0, y0).some((o) => o.id === 'llllllll'));
+assert.strictEqual(put('llllllll', 80, 0, { nick: 'Léa', r: 100 }), 204);
+assert.ok(r.near('aaaaaaaa', x0, y0).some((o) => o.id === 'llllllll'));
+['jjjjjjjj', 'kkkkkkkk', 'llllllll'].forEach((x) => r.off(x));
 
 // sair e expirar
 r.off('bbbbbbbb'); assert.strictEqual(r.near('aaaaaaaa', x0, y0).length, 0);
