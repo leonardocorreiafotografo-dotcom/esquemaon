@@ -198,7 +198,7 @@ fun SettingsScreen() {
         }
         EoCard {
             SectionTitle("Modo demonstração", Icons.Outlined.Groups)
-            EoSwitchRow("Simulador de aglomeração", "Mostra lugares e pessoas de mentira para você entender o app. Uma faixa vermelha avisa enquanto estiver ligado.", Places.sim) { Places.sim = it }
+            EoSwitchRow("Simulador de aglomeração", "Cria lugares e 14 pessoas fictícias, com perfil e foto desenhada. Você manda esquema, elas aceitam, recusam ou ignoram, conversam e até chamam você. Nada sai do celular. Uma faixa vermelha avisa enquanto estiver ligado.", Places.sim) { Places.setSim(it) }
         }
         EoCard {
             SectionTitle("Privacidade e avisos", Icons.Outlined.Lock)

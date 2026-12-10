@@ -100,7 +100,7 @@ object Session {
         if (started) return
         val (ps, kp, dv) = nightIdentity()
         val me = Me(ps, Kind.INDIVIDUAL, Gender.OUTRO, AgeBand.A18_25, Intent.CONVERSAR, "", emptySet(), ByteArray(0), emptyList(), dv = dv)
-        val e = Engine(me, kp, Clock { System.currentTimeMillis() }, MeshHub)
+        val e = Engine(me, kp, Clock { System.currentTimeMillis() }, SimWire)
         e.onChange = { tick++; checkIncoming() }
         val day = ProfileStore.today()
         if (Prefs.getLong("hidden_day", -1) == day) e.hidden.addAll(Prefs.getString("hidden_list", "").split(",").filter { it.isNotEmpty() })
@@ -112,6 +112,7 @@ object Session {
         }
         e.blur = { Places.blurred() }
         engine = e; started = true
+        if (Places.sim) SimBots.start()
         MeshService.start(app)
         MeshHub.start(app, place?.key, e)
         e.visMode = vis.code; e.viewR = viewR; e.myPos = { Places.loc }

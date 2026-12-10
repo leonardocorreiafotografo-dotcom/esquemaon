@@ -33,6 +33,12 @@ object Places {
         private set
     /** Simulador de aglomeração: mostra lugares e pessoas de mentira ao redor, para ver o app cheio. */
     var sim by mutableStateOf(false)
+        private set
+    fun setSim(on: Boolean) {
+        sim = on
+        if (on) { SimBots.start(); if (Session.vis != com.esquemaon.core.Vis.VISIVEL) Session.say("Simulador ligado. Para ver as fotos e mandar esquema, mude \"Como você aparece\" para Visível em Ajustes.") }
+        else SimBots.stop()
+    }
     /** O que o mapa e o radar desenham: os lugares de verdade, ou os do simulador. */
     val view: List<NearPlace> get() = if (sim) com.esquemaon.core.Sim.places(loc?.first ?: -27.5954, loc?.second ?: -48.5480) else nearby
     private val blurrer = com.esquemaon.core.Blur()
