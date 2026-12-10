@@ -183,7 +183,15 @@ private fun RadarScreen() {
             else if (Session.offToday()) EoGhostButton("Você saiu do radar hoje · volta às 06:00", { }, Modifier.fillMaxWidth(), enabled = false)
             else EoButton("Ficar ON", { tryOn() }, Modifier.fillMaxWidth())
         }
-        if (place == null) VisChip(on, false, Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) { visDlg = false }
+        if (place == null) {
+            // interruptor padrão: ver e ser visto (com foto) ou só ponto (não vê, não é visto)
+            val sees = Session.visChosen && Session.vis == Vis.VISIVEL
+            ModeSwitch(
+                if (sees) "Ver e ser visto" else "Só ponto: não vê, não é visto",
+                if (sees) "Você aparece com foto e vê a foto de quem também aparece. Toque para virar só um ponto." else "Você é só um ponto sem foto e só vê pontos. Toque para ver e ser visto.",
+                sees, if (sees) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            ) { if (sees) Session.visMode = Vis.PONTO.code else if (!Prefs.getBool("rule_ok", false)) visDlg = false else Session.visMode = Vis.VISIVEL.code }
+        }
         if (!on && !Session.offToday()) ReadyChecklist(ctx, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         if (place != null) {
             val showOut = e.showOutside
@@ -204,8 +212,8 @@ private fun RadarScreen() {
                     showOut, if (showOut) Icons.Outlined.Visibility else Icons.Outlined.Lock, Modifier.weight(1f),
                 ) { Session.setShowOutside(!showOut) }
                 ModeSwitch(
-                    if (e.photoHidden) "Foto oculta" else "Foto visível",
-                    if (e.photoHidden) "Ninguém vê você e você não vê ninguém. Toque para mostrar." else "Todos que podem, veem você. Toque para ocultar.",
+                    if (e.photoHidden) "Oculto: não vê, não é visto" else "Ver e ser visto",
+                    if (e.photoHidden) "Ninguém vê você e você não vê ninguém. Toque para voltar." else "Quem está aqui vê você e você vê quem está aqui. Toque para ocultar.",
                     !e.photoHidden, if (e.photoHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, Modifier.weight(1f),
                 ) { Session.setPhotoHidden(!e.photoHidden) }
             }
@@ -588,7 +596,9 @@ private fun PeerSheet(peer: Peer, filter: GridFilter, onClose: () -> Unit) {
 /** Entrar num lugar: escolher se aparece só para quem está dentro ou também para quem está fora. */
 @Composable
 fun JoinPlaceDialog(pl: Place, onClose: () -> Unit) {
-    run {
+    // ao entrar, o padrão é aparecer só para quem está dentro; dá para mudar no interruptor do topo do radar
+    androidx.compose.runtime.LaunchedEffect(pl.key) { Session.joinPlace(pl, false); onClose() }
+    if (false) {
         Dialog(onDismissRequest = onClose) {
             EoCard {
                 Text("Entrar em ${pl.name.ifBlank { "lugar" }}", color = Eo.On, fontSize = 18.sp)
