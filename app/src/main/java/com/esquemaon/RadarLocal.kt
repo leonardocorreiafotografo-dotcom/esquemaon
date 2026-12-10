@@ -90,9 +90,9 @@ import kotlin.math.sqrt
 /** Verde: público (aparece para quem está fora). Vermelho: privado (só quem está dentro vê). */
 internal val PubColor = Color(0xFF2ECC71)
 internal val PrivColor = Color(0xFFE53935)
-private val PlaceFill = Color(0xFFE6EDF3)
-private val PlaceFooter = Color(0xFFC3D1DE)
-private val PlaceInk = Color(0xFF1B2733)
+private val PlaceFill = Color(0xFF18242F)       // lugar em tom escuro e discreto (cabe no modo noite)
+private val PlaceFooter = Color(0xFF243646)
+private val PlaceInk = Color(0xFFE6EDF3)
 
 /** Meia largura e meia altura do retângulo do lugar na tela; encolhe se o vizinho estiver perto, para um não invadir o outro. */
 internal fun placeHalf(p: NearPlace, pxPerM: Float, maxHalf: Float, d: Float): Pair<Float, Float> {
@@ -123,6 +123,7 @@ internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, max
             drawRoundRect(Color(0xFFFFB300).copy(alpha = (1f - pulse) * 0.6f), Offset(tl.x - grow, tl.y - grow), Size(sz.width + 2 * grow, sz.height + 2 * grow), corner, style = Stroke(2.5f * d))
         }
         drawRoundRect(PlaceFill, tl, sz, corner)
+        if (mine || selected) drawRoundRect((if (mine) Eo.On else Eo.Friend).copy(alpha = 0.22f), Offset(tl.x - 3f * d, tl.y - 3f * d), Size(sz.width + 6f * d, sz.height + 6f * d), CornerRadius(6f * d, 6f * d), style = Stroke(7f * d))   // brilho suave em volta
         drawRoundRect(if (mine) Eo.On else if (selected) Eo.Friend else if (p.cred) Eo.On else Color(0xFF8FA3B5), tl, sz, corner, style = Stroke((if (mine) 4.5f else if (selected) 3f else 1.5f) * d))
     }
     if (mine) {                                                          // o lugar em que estou fica marcado, sem dúvida
@@ -249,7 +250,7 @@ fun Legend(modifier: Modifier = Modifier) {
         Text("Privado", color = Eo.Text2, fontSize = 11.sp, maxLines = 1)
         Box(Modifier.size(10.dp).clip(CircleShape).background(Eo.Friend))
         Text("A caminho", color = Eo.Text2, fontSize = 11.sp, maxLines = 1)
-        Box(Modifier.size(width = 14.dp, height = 10.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFFE6EDF3)))
+        Box(Modifier.size(width = 14.dp, height = 10.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF2A3B4A)).border(BorderStroke(1.dp, Color(0xFF8FA3B5)), RoundedCornerShape(2.dp)))
         Text("Lugar", color = Eo.Text2, fontSize = 11.sp, maxLines = 1)
     }
 }
@@ -445,6 +446,7 @@ internal fun LocalRadar(
         ) {
             val selfHidden = Session.engine?.let { it.inPlace && it.photoHidden } == true
             Box(contentAlignment = Alignment.Center) {
+                Box(Modifier.size(64.dp).clip(CircleShape).background((if (selfHidden) PrivColor else Eo.On).copy(alpha = 0.14f)))   // halo suave: "é você"
                 if (selfThumb != null && selfThumb.isNotEmpty()) Avatar(selfThumb, "Eu", 48.dp, ring = Eo.Text)
                 else Box(Modifier.size(48.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(2.dp, Eo.Text), CircleShape), contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.Person, "Eu", tint = Eo.Text2, modifier = Modifier.size(26.dp))
@@ -456,7 +458,11 @@ internal fun LocalRadar(
                     drawCircle(Color.White, this.size.width / 2f - 1f, style = Stroke(this.size.width * 0.05f))
                 }
             }
-            Text(if (selfHidden) "Você · foto oculta" else if (place != null) "Você · dentro" else if (selfOn) "Você" else "Você · oculto", color = if (place != null) Eo.On else Eo.Text, fontSize = 11.sp, maxLines = 1)
+            Text(
+                if (selfHidden) "Você · foto oculta" else if (place != null) "Você · dentro" else if (selfOn) "Você" else "Você · oculto",
+                color = if (selfOn || place != null) Eo.Bg else Eo.Text, fontSize = 11.sp, maxLines = 1,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(if (selfHidden) Eo.Danger else if (selfOn || place != null) Eo.On else Eo.Elev).padding(horizontal = 8.dp, vertical = 2.dp),
+            )
         }
 
         // pessoas reais por perto, até o meu alcance (posição borrada; sem posição, em volta de mim, já que o Bluetooth só alcança perto)
@@ -541,9 +547,9 @@ internal fun LocalRadar(
         }
         // zoom
         Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            IconButton(onClick = { pan = Offset.Zero }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.MyLocation, "Voltar para mim", tint = Eo.Text) }
-            IconButton(onClick = { zoom = (zoom + 0.7).coerceAtMost(MAX_ZOOM) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Add, "Aproximar", tint = Eo.Text) }
-            IconButton(onClick = { zoom = (zoom - 0.7).coerceAtLeast(17.0) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Remove, "Afastar", tint = Eo.Text) }
+            IconButton(onClick = { pan = Offset.Zero }, modifier = Modifier.size(44.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(1.dp, Eo.Border), CircleShape)) { Icon(Icons.Outlined.MyLocation, "Voltar para mim", tint = Eo.Text) }
+            IconButton(onClick = { zoom = (zoom + 0.7).coerceAtMost(MAX_ZOOM) }, modifier = Modifier.size(44.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(1.dp, Eo.Border), CircleShape)) { Icon(Icons.Outlined.Add, "Aproximar", tint = Eo.Text) }
+            IconButton(onClick = { zoom = (zoom - 0.7).coerceAtLeast(17.0) }, modifier = Modifier.size(44.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(1.dp, Eo.Border), CircleShape)) { Icon(Icons.Outlined.Remove, "Afastar", tint = Eo.Text) }
         }
         Column(Modifier.align(Alignment.BottomCenter).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!close && !anonymous && people.isNotEmpty()) Text("Aproxime o zoom para ver as fotos", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Eo.Card).padding(horizontal = 10.dp, vertical = 4.dp))

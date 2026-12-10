@@ -210,9 +210,6 @@ private fun RadarScreen() {
                 ) { Session.setPhotoHidden(!e.photoHidden) }
             }
         }
-        if (place == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            EoGhostButton("Escanear QR do local", { scan.launch(ScanOptions().setPrompt("Aponte para o QR do lugar").setBeepEnabled(false).setOrientationLocked(false)) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.QrCodeScanner)
-        }
         if (showFilter && on) FilterBar(filter) { filter = it }
 
         val people = if (on) e.grid(filter) else e.present()
@@ -230,7 +227,13 @@ private fun RadarScreen() {
         }
         if (place != null && e.photoHidden) Text("Foto oculta: você não vê as fotos nem abre perfis de quem está aqui.", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         else if (place != null) InsideStrip(people.filter { e.isInside(it) && e.seesPhoto(it) }) { open = it.pseudo }
-        else Legend()
+        else {
+            // a ação principal fica embaixo, onde o polegar alcança
+            BigAction("Escanear QR do local", "Entre num lugar e veja quem está lá", Icons.Outlined.QrCodeScanner, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                scan.launch(ScanOptions().setPrompt("Aponte para o QR do lugar").setBeepEnabled(false).setOrientationLocked(false))
+            }
+            Legend()
+        }
         if (on) {
             val nIn = e.inbox.visible().size + e.intros.pending().size
             val nOut = e.sender.activeCount()

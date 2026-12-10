@@ -98,7 +98,7 @@ fun AppRoot() {
                                     modifier = if (n > 0 && tab != i) Modifier.graphicsLayer { scaleX = pulse.value; scaleY = pulse.value } else Modifier)
                             }
                         },
-                        label = { Text(t.label) },
+                        label = { Text(t.label, fontSize = 11.sp, maxLines = 1, softWrap = false) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Eo.Bg,
                             selectedTextColor = Eo.On,

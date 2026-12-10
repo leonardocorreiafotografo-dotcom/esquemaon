@@ -197,6 +197,22 @@ fun ModeSwitch(title: String, hint: String, on: Boolean, icon: androidx.compose.
     }
 }
 
+/** Ação principal grande, de um toque: título, explicação curta e seta (estilo "Escanear QR do local"). */
+@Composable
+fun BigAction(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.clip(RoundedCornerShape(20.dp)).background(Eo.On.copy(alpha = 0.08f)).border(BorderStroke(2.dp, Eo.On), RoundedCornerShape(20.dp)).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, tint = Eo.Text, modifier = Modifier.size(30.dp)); Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Eo.Text, fontSize = 17.sp, maxLines = 1)
+            Text(subtitle, color = Eo.Text2, fontSize = 13.sp, maxLines = 1)
+        }
+        Icon(Icons.Outlined.ChevronRight, null, tint = Eo.Text2)
+    }
+}
+
 /** Quem está dentro do lugar agora: fotos com o contorno verde do lugar. Toque para abrir o perfil. */
 @Composable
 fun InsideStrip(list: List<com.esquemaon.mesh.Peer>, onOpen: (com.esquemaon.mesh.Peer) -> Unit) {
