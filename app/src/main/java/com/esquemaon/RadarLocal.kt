@@ -187,16 +187,37 @@ internal fun LocalRadar(
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); nowMs = System.currentTimeMillis() } }
     // entrou num lugar: o zoom vem automático para perto
-    LaunchedEffect(place?.mapId) { zoom = if (place != null) 19.2 else 18.3; selected = null }
+    // (ajustado mais abaixo, quando já sei o tamanho do lugar)
     // saiu do simulador: sai também do lugar de mentira
     LaunchedEffect(Places.sim) { if (!Places.sim && Session.place?.vid?.startsWith("sim-") == true) Session.leavePlace() }
 
     Tiles.rev.let { }
     val places = Places.view
+    // dentro de um lugar o mapa é DO lugar: a câmera fica no centro dele, as pessoas de dentro ficam dentro do retângulo,
+    // e dá para passear (zoom e arrastar) por dentro e até passar das bordas para ver quem está fora.
+    val mp = if (place != null) places.firstOrNull { it.id == place.mapId } else null
+    val inMode = mp != null
+    val (pe, pn) = if (mp != null) Geo.offsetM(base.first, base.second, mp.lat, mp.lng) else (0.0 to 0.0)
+    val limX = (mp?.w ?: 0.0) / 2 + 60; val limY = (mp?.h ?: 0.0) / 2 + 60
+    LaunchedEffect(place?.mapId, inMode, size.width > 0) {
+        selected = null; pan = Offset.Zero
+        zoom = if (mp != null && size.width > 0) {
+            val ppm0 = Geo.pxPerM(18.3, base.first, density.toDouble())
+            val fit = minOf(size.width * 0.85 / (mp.w * ppm0), size.height * 0.8 / (mp.h * ppm0))
+            (18.3 + ln(fit) / ln(2.0)).coerceIn(17.0, 21.0).coerceAtLeast(Geo.PHOTO_ZOOM + 0.3)   // sempre perto o bastante para ver as fotos
+        } else if (place != null) 19.2 else 18.3
+    }
     val ppm = Geo.pxPerM(zoom, base.first, density.toDouble()).toFloat()
     ppmRef[0] = ppm
-    // eu no centro inferior; arrastar o mapa move o ponto, mas só dentro do raio de 100 m
-    val cx = size.width / 2f - pan.x * ppm; val cy = size.height - 84f * density + pan.y * ppm
+    // fora de um lugar: eu no centro inferior (arrastar só até 100 m). Dentro: o centro do lugar no meio da tela.
+    val cx = if (inMode) size.width / 2f - ((pe + pan.x) * ppm).toFloat() else size.width / 2f - pan.x * ppm
+    val cy = if (inMode) size.height / 2f + ((pn + pan.y) * ppm).toFloat() else size.height - 84f * density + pan.y * ppm
+    /** Mantém um ponto (em metros) dentro do retângulo do meu lugar. */
+    fun clampIn(e: Double, n: Double): Pair<Double, Double> {
+        val hw = maxOf(1.0, (mp?.w ?: 0.0) / 2 - 3); val hh = maxOf(1.0, (mp?.h ?: 0.0) / 2 - 3)
+        return (pe + (e - pe).coerceIn(-hw, hw)) to (pn + (n - pn).coerceIn(-hh, hh))
+    }
+    val myPt = if (inMode) { val (me, mn) = clampIn(0.0, 0.0); Offset(cx + me.toFloat() * ppm, cy - mn.toFloat() * ppm) } else Offset(cx, cy)
     val close = zoom >= Geo.PHOTO_ZOOM
     fun at(e: Double, n: Double) = Offset(cx + e.toFloat() * ppm, cy - n.toFloat() * ppm)
 
@@ -211,12 +232,15 @@ internal fun LocalRadar(
     ) {
         Canvas(
             Modifier.fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(inMode, limX, limY) {
                     detectTransformGestures { _, p, g, _ ->
-                        zoom = (zoom + ln(g.toDouble()) / ln(2.0)).coerceIn(17.0, 20.4)
+                        zoom = (zoom + ln(g.toDouble()) / ln(2.0)).coerceIn(17.0, if (inMode) 21.0 else 20.4)
                         val np = Offset(pan.x - p.x / ppmRef[0], pan.y + p.y / ppmRef[0])
-                        val d = sqrt(np.x * np.x + np.y * np.y)
-                        pan = if (d > Geo.VIEW_M) Offset((np.x * Geo.VIEW_M / d).toFloat(), (np.y * Geo.VIEW_M / d).toFloat()) else np
+                        if (inMode) pan = Offset(np.x.toDouble().coerceIn(-limX, limX).toFloat(), np.y.toDouble().coerceIn(-limY, limY).toFloat())
+                        else {
+                            val d = sqrt(np.x * np.x + np.y * np.y)
+                            pan = if (d > Geo.VIEW_M) Offset((np.x * Geo.VIEW_M / d).toFloat(), (np.y * Geo.VIEW_M / d).toFloat()) else np
+                        }
                     }
                 }
                 .pointerInput(places, zoom, size) {
@@ -245,12 +269,14 @@ internal fun LocalRadar(
                     )
                 }
             }
-            // círculo de 100 m: até onde o radar enxerga
-            val ring = Geo.VIEW_M.toFloat() * ppm
-            drawCircle(Eo.On.copy(alpha = 0.07f), ring, Offset(cx, cy))
-            drawCircle(Eo.On.copy(alpha = 0.55f), ring, Offset(cx, cy), style = Stroke(1.5f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f * density, 8f * density))))
-            val m100 = measurer.measure("100 m", TextStyle(color = Eo.On, fontSize = 11.sp))
-            drawText(m100, topLeft = Offset(cx - m100.size.width / 2f, cy - ring - m100.size.height - 2f * density))
+            // círculo de 100 m: até onde o radar enxerga (dentro de um lugar não precisa: o lugar é o mapa)
+            if (!inMode) {
+                val ring = Geo.VIEW_M.toFloat() * ppm
+                drawCircle(Eo.On.copy(alpha = 0.07f), ring, Offset(cx, cy))
+                drawCircle(Eo.On.copy(alpha = 0.55f), ring, Offset(cx, cy), style = Stroke(1.5f * density, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f * density, 8f * density))))
+                val m100 = measurer.measure("100 m", TextStyle(color = Eo.On, fontSize = 11.sp))
+                drawText(m100, topLeft = Offset(cx - m100.size.width / 2f, cy - ring - m100.size.height - 2f * density))
+            }
             for ((p, c, mh) in layout().sortedBy { it.first.id == selected }) {
                 if (c.x < -300f || c.y < -300f || c.x > size.width + 300f || c.y > size.height + 300f) continue
                 drawPlaceRect(p, c, ppm, mh, measurer, p.id == selected, pulse, mine = place?.mapId == p.id)
@@ -259,7 +285,7 @@ internal fun LocalRadar(
 
         // eu: sempre no centro
         Column(
-            Modifier.offset { IntOffset((cx - 30.dp.toPx()).roundToInt(), (cy - 30.dp.toPx()).roundToInt()) }.width(60.dp).clickable { onSelf() },
+            Modifier.offset { IntOffset((myPt.x - 30.dp.toPx()).roundToInt(), (myPt.y - 30.dp.toPx()).roundToInt()) }.width(60.dp).clickable { onSelf() },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (selfThumb != null && selfThumb.isNotEmpty()) Avatar(selfThumb, "Eu", 48.dp, ring = Eo.Text)
@@ -271,19 +297,21 @@ internal fun LocalRadar(
 
         // pessoas reais por perto, até 100 m (posição borrada; sem posição, em volta de mim, já que o Bluetooth só alcança perto)
         for (p in people.sortedBy { it.pseudo }) key(p.pseudo) {
-            val (e, n) = if (p.lat.isNaN() || p.lng.isNaN()) {
+            val (e0, n0) = if (p.lat.isNaN() || p.lng.isNaN()) {
                 val h = p.pseudo.hashCode()
                 val a = ((h shr 3) and 0xff) / 255.0 * 6.2832; val r = 12.0 + ((h shr 11) and 0xff) / 255.0 * 28.0
                 (kotlin.math.cos(a) * r) to (kotlin.math.sin(a) * r)
             } else Geo.offsetM(base.first, base.second, p.lat, p.lng)
-            if (sqrt(e * e + n * n) <= Geo.VIEW_M) {
+            val eng = Session.engine
+            val inside = eng != null && (eng.isInside(p) || p.inside)
+            // quem está dentro do meu lugar fica DENTRO do retângulo (a posição borrada pode passar da borda)
+            val (e, n) = if (inMode && inside) clampIn(e0, n0) else (e0 to n0)
+            if ((inMode && inside) || sqrt(e * e + n * n) <= Geo.VIEW_M) {
             // anda devagar de um ponto ao próximo (o ponto novo vem a cada envio, dentro de 20 m)
             val ae by animateFloatAsState(e.toFloat(), tween(3500), label = "e")
             val an by animateFloatAsState(n.toFloat(), tween(3500), label = "n")
             val o = at(ae.toDouble(), an.toDouble())
             val couple = p.coupleId.isNotEmpty()
-            val eng = Session.engine
-            val inside = eng != null && (eng.isInside(p) || p.inside)
             when {
                 anonymous || !p.vis -> Box(Modifier.offset { IntOffset((o.x - 8.dp.toPx()).roundToInt(), (o.y - 8.dp.toPx()).roundToInt()) }.size(16.dp).clip(CircleShape).background(Eo.On.copy(alpha = 0.55f)).let { m -> if (inside) m.border(BorderStroke(2.dp, Eo.On), CircleShape) else m })
                 !close -> Box(
@@ -305,7 +333,7 @@ internal fun LocalRadar(
         }
 
         // simulador: gente de mentira andando perto, para ver o radar cheio
-        if (Places.sim) for (sp in Sim.people()) key("sim${sp.id}") {
+        if (Places.sim && !inMode) for (sp in Sim.people()) key("sim${sp.id}") {
             val (e, n) = Sim.where(sp, nowMs)
             if (sqrt(e * e + n * n) <= Geo.VIEW_M) {
             val ae by animateFloatAsState(e.toFloat(), tween(3500), label = "se")
@@ -322,7 +350,7 @@ internal fun LocalRadar(
         // zoom
         Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             IconButton(onClick = { pan = Offset.Zero }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.MyLocation, "Voltar para mim", tint = Eo.Text) }
-            IconButton(onClick = { zoom = (zoom + 0.7).coerceAtMost(20.4) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Add, "Aproximar", tint = Eo.Text) }
+            IconButton(onClick = { zoom = (zoom + 0.7).coerceAtMost(if (inMode) 21.0 else 20.4) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Add, "Aproximar", tint = Eo.Text) }
             IconButton(onClick = { zoom = (zoom - 0.7).coerceAtLeast(17.0) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Remove, "Afastar", tint = Eo.Text) }
         }
         if (!close && !anonymous && people.isNotEmpty()) Text("Aproxime o zoom para ver as fotos", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.align(Alignment.TopCenter).padding(10.dp).clip(RoundedCornerShape(10.dp)).background(Eo.Card).padding(horizontal = 10.dp, vertical = 4.dp))
