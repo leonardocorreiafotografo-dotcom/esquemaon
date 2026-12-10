@@ -460,7 +460,7 @@ fun InboxContent(full: Boolean) {
     view?.let { id ->
         val inc = incoming.firstOrNull { it.id == id }
         val p = inc?.let { e.peers[it.from] }
-        if (inc == null || p == null) view = null else Dialog(onDismissRequest = { view = null }) {
+        if (inc == null || p == null) { androidx.compose.runtime.LaunchedEffect(id) { view = null } } else Dialog(onDismissRequest = { view = null }) {
             EoCard(elevated = true) {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     PeerProfile(p)

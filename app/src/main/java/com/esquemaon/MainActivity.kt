@@ -47,6 +47,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        // guarda o erro que derrubar o app, para aparecer em Ajustes e dar para consertar
+        val antigo = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, ex ->
+            try { Prefs.putStringNow("last_crash", (ex.javaClass.name + ": " + ex.message + "\n" + ex.stackTrace.take(14).joinToString("\n") + (ex.cause?.let { "\nCausa: " + it.javaClass.name + ": " + it.message + "\n" + it.stackTrace.take(8).joinToString("\n") } ?: "")).take(2500)) } catch (_: Throwable) { }
+            antigo?.uncaughtException(t, ex)
+        }
         Session.init(this)
         intent?.getIntExtra("tab", -1)?.takeIf { it >= 0 }?.let { Session.goTab = it }
         setContent { EsquemaTheme { AppRoot() } }

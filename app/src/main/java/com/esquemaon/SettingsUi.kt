@@ -196,6 +196,13 @@ fun SettingsScreen() {
             Text(Session.vis.desc, color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
             EoGhostButton("Mudar", { visDlg = true }, Modifier.fillMaxWidth())
         }
+        val crash = Prefs.getString("last_crash", "")
+        if (crash.isNotEmpty()) EoCard {
+            SectionTitle("Último erro do app", Icons.Outlined.Delete)
+            Text("O app fechou sozinho. Tire um print desta caixa e mande para consertar.", color = Eo.Text2, fontSize = 12.sp)
+            Text(crash, color = Eo.Text, fontSize = 10.sp, modifier = Modifier.padding(vertical = 6.dp))
+            EoGhostButton("Limpar", { Prefs.putString("last_crash", ""); Session.tick++ }, Modifier.fillMaxWidth())
+        }
         EoCard {
             SectionTitle("Modo demonstração", Icons.Outlined.Groups)
             EoSwitchRow("Simulador de aglomeração", "Cria lugares e 14 pessoas fictícias, com perfil e foto desenhada. Você manda esquema, elas aceitam, recusam ou ignoram, conversam e até chamam você. Nada sai do celular. Uma faixa vermelha avisa enquanto estiver ligado.", Places.sim) { Places.toggleSim(it) }

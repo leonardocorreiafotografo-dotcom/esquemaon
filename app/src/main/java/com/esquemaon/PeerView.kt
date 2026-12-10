@@ -44,8 +44,9 @@ fun PeerProfile(m: Peer) {
             e?.askPhotos(m, true); delay(8_000)
         }
     }
-    val shown = m.photos.filter { it.isNotEmpty() }.ifEmpty { listOfNotNull(m.thumb) }
-    val pager = rememberPagerState(pageCount = { maxOf(1, m.photos.count { it.isNotEmpty() }, if (m.thumb != null) 1 else 0) })
+    val shown = m.photos.toList().filter { it.isNotEmpty() }.ifEmpty { listOfNotNull(m.thumb) }
+    val total = shown.size.coerceAtLeast(1)
+    val pager = rememberPagerState(pageCount = { total })
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(18.dp)).background(Eo.Bg)) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { i ->
@@ -66,7 +67,7 @@ fun PeerProfile(m: Peer) {
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             shown.forEachIndexed { i, b ->
-                Box(Modifier.clickable { scope.launch { pager.animateScrollToPage(i) } }) {
+                Box(Modifier.clickable { scope.launch { try { pager.animateScrollToPage(i.coerceIn(0, total - 1)) } catch (_: Exception) { } } }) {
                     Avatar(b, "${i + 1}", 48.dp, ring = if (i == pager.currentPage) Eo.On else Eo.Border)
                 }
             }

@@ -21,6 +21,8 @@ object Prefs {
     fun putLong(key: String, v: Long) { p().edit().putLong(key, v).apply() }
     fun getString(key: String, def: String): String = p().getString(key, def) ?: def
     fun putString(key: String, v: String) { p().edit().putString(key, v).apply() }
+    /** Grava já (antes de o app fechar): usado para guardar o erro que derrubou o app. */
+    fun putStringNow(key: String, v: String) { p().edit().putString(key, v).commit() }
     fun clearAll() { p().edit().clear().apply() }
 
     // Chaves usadas em mais de um lugar
