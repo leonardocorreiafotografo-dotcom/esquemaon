@@ -443,11 +443,20 @@ internal fun LocalRadar(
             Modifier.offset { IntOffset((myPt.x - 30.dp.toPx()).roundToInt(), (myPt.y - 30.dp.toPx()).roundToInt()) }.width(60.dp).clickable { onSelf() },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (selfThumb != null && selfThumb.isNotEmpty()) Avatar(selfThumb, "Eu", 48.dp, ring = Eo.Text)
-            else Box(Modifier.size(48.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(2.dp, Eo.Text), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Outlined.Person, "Eu", tint = Eo.Text2, modifier = Modifier.size(26.dp))
+            val selfHidden = Session.engine?.let { it.inPlace && it.photoHidden } == true
+            Box(contentAlignment = Alignment.Center) {
+                if (selfThumb != null && selfThumb.isNotEmpty()) Avatar(selfThumb, "Eu", 48.dp, ring = Eo.Text)
+                else Box(Modifier.size(48.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(2.dp, Eo.Text), CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Person, "Eu", tint = Eo.Text2, modifier = Modifier.size(26.dp))
+                }
+                // foto oculta: a minha também fica com a faixa
+                if (selfHidden) Canvas(Modifier.size(48.dp)) {
+                    drawCircle(PrivColor.copy(alpha = 0.55f), this.size.width / 2f)
+                    drawLine(Color.White, Offset(this.size.width * 0.18f, this.size.height * 0.82f), Offset(this.size.width * 0.82f, this.size.height * 0.18f), strokeWidth = this.size.width * 0.16f)
+                    drawCircle(Color.White, this.size.width / 2f - 1f, style = Stroke(this.size.width * 0.05f))
+                }
             }
-            Text(if (place != null) "Você · dentro" else if (selfOn) "Você" else "Você · oculto", color = if (place != null) Eo.On else Eo.Text, fontSize = 11.sp, maxLines = 1)
+            Text(if (selfHidden) "Você · foto oculta" else if (place != null) "Você · dentro" else if (selfOn) "Você" else "Você · oculto", color = if (place != null) Eo.On else Eo.Text, fontSize = 11.sp, maxLines = 1)
         }
 
         // pessoas reais por perto, até o meu alcance (posição borrada; sem posição, em volta de mim, já que o Bluetooth só alcança perto)

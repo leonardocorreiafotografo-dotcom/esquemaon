@@ -198,8 +198,16 @@ private fun RadarScreen() {
             }
             // dois interruptores: o nome mostra o estado atual e muda ao tocar
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ModeSwitch(if (showOut) "Para dentro e fora" else "Só para dentro", showOut, if (showOut) Icons.Outlined.Visibility else Icons.Outlined.Lock, Modifier.weight(1f)) { Session.setShowOutside(!showOut) }
-                ModeSwitch(if (e.photoHidden) "Foto oculta" else "Foto visível", !e.photoHidden, if (e.photoHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, Modifier.weight(1f)) { Session.setPhotoHidden(!e.photoHidden) }
+                ModeSwitch(
+                    if (showOut) "Dentro e fora" else "Só para dentro",
+                    if (showOut) "Quem está fora também vê você. Toque para só dentro." else "Quem está fora não vê você. Toque para dentro e fora.",
+                    showOut, if (showOut) Icons.Outlined.Visibility else Icons.Outlined.Lock, Modifier.weight(1f),
+                ) { Session.setShowOutside(!showOut) }
+                ModeSwitch(
+                    if (e.photoHidden) "Foto oculta" else "Foto visível",
+                    if (e.photoHidden) "Ninguém vê você e você não vê ninguém. Toque para mostrar." else "Todos que podem, veem você. Toque para ocultar.",
+                    !e.photoHidden, if (e.photoHidden) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, Modifier.weight(1f),
+                ) { Session.setPhotoHidden(!e.photoHidden) }
             }
         }
         if (place == null) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
