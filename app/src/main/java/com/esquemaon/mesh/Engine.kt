@@ -333,7 +333,8 @@ class Engine(
             "ret" -> inbox.withdraw(inner.optString("id"))
             "go" -> if (inbox.accepted?.id == inner.optString("id") || inner.optString("id") in coupleAccepted) startRole(inner.optString("id"), from.pseudo, false, null, null, inner.optString("by"))
             "rol" -> onRol(inner)
-            "end" -> { if (role?.id == inner.optString("id")) closeRole() }
+            "end" -> { if (role?.id == inner.optString("id")) { closeRole(); if (inner.optInt("ok") == 1) onEvent("done") } }
+            "col" -> { val r = role; if (r != null && r.id == inner.optString("id")) { r.colorOpen = inner.optInt("o") == 1; onChange() } }
             "msg" -> onMsg(from, inner)
             "ack" -> role?.msgs?.firstOrNull { it.mid == inner.optString("mid") && it.mine }?.let { it.status = maxOf(it.status, inner.optInt("s", 2)) }
             "nok" -> if (role?.id == inner.optString("id")) { hidePeers(); closeRole(); onEvent("nok") }
@@ -497,6 +498,21 @@ class Engine(
         if (!force && !r.canEnd()) return false
         roleTargets.forEach { t -> peers[t]?.let { dm(it, JSONObject().put("k", "end").put("id", r.id)) } }
         closeRole(); return true
+    }
+
+    /** Abre ou fecha a Cor do encontro nos dois celulares. */
+    fun setColor(open: Boolean) {
+        val r = role ?: return
+        r.colorOpen = open
+        sendToRole(JSONObject().put("k", "col").put("id", r.id).put("o", if (open) 1 else 0))
+        onChange()
+    }
+
+    /** "Esquema feito": o encontro termina para os dois e o app volta invisível (radar OFF) nos dois celulares. */
+    fun finishRole(): Boolean {
+        val r = role ?: return false
+        roleTargets.forEach { t -> peers[t]?.let { dm(it, JSONObject().put("k", "end").put("id", r.id).put("ok", 1)) } }
+        closeRole(); onEvent("done"); return true
     }
 
     private fun hidePeers() {

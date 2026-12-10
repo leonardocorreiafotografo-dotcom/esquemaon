@@ -201,6 +201,8 @@ class RoleSession(
     var myRecog: String = ""
     var peerRecog: String = ""
     var ended: Boolean = false
+    /** A Cor do encontro está aberta em tela cheia (abre e fecha nos dois celulares ao mesmo tempo). */
+    var colorOpen: Boolean = false
 
     // ---- conversa guiada (estilo WhatsApp): ICE -> REPLY -> TALK -> ASKED -> POINT
     var stage: Stage = Stage.ICE

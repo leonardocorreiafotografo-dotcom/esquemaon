@@ -107,7 +107,8 @@ object Session {
         if (Prefs.getLong("hidden_day", -1) == day) e.hiddenDv.addAll(Prefs.getString("hidden_dv", "").split(",").filter { it.isNotEmpty() })
         e.onHide = { Prefs.putLong("hidden_day", day); Prefs.putString("hidden_list", e.hidden.joinToString(",")); Prefs.putString("hidden_dv", e.hiddenDv.joinToString(",")) }
         e.onEvent = { k ->
-            if (k == "nok") { android.widget.Toast.makeText(app, "Encontro encerrado. Vocês não se veem mais esta noite; o radar segue com os outros.", android.widget.Toast.LENGTH_LONG).show(); refreshRadar() }
+            if (k == "done") { goOff(); say("Esquema feito! Você voltou invisível (radar OFF). Quando quiser, aperte Ficar ON de novo.") }
+            else if (k == "nok") { android.widget.Toast.makeText(app, "Encontro encerrado. Vocês não se veem mais esta noite; o radar segue com os outros.", android.widget.Toast.LENGTH_LONG).show(); refreshRadar() }
             else { Notify.show(app, k); if (k == "go") goTab = 0 }
         }
         e.blur = { Places.blurred() }

@@ -54,6 +54,29 @@ class MeshTest {
         assertTrue(s.markSeen(p.idHex)); assertFalse(s.markSeen(p.idHex))
     }
 
+    @Test fun corAbreNosDoisEEsquemaFeitoEncerraParaOsDois() {
+        val clk = Clk(); val net = Net(MeshCrypto("noite"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        val eventos = ArrayList<String>(); ana.onEvent = { eventos += "ana:$it" }; leo.onEvent = { eventos += "leo:$it" }
+        ana.sendPresence(); leo.sendPresence()
+        assertTrue(leo.sendInterest(leo.peers["ana"]!!, 10))
+        val id = ana.inbox.visible()[0].id
+        assertTrue(ana.accept(id)); assertTrue(leo.wantToMeet(id))
+        assertTrue(ana.sendMsg(MsgKind.ICE, "Bora dançar essa?"))
+        assertTrue(leo.sendMsg(MsgKind.TEXT, "Bora!"))
+        assertTrue(ana.sendMsg(MsgKind.TEXT, "Onde você está?"))
+        assertTrue(ana.sendMsg(MsgKind.ASK)); assertTrue(leo.sendMsg(MsgKind.YES))
+        assertEquals(Stage.POINT, ana.role!!.stage)
+        ana.setColor(true)
+        assertTrue(ana.role!!.colorOpen && leo.role!!.colorOpen)          // abre nos dois
+        leo.setColor(false)
+        assertFalse(ana.role!!.colorOpen || leo.role!!.colorOpen)         // fecha nos dois
+        assertTrue(leo.finishRole())
+        assertNull(ana.role); assertNull(leo.role)                        // esquema feito encerra para os dois
+        assertTrue("ana:done" in eventos && "leo:done" in eventos)       // e os dois celulares são avisados para voltar invisíveis
+    }
+
     @Test fun pontoNaoMostraFotoNemTrocaEsquema() {
         val clk = Clk(); val net = Net(MeshCrypto("noite"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)

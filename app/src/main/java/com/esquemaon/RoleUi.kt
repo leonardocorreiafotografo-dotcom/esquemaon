@@ -48,17 +48,18 @@ fun RoleScreen() {
     val peer = e.peers[r.peer]
     var text by remember { mutableStateOf("") }
     var confirmGiveUp by remember { mutableStateOf(false) }
+    var confirmDone by remember { mutableStateOf(false) }
     var reportOpen by remember { mutableStateOf(false) }
     val rctx = androidx.compose.ui.platform.LocalContext.current
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); nowMs = System.currentTimeMillis() } }
-    var colorOpen by remember { mutableStateOf(false) }
     LaunchedEffect(r.id) { if (peer != null) { Prefs.putString("meet_pseudo", peer.pseudo); Prefs.putString("meet_nick", peer.nick); Prefs.putString("meet_dv", peer.dv); Prefs.putString("meet_day", ProfileStore.today().toString()) } }
-    if (colorOpen) {
+    if (r.colorOpen) {
+        // abre sozinha nos dois celulares; tocar fecha nos dois
         val ci = MeetColor.index(e.me.pseudo, r.peer, ProfileStore.today())
-        androidx.compose.ui.window.Dialog(onDismissRequest = { colorOpen = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(MeetColor.argb[ci])).clickable { colorOpen = false }, contentAlignment = Alignment.Center) {
-                Text("${MeetColor.names[ci]}\nMostre esta cor. Quem estiver com a mesma cor é seu encontro.\n(toque para fechar)", color = androidx.compose.ui.graphics.Color.White, fontSize = 22.sp, modifier = Modifier.padding(32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        androidx.compose.ui.window.Dialog(onDismissRequest = { e.setColor(false) }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(MeetColor.argb[ci])).clickable { e.setColor(false) }, contentAlignment = Alignment.Center) {
+                Text("${MeetColor.names[ci]}\n\nMostre esta cor. Quem estiver com a mesma cor é o seu encontro.\n\n(toque para fechar nos dois celulares)", color = androidx.compose.ui.graphics.Color.White, fontSize = 24.sp, modifier = Modifier.padding(32.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }
@@ -81,14 +82,10 @@ fun RoleScreen() {
                 Text(peer?.nick ?: "Seu encontro", color = Eo.Text, fontSize = 17.sp)
                 Text(peer?.card?.intent?.label ?: "", color = Eo.Text2, fontSize = 12.sp)
             }
-            EoGhostButton("Não deu certo", { confirmGiveUp = true })
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             EoGhostButton("Avisar alguém de confiança", { shareTrusted(rctx, peer?.nick ?: "alguém", place?.name, fmt.format(java.util.Date(r.startedAt))) }, Modifier.weight(1f), icon = Icons.Outlined.Share)
             if (peer != null) EoGhostButton("Denunciar", { reportOpen = true }, icon = Icons.Outlined.Block)
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp)) {
-            EoGhostButton("Cor do encontro: mostrar na tela", { colorOpen = true }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Share)
         }
         CheckInBanner(r.startedAt, peer?.nick ?: "alguém", place?.name, nowMs)
 
@@ -120,6 +117,16 @@ fun RoleScreen() {
         }
 
         Column(Modifier.fillMaxWidth().background(Eo.Card).padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                when (r.stage) {
+                    Stage.ICE -> "Objetivo: se encontrar pessoalmente, agora. Comece quebrando o gelo."
+                    Stage.REPLY -> "Responda e já vá combinando de se encontrar."
+                    Stage.TALK -> "Conversem pouco e combinem: onde cada um está e como se reconhecer."
+                    Stage.ASKED -> "Falta só combinar o encontro agora."
+                    Stage.POINT -> "Escolham o ponto, mostrem a Cor e se encontrem. Depois, marque o resultado."
+                    Stage.DEAD -> ""
+                }, color = Eo.On, fontSize = 12.sp,
+            )
             when (r.stage) {
                 Stage.ICE -> if (r.iAccepted) {
                     Text("Escolha o quebra-gelo:", color = Eo.Text2, fontSize = 12.sp)
@@ -135,10 +142,28 @@ fun RoleScreen() {
                     if (r.iAccepted) ChipGroup(zones.indices.toList(), setOf(r.zone), { zones[it] }, { e.updateRole(zone = it) })
                     else if (r.zone >= 0) Text("Ponto: ${zones.getOrElse(r.zone) { "—" }}", color = Eo.On, fontSize = 15.sp)
                     else Text("Definam o ponto de encontro por aqui.", color = Eo.Text2, fontSize = 13.sp)
-                    EoButton("Encerrar e voltar ao radar", { e.endRole() }, Modifier.fillMaxWidth())
+                    EoButton("Mostrar a Cor do encontro (abre nos dois)", { e.setColor(true) }, Modifier.fillMaxWidth(), icon = Icons.Outlined.Share)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        EoButton("Esquema feito", { confirmDone = true }, Modifier.weight(1f))
+                        EoGhostButton("Esquema não deu certo", { confirmGiveUp = true }, Modifier.weight(1f))
+                    }
                 }
                 Stage.DEAD -> { }
             }
+            if (canText) {
+                // respostas prontas, todas puxando para o encontro pessoal na hora
+                val rec = e.me.clothing.ifBlank { null }
+                val quick = if (r.stage == Stage.POINT)
+                    listOfNotNull("Cheguei!", "Já estou indo", "Chego em 2 minutos", rec?.let { "Estou de $it" }, "Estou vendo você?", "Mostra a Cor?", "Estou na entrada")
+                else listOfNotNull("Oi! Tudo bem?", "Onde você está agora?", "Estou perto da entrada", rec?.let { "Estou de $it" }, "Posso ir até você?", "Vem até mim?", "Vamos nos encontrar agora?", "Já estou indo!")
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(quick.size) { i ->
+                        val t = quick[i]
+                        Text(t, color = Eo.Text, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(Eo.Elev).clickable { e.sendMsg(MsgKind.TEXT, t) }.padding(horizontal = 12.dp, vertical = 8.dp))
+                    }
+                }
+            }
+            if (r.stage != Stage.POINT && r.stage != Stage.DEAD) EoGhostButton("Não deu certo", { confirmGiveUp = true }, Modifier.fillMaxWidth())
             if (canText) Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     text, { text = it.take(Rules.MAX_TEXT) }, Modifier.weight(1f),
@@ -151,11 +176,23 @@ fun RoleScreen() {
             }
         }
     }
+    if (confirmDone) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { confirmDone = false }) {
+            EoCard(elevated = true) {
+                Text("Esquema feito?", color = Eo.Text, fontSize = 18.sp)
+                Text("Deu certo, vocês se encontraram. O encontro termina para os dois e o app volta invisível (radar OFF) nos dois celulares.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EoButton("Esquema feito", { confirmDone = false; e.finishRole() })
+                    EoGhostButton("Voltar", { confirmDone = false })
+                }
+            }
+        }
+    }
     if (confirmGiveUp) {
         androidx.compose.ui.window.Dialog(onDismissRequest = { confirmGiveUp = false }) {
             EoCard(elevated = true) {
-                Text("Não deu certo?", color = Eo.Text, fontSize = 18.sp)
-                Text("O chamado termina para os dois. Vocês deixam de se ver nesta noite, mas continuam no radar com as outras pessoas.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
+                Text("Esquema não deu certo?", color = Eo.Text, fontSize = 18.sp)
+                Text("O encontro termina para os dois. Vocês deixam de se ver nesta noite, e cada um continua no radar do mesmo jeito que estava, com as outras pessoas.", color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     EoButton("Encerrar", { confirmGiveUp = false; e.giveUp() })
                     EoGhostButton("Voltar", { confirmGiveUp = false })
