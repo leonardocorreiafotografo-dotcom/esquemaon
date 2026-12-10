@@ -57,12 +57,16 @@ object MeetColor {
     }
 }
 
-/** Quem pode me ver no radar. Vale em qualquer lugar, dentro ou fora de um lugar. */
+/** Como eu apareço fora de um lugar. Dentro de um lugar todos se veem (quem entra aparece lá dentro). */
 enum class Vis(val code: Int, val title: String, val desc: String) {
-    CHOSEN(0, "Só quem eu escolho", "Como na festa: você olha o salão inteiro sem ser visto. Quando alguém te interessar, o app vai até a pessoa por você, como aquela amiga que chegava e fazia o esquema. Sua foto só aparece para quem você chamar."),
-    PLACE(1, "Quem está no mesmo lugar", "Quem está na mesma festa ou lugar que você pode te ver, como na pista. Fora de um lugar você some do radar. Bom para quem quer ser notado só por quem está ali."),
-    ALL(2, "Todo mundo perto", "Vitrine: qualquer pessoa no radar a até 100 m vê sua foto, mesmo antes de você chegar a um lugar. Mais chance de ser chamado(a), menos controle sobre quem te vê.");
-    companion object { fun of(c: Int): Vis? = entries.firstOrNull { it.code == c } }
+    PONTO(0, "Ponto", "Você aparece só como um ponto no mapa, sem foto, e só vê pontos. Ninguém te manda esquema e você não manda para ninguém. Dentro de um lugar você aparece normalmente."),
+    VISIVEL(1, "Visível", "Você aparece com foto e vê a foto de quem também está visível. Dá para mandar e receber esquema mesmo fora de um lugar. Quem vê é visto: ninguém olha sem ser olhado.");
+    companion object {
+        fun of(c: Int): Vis? = entries.firstOrNull { it.code == c }
+        /** Alcance de visão fora de um lugar: 50 m (padrão) ou 100 m (limite). */
+        const val R_MIN = 50
+        const val R_MAX = 100
+    }
 }
 
 /** Tom da aproximação, escolhido por quem aceitou. Sem nenhuma opção de contato físico. */

@@ -192,13 +192,12 @@ private fun RadarScreen() {
             ) {
                 Text("✓ Você está DENTRO de ${place.name.ifBlank { "lugar" }}", color = Eo.On, fontSize = 15.sp)
                 Text(
-                    if (Session.vis == Vis.CHOSEN) "Você segue invisível: só quem você chamar vê sua foto. Dá para mudar em \"Quem pode te ver?\"."
-                    else if (showOut) "Visível dentro e fora: quem está do lado de fora vê sua foto, com a marca de que você está dentro."
-                    else "Visível só aqui dentro: quem está do lado de fora vê você apenas como um ponto sem nome.",
+                    if (showOut) "Dentro todos se veem. Quem está do lado de fora também vê sua foto, com a marca de que você está dentro."
+                    else "Dentro todos se veem com foto. Quem está do lado de fora vê você apenas como um ponto sem nome.",
                     color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (Session.vis == Vis.ALL) EoGhostButton(if (showOut) "Mostrar só dentro" else "Mostrar também fora", { Session.setShowOutside(!showOut) }, Modifier.weight(1f), icon = if (showOut) Icons.Outlined.Lock else Icons.Outlined.Visibility)
+                    if (Session.vis == Vis.VISIVEL) EoGhostButton(if (showOut) "Mostrar só dentro" else "Mostrar também fora", { Session.setShowOutside(!showOut) }, Modifier.weight(1f), icon = if (showOut) Icons.Outlined.Lock else Icons.Outlined.Visibility)
                     EoGhostButton("Sair do lugar", { Session.leavePlace() }, Modifier.weight(1f), icon = Icons.Outlined.Close)
                 }
             }

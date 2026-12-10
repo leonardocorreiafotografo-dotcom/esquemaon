@@ -285,7 +285,7 @@ internal fun LocalRadar(
             val eng = Session.engine
             val inside = eng != null && (eng.isInside(p) || p.inside)
             when {
-                anonymous -> Box(Modifier.offset { IntOffset((o.x - 8.dp.toPx()).roundToInt(), (o.y - 8.dp.toPx()).roundToInt()) }.size(16.dp).clip(CircleShape).background(Eo.On.copy(alpha = 0.55f)))
+                anonymous || !p.vis -> Box(Modifier.offset { IntOffset((o.x - 8.dp.toPx()).roundToInt(), (o.y - 8.dp.toPx()).roundToInt()) }.size(16.dp).clip(CircleShape).background(Eo.On.copy(alpha = 0.55f)))
                 !close -> Box(
                     Modifier.offset { IntOffset((o.x - 8.dp.toPx()).roundToInt(), (o.y - 8.dp.toPx()).roundToInt()) }.size(16.dp).clip(CircleShape)
                         .background(PubColor).border(BorderStroke(1.5.dp, Color.White), CircleShape).clickable { zoom = Geo.PHOTO_ZOOM + 0.3 },

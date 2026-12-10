@@ -37,6 +37,8 @@ class Peer(val pseudo: String, var card: CardInfo, var phrase: String, var pk: S
     var outAt = 0L                 // última vez visto pelo grupo de fora
     var inAt = 0L                  // última vez visto pelo grupo de dentro do lugar
     var inside = false             // avisou que está dentro de um lugar (e liberou ser visto de fora)
+    var vis = true                 // aparece com foto (fora de um lugar só quem escolheu "Visível"); falso = ponto sem foto
+    var viewR = Vis.R_MAX          // alcance de visão que a pessoa escolheu (50 ou 100 m)
     var lat = Double.NaN           // posição BORRADA que a pessoa mandou (nunca o ponto exato); NaN = não mandou
     var lng = Double.NaN
 }
@@ -71,8 +73,12 @@ class Engine(
     val introNotes = HashMap<String, Pair<String, Int>>()
     /** Só aparece para os outros depois de apertar ON. Antes disso apenas escuta o radar. */
     var visible = false
-    /** Quem pode me ver (Vis.code): 0 só quem eu escolho · 1 quem está no mesmo lugar · 2 todo mundo perto. */
-    var visMode = 2
+    /** Como apareço fora de um lugar (Vis.code): 0 ponto sem foto · 1 visível com foto. */
+    var visMode = Vis.VISIVEL.code
+    /** Meu alcance de visão fora de um lugar, em metros (50 ou 100). */
+    var viewR = Vis.R_MAX
+    /** Minha posição de verdade (só para medir distância aqui no aparelho; nunca sai). */
+    var myPos: (() -> Pair<Double, Double>?)? = null
     /** Estou dentro de um lugar (entrei pelo QR ou pelo ponto do lugar). */
     var inPlace = false
         private set
@@ -102,8 +108,23 @@ class Engine(
 
     fun present(): List<Peer> {
         val now = clock.now()
-        return peers.values.filter { now - it.seenAt < PRESENT_MS && it.pseudo !in hidden && (it.dv.isEmpty() || it.dv !in hiddenDv) }
+        return peers.values.filter { now - it.seenAt < PRESENT_MS && it.pseudo !in hidden && (it.dv.isEmpty() || it.dv !in hiddenDv) && inRange(it) }
     }
+
+    /** Fora de um lugar, duas pessoas só se veem dentro do menor alcance entre as duas. Sem posição, não filtra. */
+    private fun inRange(p: Peer): Boolean {
+        if (isInside(p) || p.lat.isNaN()) return true
+        val my = myPos?.invoke() ?: return true
+        val d = com.esquemaon.core.Geo.km(my.first, my.second, p.lat, p.lng) * 1000
+        return d <= minOf(viewR, p.viewR)
+    }
+
+    /** Estou com foto visível para quem está neste grupo? Dentro do lugar, sim para quem está dentro. */
+    private fun shownTo(group: Int): Boolean =
+        if (group == Mesh.G_IN) inPlace else visMode == Vis.VISIVEL.code && (!inPlace || showOutside)
+
+    /** Vejo a foto de [p]? Só se ele aparece com foto e eu também apareço para ele (quem vê é visto). */
+    fun seesPhoto(p: Peer): Boolean = p.vis && shownTo(groupFor(p))
 
     /** Visto agora pelo grupo de dentro do lugar (só quando eu também estou dentro). */
     fun isInside(p: Peer): Boolean = inPlace && clock.now() - p.inAt < PRESENT_MS
@@ -112,7 +133,7 @@ class Engine(
     fun groupFor(p: Peer): Int = if (isInside(p)) Mesh.G_IN else Mesh.G_OUT
 
     /** Dentro do lugar e só visível lá dentro: dá para ver quem está fora, mas não chamar (chamar revelaria você). */
-    fun canReach(p: Peer): Boolean = !(inPlace && !showOutside && groupFor(p) == Mesh.G_OUT)
+    fun canReach(p: Peer): Boolean = seesPhoto(p)
 
     /** Entrar no lugar. [show]: também aparecer para quem está do lado de fora. */
     fun enterPlace(show: Boolean) { inPlace = true; showOutside = show; sendPresence(); onChange() }
@@ -162,25 +183,26 @@ class Engine(
                 .put("z", org.json.JSONArray(h.zones)), ephemeral = true)
         }
         if (!visible) return
-        if (visMode == Vis.CHOSEN.code) return                              // só quem eu escolho: não apareço para ninguém
-        if (visMode == Vis.PLACE.code && !inPlace) return                    // só no mesmo lugar: fora de um lugar fico invisível
-        sendPres(null)
-    }
-
-    /** Minha ficha para [only] (ou para todos, se null). No modo "só quem eu escolho", é assim que a pessoa me conhece. */
-    private fun sendPres(only: Peer?) {
-        fun pres(inside: Boolean) = JSONObject()
+        val pos = blur?.invoke()
+        fun full(inside: Boolean) = JSONObject()
             .put("p", me.pseudo).put("k", me.kind.code).put("g", me.gender.code).put("a", me.age.code)
             .put("i", me.intent.code).put("f", me.phrase.take(60)).put("pk", pub)
             .put("c", me.coupleId).put("m", me.member).put("nk", me.nick.take(20)).put("dv", me.dv)
-            .put("in", if (inside) 1 else 0)
-            .also { j -> blur?.invoke()?.let { (la, lo) -> j.put("bx", "%.5f".format(java.util.Locale.US, la)).put("by", "%.5f".format(java.util.Locale.US, lo)) } }
-        fun mark(j: JSONObject) = j.also { if (only != null) it.put("to", only.pseudo) }
-        if (only != null) { wire.send(Mesh.T_PRES, mark(pres(inPlace)), ephemeral = true, group = groupFor(only)); return }
+            .put("in", if (inside) 1 else 0).put("ph", 1).put("vr", viewR).also { putPos(it, pos) }
+        /** Ponto: só o necessário para aparecer no mapa e passar nos filtros. Sem nome, frase, chave nem foto. */
+        fun dot(inside: Boolean) = JSONObject()
+            .put("p", me.pseudo).put("k", me.kind.code).put("g", me.gender.code).put("a", me.age.code)
+            .put("dv", me.dv).put("in", if (inside) 1 else 0).put("ph", 0).put("vr", viewR).also { putPos(it, pos) }
         if (inPlace) {
-            wire.send(Mesh.T_PRES, pres(true), ephemeral = true, group = Mesh.G_IN)
-            if (showOutside) wire.send(Mesh.T_PRES, pres(true), ephemeral = true, group = Mesh.G_OUT)
-        } else wire.send(Mesh.T_PRES, pres(false), ephemeral = true, group = Mesh.G_OUT)
+            wire.send(Mesh.T_PRES, full(true), ephemeral = true, group = Mesh.G_IN)
+            wire.send(Mesh.T_PRES, if (showOutside) full(true) else dot(true), ephemeral = true, group = Mesh.G_OUT)
+        } else wire.send(Mesh.T_PRES, if (visMode == Vis.VISIVEL.code) full(false) else dot(false), ephemeral = true, group = Mesh.G_OUT)
+        // mudei como apareço: peço as fotos de quem agora posso ver
+        peers.values.filter { it.thumb == null && seesPhoto(it) }.forEach { askPhotos(it, false) }
+    }
+
+    private fun putPos(j: JSONObject, pos: Pair<Double, Double>?) {
+        if (pos != null) j.put("bx", "%.5f".format(java.util.Locale.US, pos.first)).put("by", "%.5f".format(java.util.Locale.US, pos.second))
     }
 
     fun askPhotos(p: Peer, full: Boolean) {
@@ -212,7 +234,6 @@ class Engine(
 
     private fun onPres(j: JSONObject, group: Int = Mesh.G_OUT) {
         val p = j.optString("p"); if (p.isEmpty() || p == me.pseudo || p in hidden) return
-        val to = j.optString("to"); if (to.isNotEmpty() && to != me.pseudo) return      // ficha mandada só para outra pessoa
         val dv = j.optString("dv")
         if (dv.isNotEmpty() && dv in hiddenDv) return                  // o mesmo aparelho, mesmo reinstalado ou com outro nome
         if (dv.isNotEmpty()) {
@@ -226,15 +247,18 @@ class Engine(
         val x = peers[p]!!
         if (group == Mesh.G_IN) x.inAt = clock.now() else x.outAt = clock.now()
         x.inside = j.optInt("in") == 1
+        x.vis = j.optInt("ph", 1) == 1                                  // versões antigas não mandam: contam como visíveis
+        x.viewR = j.optInt("vr", Vis.R_MAX).coerceIn(Vis.R_MIN, Vis.R_MAX)
+        if (!x.vis) { x.thumb = null; x.photos.clear() }               // virou ponto: some a foto que eu tinha
         x.nick = j.optString("nk")
         x.dv = dv
         if (j.has("bx") && j.has("by")) { x.lat = j.optString("bx").toDoubleOrNull() ?: Double.NaN; x.lng = j.optString("by").toDoubleOrNull() ?: Double.NaN }
-        if (visible && x.thumb == null && Filters.visibleInGrid(me.interests, GridFilter(), card)) askPhotos(x, false)
+        if (visible && x.thumb == null && seesPhoto(x) && Filters.visibleInGrid(me.interests, GridFilter(), card)) askPhotos(x, false)
     }
 
     private fun onPedido(j: JSONObject, group: Int = Mesh.G_OUT) {
         if (j.optString("to") != me.pseudo) return
-        if (group == Mesh.G_OUT && inPlace && !showOutside) return        // privado no lugar: ninguém de fora recebe minhas fotos
+        if (!shownTo(group)) return                                        // sou ponto para esse grupo: ninguém recebe minhas fotos
         val to = j.optString("f")
         if (j.optString("w") == "t") {
             wire.send(Mesh.T_FOTOS, JSONObject().put("f", me.pseudo).put("to", to).put("w", "t").put("i", 0).put("n", 1), me.thumb, true, group)
@@ -252,6 +276,7 @@ class Engine(
     private fun onFotos(j: JSONObject, blob: ByteArray) {
         if (j.optString("to") != me.pseudo) return
         val p = peers[j.optString("f")] ?: return
+        if (!seesPhoto(p)) return                                       // ponto não vê foto
         if (j.optString("w") == "t") { p.thumb = blob; return }
         val i = j.optInt("i"); val k = j.optInt("k", 1).coerceIn(1, 20); val c = j.optInt("c", 0)
         if (c !in 0 until k || i !in 0..2) return
@@ -312,6 +337,7 @@ class Engine(
     private fun onInterest(from: Peer, j: JSONObject) {
         if (role != null) return
         if (clock.now() - from.seenAt > PROXIMITY_MS) return        // quem não vejo agora não pode me chamar
+        if (!from.vis || !shownTo(groupFor(from))) return            // sem foto, sem esquema (de nenhum dos lados)
         val wait = j.optInt("w", 5)
         if (wait !in Rules.WAITS_MIN) return
         val via = j.optString("via").ifEmpty { null }
@@ -330,8 +356,6 @@ class Engine(
         val id = newId()
         val o = sender.send(id, target.pseudo, waitMin, required = 1, viaFriend = viaFriend) ?: return false
         o.recipients = chosen.map { it.pseudo }; o.mode = if (group.size > 1) mode else Couple.BOTH
-        // modo "só quem eu escolho": a ficha vai só para quem eu chamei, antes do interesse
-        if (visMode == Vis.CHOSEN.code || (visMode == Vis.PLACE.code && !inPlace)) chosen.forEach { sendPres(it) }
         chosen.forEach { p ->
             dm(p, JSONObject().put("k", "int").put("id", o.id).put("w", waitMin).put("md", o.mode)
                 .apply { if (viaFriend != null) put("via", viaFriend).put("fi", ficha) })

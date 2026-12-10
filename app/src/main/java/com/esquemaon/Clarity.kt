@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -33,56 +35,66 @@ fun SimBanner(modifier: Modifier = Modifier) {
     }
 }
 
-/** "Quem pode te ver?": aparece antes do primeiro ON e pode ser aberta de novo pelo chip. */
+/** "Como você aparece?": aparece antes do primeiro ON e pode ser aberta de novo pelo chip. */
 @Composable
 fun VisDialog(first: Boolean, onDone: () -> Unit) {
-    var sel by remember { mutableStateOf(if (Session.visChosen) Session.visMode else Vis.CHOSEN.code) }
+    var sel by remember { mutableStateOf(if (Session.visChosen) Session.visMode else Vis.PONTO.code) }
+    var r by remember { mutableStateOf(Session.viewR) }
     var ok by remember { mutableStateOf(!first) }
     Dialog(onDismissRequest = { if (!first) onDone() }) {
         EoCard {
-            Text("Quem pode te ver?", color = Eo.Text, fontSize = 20.sp)
-            Text("Lembra de ver alguém interessante na festa e pedir para uma amiga ir lá fazer o esquema? O app é essa amiga. Aqui você escolhe o quanto quer ser visto(a) antes de alguém aceitar o seu chamado. Todo mundo aqui quer se relacionar: pode ser um papo, uma dança ou algo a mais, sem pressão.", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
-            Vis.entries.forEach { v ->
-                val on = sel == v.code
-                Column(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp))
-                        .background(if (on) Eo.On.copy(alpha = 0.14f) else Eo.Elev)
-                        .border(BorderStroke(if (on) 2.dp else 1.dp, if (on) Eo.On else Eo.Text2.copy(alpha = 0.3f)), RoundedCornerShape(14.dp))
-                        .clickable { sel = v.code }.padding(12.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(when (v) { Vis.CHOSEN -> Icons.Outlined.VisibilityOff; Vis.PLACE -> Icons.Outlined.Lock; Vis.ALL -> Icons.Outlined.Visibility }, null, tint = if (on) Eo.On else Eo.Text2, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(v.title + if (v == Vis.CHOSEN) "  · recomendado" else "", color = Eo.Text, fontSize = 15.sp)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Como você aparece?", color = Eo.Text, fontSize = 20.sp)
+                Text("Lembra de ver alguém interessante na festa e pedir para uma amiga ir lá fazer o esquema? O app é essa amiga, e ela só leva recado entre quem se mostra. Dentro de um lugar, todo mundo se vê. Aqui você escolhe como aparece FORA de um lugar. Todo mundo aqui quer se relacionar: pode ser um papo, uma dança ou algo a mais, sem pressão.", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp))
+                Vis.entries.forEach { v ->
+                    val on = sel == v.code
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(14.dp))
+                            .background(if (on) Eo.On.copy(alpha = 0.14f) else Eo.Elev)
+                            .border(BorderStroke(if (on) 2.dp else 1.dp, if (on) Eo.On else Eo.Text2.copy(alpha = 0.3f)), RoundedCornerShape(14.dp))
+                            .clickable { sel = v.code }.padding(12.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (v == Vis.PONTO) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, null, tint = if (on) Eo.On else Eo.Text2, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(v.title + if (v == Vis.PONTO) "  · padrão" else "", color = Eo.Text, fontSize = 15.sp)
+                        }
+                        Text(v.desc, color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                     }
-                    Text(v.desc, color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                 }
-            }
-            if (first) Row(Modifier.fillMaxWidth().clickable { ok = !ok }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (ok) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, null, tint = if (ok) Eo.On else Eo.Text2)
-                Spacer(Modifier.width(8.dp))
-                Text("Combinado: não é não. Se a pessoa recusar ou não responder, eu respeito e sigo em frente.", color = Eo.Text, fontSize = 13.sp)
-            }
-            Text("Você pode mudar isso a qualquer hora, no chip \"Você:\" do radar ou em Ajustes.", color = Eo.Text2, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                EoButton(if (first) "Continuar" else "Salvar", { Session.visMode = sel; Prefs.putBool("rule_ok", true); onDone() }, enabled = ok)
-                if (!first) EoGhostButton("Cancelar", onDone)
+                Text("Até que distância você enxerga, fora de um lugar?", color = Eo.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
+                    listOf(Vis.R_MIN, Vis.R_MAX).forEach { m ->
+                        if (r == m) EoButton("$m m", { r = m }, Modifier.weight(1f)) else EoGhostButton("$m m", { r = m }, Modifier.weight(1f))
+                    }
+                }
+                Text("Duas pessoas se veem dentro do menor alcance entre as duas. O limite é 100 m.", color = Eo.Text2, fontSize = 11.sp)
+                if (first) Row(Modifier.fillMaxWidth().clickable { ok = !ok }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (ok) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank, null, tint = if (ok) Eo.On else Eo.Text2)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Combinado: não é não. Se a pessoa recusar ou não responder, eu respeito e sigo em frente.", color = Eo.Text, fontSize = 13.sp)
+                }
+                Text("Você pode mudar isso a qualquer hora, no chip \"Você:\" do radar ou em Ajustes.", color = Eo.Text2, fontSize = 11.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EoButton(if (first) "Continuar" else "Salvar", { Session.viewR = r; Session.visMode = sel; Prefs.putBool("rule_ok", true); onDone() }, enabled = ok)
+                    if (!first) EoGhostButton("Cancelar", onDone)
+                }
             }
         }
     }
 }
 
-/** Resumo de uma linha: eu estou oculto ou visível, e para quem. Toque para mudar. */
+/** Resumo de uma linha: como eu apareço agora. Toque para mudar. */
 @Composable
 fun VisChip(on: Boolean, inPlace: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val v = Session.vis
     val txt = when {
         !on -> "Você: oculto · radar desligado"
-        v == Vis.CHOSEN -> "Você: invisível · só quem você chamar vê"
-        v == Vis.PLACE -> if (inPlace) "Você: visível para quem está neste lugar" else "Você: invisível fora de um lugar"
-        else -> "Você: visível para quem está até 100 m"
+        inPlace -> "Você: visível aqui dentro · fora: " + if (v == Vis.VISIVEL && Session.engine?.showOutside == true) "com foto" else "só ponto"
+        v == Vis.PONTO -> "Você: ponto sem foto · alcance ${Session.viewR} m"
+        else -> "Você: visível com foto · alcance ${Session.viewR} m"
     }
-    val vis = on && !(v == Vis.CHOSEN || (v == Vis.PLACE && !inPlace))
+    val vis = on && (inPlace || v == Vis.VISIVEL)
     Row(
         modifier.clip(RoundedCornerShape(20.dp)).background(Eo.Elev).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -133,9 +145,9 @@ fun GlossaryDialog(onClose: () -> Unit) {
             Spacer(Modifier.height(6.dp))
             listOf(
                 "ON = você entra no radar e vê quem está por perto. OFF = você some.",
-                "Bolinha = alguém num raio de 100 m, sempre com posição aproximada. Foto aparece de perto.",
+                "Ponto = alguém por perto, sempre com posição aproximada. Foto só de quem está visível: quem vê é visto.",
                 "Lugar = retângulo no mapa. Verde: público. Vermelho: privado.",
-                "Interesse = você chama a pessoa. Se ela aceitar, vocês combinam de se encontrar ali mesmo.",
+                "Esquema = você chama a pessoa pela foto. Sem foto, sem esquema. Se ela aceitar, vocês combinam de se encontrar ali mesmo.",
                 "Sem resposta é normal: o interesse some sozinho e ninguém fica sabendo.",
                 "Não é não. Dá para denunciar e bloquear a qualquer momento.",
             ).forEach { Text("• $it", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp)) }

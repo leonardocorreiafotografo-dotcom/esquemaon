@@ -54,26 +54,39 @@ class MeshTest {
         assertTrue(s.markSeen(p.idHex)); assertFalse(s.markSeen(p.idHex))
     }
 
-    @Test fun modoSoQuemEuEscolhoFicaInvisivelAteChamar() {
+    @Test fun pontoNaoMostraFotoNemTrocaEsquema() {
         val clk = Clk(); val net = Net(MeshCrypto("noite"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
         val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
-        leo.visMode = Vis.CHOSEN.code
+        leo.visMode = Vis.PONTO.code
         ana.sendPresence(); leo.sendPresence()
-        assertNotNull(leo.peers["ana"])                // leo vê
-        assertNull(ana.peers["leo"])                   // ana não vê leo
+        val ponto = ana.peers["leo"]!!
+        assertFalse(ponto.vis); assertNull(ponto.thumb); assertEquals("", ponto.nick)    // ana só vê um ponto
+        assertFalse(ana.canReach(ponto)); assertFalse(ana.sendInterest(ponto, 5))
+        assertNull(leo.peers["ana"]!!.thumb)                                             // quem é ponto também só vê pontos
+        assertFalse(leo.canReach(leo.peers["ana"]!!)); assertFalse(leo.sendInterest(leo.peers["ana"]!!, 5))
+        // virando visível, os dois passam a se ver e dá para chamar
+        leo.visMode = Vis.VISIVEL.code; leo.sendPresence(); ana.sendPresence(); leo.sendPresence()
+        assertTrue(leo.peers["ana"]!!.vis && ana.peers["leo"]!!.vis)
+        assertNotNull(leo.peers["ana"]!!.thumb)
         assertTrue(leo.sendInterest(leo.peers["ana"]!!, 10))
-        assertNotNull(ana.peers["leo"])                // a ficha chegou só para quem foi chamada
         assertEquals(1, ana.inbox.visible().size)
     }
 
-    @Test fun modoMesmoLugarFicaInvisivelForaDeLugar() {
+    @Test fun foraDeUmLugarOsDoisSoSeVeemDentroDoMenorAlcance() {
         val clk = Clk(); val net = Net(MeshCrypto("noite"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
         val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
-        leo.visMode = Vis.PLACE.code
-        leo.sendPresence()
-        assertNull(ana.peers["leo"])
+        val real = -27.5954 to -48.5480
+        leo.myPos = { real }
+        ana.blur = { real.first + 0.0007 to real.second }              // ~78 m ao norte
+        ana.viewR = 100; leo.viewR = 100
+        ana.sendPresence(); leo.sendPresence()
+        assertEquals(1, leo.grid(GridFilter()).size)                    // 78 m: dentro de 100
+        leo.viewR = 50
+        assertTrue(leo.grid(GridFilter()).isEmpty())                    // leo só aceita 50 m
+        leo.viewR = 100; ana.viewR = 50; ana.sendPresence()
+        assertTrue(leo.grid(GridFilter()).isEmpty())                    // ana só aceita 50 m: vale o menor
     }
 
     @Test fun fluxoCompletoInteresseAceiteRole() {
@@ -317,7 +330,7 @@ class MeshTest {
         ana.enterPlace(false); leo.enterPlace(false)
         listOf(ana, leo, rui).forEach { it.sendPresence() }
         assertEquals(listOf("ana"), leo.grid(GridFilter()).map { it.pseudo })     // leo (dentro) vê ana
-        assertTrue(rui.grid(GridFilter()).isEmpty())                               // rui (fora) não vê ninguém de dentro
+        assertFalse(rui.peers["ana"]!!.vis); assertNull(rui.peers["ana"]!!.thumb)  // rui (fora) vê ana só como ponto, sem foto
         assertNotNull(ana.peers["rui"])                                           // quem está dentro vê quem está fora
         assertTrue(ana.isInside(ana.peers["leo"]!!)); assertFalse(ana.isInside(ana.peers["rui"]!!))
         assertFalse(ana.canReach(ana.peers["rui"]!!))                             // mas não chama: se revelaria
@@ -344,7 +357,8 @@ class MeshTest {
         ana.setShowOutside(false)                                                 // mudou de ideia: some para quem está fora
         clk.t += Engine.PRESENT_MS + 1
         ana.sendPresence(); rui.sendPresence()
-        assertTrue(rui.grid(GridFilter()).isEmpty())
+        assertFalse(rui.peers["ana"]!!.vis); assertNull(rui.peers["ana"]!!.thumb)   // virou ponto para quem está fora
+        assertFalse(rui.canReach(rui.peers["ana"]!!))
     }
 
     @Test fun posicaoBorradaChegaAoOutroCelularEPontoAndaACadaEnvio() {
@@ -378,7 +392,7 @@ class MeshTest {
         ana.leavePlace()
         assertEquals(setOf("rui"), ana.peers.keys)                                 // leo só estava dentro
         leo.sendPresence()                                                        // presença de dentro não chega mais
-        assertFalse(ana.peers.containsKey("leo"))
+        assertFalse(ana.peers["leo"]?.vis ?: false)                                // de fora, leo só aparece como ponto
     }
 
     @Test fun goDeEstranhoNaoAbreEncontro() {

@@ -191,8 +191,8 @@ fun SettingsScreen() {
 
         // ---------------- Privacidade
         EoCard {
-            SectionTitle("Quem pode te ver", Icons.Outlined.Visibility)
-            Text("Agora: ${Session.vis.title}", color = Eo.Text, fontSize = 14.sp)
+            SectionTitle("Como você aparece", Icons.Outlined.Visibility)
+            Text("Agora: ${Session.vis.title} · alcance ${Session.viewR} m", color = Eo.Text, fontSize = 14.sp)
             Text(Session.vis.desc, color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(vertical = 4.dp))
             EoGhostButton("Mudar", { visDlg = true }, Modifier.fillMaxWidth())
         }

@@ -46,10 +46,19 @@ object Session {
 
     /** Quem pode me ver. -1 = ainda não escolheu (a tela "Quem pode te ver?" aparece antes do primeiro ON). */
     var visMode: Int
-        get() = Prefs.getInt("vis_mode", -1)
-        set(v) { Prefs.putInt("vis_mode", v); engine?.visMode = if (v < 0) Vis.CHOSEN.code else v; engine?.sendPresence(); tick++ }
+        get() {
+            val v = Prefs.getInt("vis2", -2)
+            if (v != -2) return v
+            val old = Prefs.getInt("vis_mode", -1)                          // versões 0.11/0.12: só "todo mundo perto" vira Visível
+            return if (old < 0) -1 else if (old == 2) Vis.VISIVEL.code else Vis.PONTO.code
+        }
+        set(v) { Prefs.putInt("vis2", v); engine?.visMode = if (v < 0) Vis.PONTO.code else v; engine?.sendPresence(); tick++ }
     val visChosen get() = visMode >= 0
-    val vis get() = Vis.of(visMode) ?: Vis.CHOSEN
+    val vis get() = Vis.of(visMode) ?: Vis.PONTO
+    /** Alcance de visão fora de um lugar: 50 m (padrão) ou 100 m (limite). */
+    var viewR: Int
+        get() = Prefs.getInt("view_r", Vis.R_MIN).coerceIn(Vis.R_MIN, Vis.R_MAX)
+        set(v) { Prefs.putInt("view_r", v.coerceIn(Vis.R_MIN, Vis.R_MAX)); engine?.viewR = viewR; engine?.sendPresence(); tick++ }
 
     fun canGoOn() = !offToday() && Gate.canEnter(if (photoOk()) ProfileStore.today() else -1, ProfileStore.today(), profile.interests, profile.adult) && profile.nick.isNotBlank()
 
@@ -105,14 +114,14 @@ object Session {
         engine = e; started = true
         MeshService.start(app)
         MeshHub.start(app, place?.key, e)
-        e.visMode = vis.code
-        place?.let { e.enterPlace(Prefs.getBool("show_outside", false) && vis == Vis.ALL) }
+        e.visMode = vis.code; e.viewR = viewR; e.myPos = { Places.loc }
+        place?.let { e.enterPlace(Prefs.getBool("show_outside", false) && vis == Vis.VISIVEL) }
     }
 
     fun goOn(): Boolean {
         if (!started || !canGoOn()) return false
         val e = engine ?: return false
-        fillMe(e, profile); e.visMode = vis.code; e.visible = true; on = true
+        fillMe(e, profile); e.visMode = vis.code; e.viewR = viewR; e.visible = true; on = true
         e.sendPresence(); tick++
         Places.beat()
         return true
@@ -131,12 +140,11 @@ object Session {
     fun joinPlace(p: Place, showOutside: Boolean) {
         val e = engine ?: return
         Prefs.putBool("show_outside", showOutside)
-        val fora = showOutside && vis == Vis.ALL
+        val fora = showOutside && vis == Vis.VISIVEL
         place = p; MeshHub.setPlace(p.key); e.visMode = vis.code; e.enterPlace(fora); tick++
         say("Você entrou em ${p.name.ifBlank { "lugar" }}. " + when {
-            vis == Vis.CHOSEN -> "Você segue invisível: só quem você chamar vê sua foto."
-            fora -> "Quem está fora também vê você."
-            else -> "Só quem está dentro vê você."
+            fora -> "Quem está fora também vê sua foto."
+            else -> "Dentro todos se veem. Quem está fora vê você só como um ponto."
         })
         if (on) Places.beat()
     }
@@ -145,10 +153,10 @@ object Session {
     fun say(msg: String) { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() }
 
     fun setShowOutside(show: Boolean) {
-        val s = show && vis == Vis.ALL
+        val s = show && vis == Vis.VISIVEL
         Prefs.putBool("show_outside", s); engine?.setShowOutside(s); tick++
-        if (show && !s) { say("Para aparecer a quem está fora, mude \"Quem pode te ver?\" para \"Todo mundo perto\" em Ajustes."); return }
-        say(if (s) "Agora quem está do lado de fora também vê você." else "Agora só quem está dentro vê você.")
+        if (show && !s) { say("Para aparecer com foto a quem está fora, mude \"Como você aparece\" para \"Visível\" em Ajustes."); return }
+        say(if (s) "Agora quem está do lado de fora também vê sua foto." else "Agora quem está fora vê você só como ponto.")
     }
 
     fun leavePlace() {
