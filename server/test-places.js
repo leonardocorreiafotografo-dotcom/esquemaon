@@ -150,6 +150,15 @@ const find = (l, id) => l.find((x) => x.id === id);
   assert.strictEqual(pl.get(id).n, 'Bar do Zé');
   const g = [1, 2, 3, 4].map(P); inside(pl, id, g, g);
   const st = pl.stats(id); assert.strictEqual(st.agora, 4); assert.strictEqual(st.dias.length, 7);
+  // tamanho e giro do retângulo (gerente): limites, publicação e sem invadir outro lugar credenciado
+  assert.strictEqual(pl.shape(id, 60, 30, 30), 204);
+  const li = pl.list(LAT, LNG, 1).find((o) => o.id === id); assert.ok(li.w === 60 && li.h === 30 && li.a === 30);
+  assert.strictEqual(pl.shape(id, 'x', 30, 0), 400); assert.strictEqual(pl.shape('000000000000', 10, 10, 0), 404);
+  assert.strictEqual(pl.shape(id, 500, 2, 0), 204); const lj = pl.list(LAT, LNG, 1).find((o) => o.id === id); assert.ok(lj.w === 200 && lj.h === 8);
+  const id2 = 'f6e5d4c3b2a1'; pl.reg(P(8), id2, LAT, LNG + 0.00030, 'Vizinho');   // ~28 m a leste
+  pl.claim(P(9), id2, 'Vizinha', '48 98888-0000'); pl.approve(pl.claims().find((c) => c.id === id2).cid);
+  assert.strictEqual(pl.shape(id, 40, 28, 0), 409);                              // 40 m de largura invade o vizinho (40 m, a 28 m)
+  assert.strictEqual(pl.shape(id, 14, 28, 0), 204);                              // 14 m cabe
   pl.save();
   // reinício do servidor: o lugar credenciado e a chave continuam; pessoas não
   const pl2 = fresh(dir);

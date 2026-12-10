@@ -84,6 +84,7 @@ function panels({ places, json, bad, ipLimited }) {
     if (u.pathname.startsWith('/v1/gerente/')) {
       if (!places.managerOk(q.id, q.k)) { if (ipLimited(req)) return bad(res, 429, 'devagar'); return bad(res, 403, 'codigo'); }
       if (req.method === 'GET' && u.pathname === '/v1/gerente/stats') return json(res, 200, places.stats(q.id));
+      if (req.method === 'POST' && u.pathname === '/v1/gerente/forma') { const c = places.shape(q.id, q.w, q.h, q.a); if (c === 204) places.save(); res.writeHead(c); return res.end(); }
       if (req.method === 'POST' && u.pathname === '/v1/gerente/lugar') { const c = places.rename(q.id, (q.n || '').trim(), parseFloat(q.lat), parseFloat(q.lng)); places.save(); res.writeHead(c); return res.end(); }
       return bad(res, 404);
     }

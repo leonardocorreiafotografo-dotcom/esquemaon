@@ -22,6 +22,8 @@ data class NearPlace(
     val pg: Int = 100,
     /** Tamanho do retângulo do lugar, em metros. */
     val w: Double = Geo.defaultW("v"), val h: Double = Geo.defaultH("v"),
+    /** Giro do retângulo, em graus, anti-horário a partir do leste (0 = alinhado ao norte). */
+    val a: Double = 0.0,
 ) {
     val total get() = inside + going
     /** O que o mapa escreve ao lado do ponto. */
@@ -124,7 +126,7 @@ object Geo {
                 val k = o.optString("k", "v")
                 NearPlace(id, o.optString("n"), o.optDouble("lat"), o.optDouble("lng"), inn, go,
                     k, if (o.has("lvl")) o.optInt("lvl") else level(inn + go), o.optBoolean("fx", true), o.optBoolean("cred", false),
-                    o.optInt("pg", 100).coerceIn(0, 100), o.optDouble("w", defaultW(k)).coerceIn(8.0, 200.0), o.optDouble("h", defaultH(k)).coerceIn(8.0, 200.0))
+                    o.optInt("pg", 100).coerceIn(0, 100), o.optDouble("w", defaultW(k)).coerceIn(8.0, 200.0), o.optDouble("h", defaultH(k)).coerceIn(8.0, 200.0), o.optDouble("a", 0.0).coerceIn(-180.0, 180.0))
             }
         }
     } catch (_: Exception) { emptyList() }

@@ -17,6 +17,29 @@ private fun card(p: String, kind: Kind = Kind.INDIVIDUAL, g: Gender = Gender.MUL
     CardInfo(p, kind, g, a, i)
 
 class FiltersTest {
+    @Test fun gentePassaUmaPelaOutraMasNaoFicaEmCimaENaoSaiDoRetangulo() {
+        val cur = HashMap<String, DoubleArray>(); val tgt = HashMap<String, DoubleArray>()
+        for (i in 0 until 12) tgt["p$i"] = doubleArrayOf(0.5 * (i % 3), 0.3 * (i / 3))      // todos quase no mesmo ponto, em cima de mim
+        val geo = doubleArrayOf(0.0, 0.0, 30.0, 20.0, 25.0, 2.0, 2.5)                       // lugar 30x20 m girado 25°, bolinha de 2 m
+        repeat(600) { stepCrowd(cur, tgt, geo, 0.016) }
+        val pts = cur.values.toList()
+        for (i in pts.indices) {
+            assertTrue(Math.hypot(pts[i][0], pts[i][1]) >= 2.3, "em cima de mim")
+            for (j in i + 1 until pts.size) assertTrue(Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) >= 1.7, "bolinhas sobrepostas")
+            val pl = NearPlace("x", "x", 0.0, 0.0, 12, 0, w = 30.0, h = 20.0, a = 25.0)
+            val (le, ln0) = toLocal(pl, pts[i][0], pts[i][1])
+            assertTrue(Math.abs(le) <= 15.0 && Math.abs(ln0) <= 10.0, "saiu do retângulo")
+        }
+    }
+
+    @Test fun giroDoLugarVaiEVolta() {
+        val pl = NearPlace("x", "x", 0.0, 0.0, 0, 0, w = 40.0, h = 28.0, a = 37.0)
+        val (le, ln0) = toLocal(pl, 10.0, -4.0); val (e, n) = fromLocal(pl, le, ln0)
+        assertEquals(10.0, e, 1e-9); assertEquals(-4.0, n, 1e-9)
+        val parsed = Geo.parse("""[{"id":"a1","n":"Bar","lat":-27.5,"lng":-48.5,"in":0,"go":0,"k":"v","w":50,"h":20,"a":-30}]""")
+        assertEquals(-30.0, parsed[0].a, 1e-9); assertEquals(0.0, Geo.parse("""[{"id":"a2","lat":0,"lng":0}]""")[0].a, 1e-9)
+    }
+
     @Test fun alcanceTemTresNiveis() {
         assertEquals(listOf(25, 50, 100), Vis.R_LEVELS)
         assertEquals(50, Vis.R_DEF)

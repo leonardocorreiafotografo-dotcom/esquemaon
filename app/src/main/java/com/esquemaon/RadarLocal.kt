@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -71,6 +73,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.esquemaon.core.Geo
+import com.esquemaon.core.fromLocal
+import com.esquemaon.core.stepCrowd
+import com.esquemaon.core.toLocal
 import com.esquemaon.core.NearPlace
 import com.esquemaon.core.Place
 import com.esquemaon.core.Sim
@@ -108,21 +113,33 @@ internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, max
     val (hw, hh) = placeHalf(p, pxPerM, maxHalf, d)
     val tl = Offset(c.x - hw, c.y - hh); val sz = Size(2 * hw, 2 * hh)
     val corner = CornerRadius(3f * d, 3f * d)
-    if (p.lvl == 2 && p.total >= Geo.HOT_MIN) {
-        val grow = pulse * 10f * d
-        drawRoundRect(Color(0xFFFFB300).copy(alpha = (1f - pulse) * 0.6f), Offset(tl.x - grow, tl.y - grow), Size(sz.width + 2 * grow, sz.height + 2 * grow), corner, style = Stroke(2.5f * d))
+    val ang = p.a.toFloat()
+    val turned = kotlin.math.abs(ang) > 0.5f
+    val rad0 = Math.toRadians(ang.toDouble())
+    val bbHalfH = (hw * kotlin.math.abs(kotlin.math.sin(rad0)) + hh * kotlin.math.abs(kotlin.math.cos(rad0))).toFloat()   // meia altura da caixa que contém o retângulo girado
+    rotate(-ang, c) {
+        if (p.lvl == 2 && p.total >= Geo.HOT_MIN) {
+            val grow = pulse * 10f * d
+            drawRoundRect(Color(0xFFFFB300).copy(alpha = (1f - pulse) * 0.6f), Offset(tl.x - grow, tl.y - grow), Size(sz.width + 2 * grow, sz.height + 2 * grow), corner, style = Stroke(2.5f * d))
+        }
+        drawRoundRect(PlaceFill, tl, sz, corner)
+        drawRoundRect(if (mine) Eo.On else if (selected) Eo.Friend else if (p.cred) Eo.On else Color(0xFF8FA3B5), tl, sz, corner, style = Stroke((if (mine) 4.5f else if (selected) 3f else 1.5f) * d))
     }
-    drawRoundRect(PlaceFill, tl, sz, corner)
-    drawRoundRect(if (mine) Eo.On else if (selected) Eo.Friend else if (p.cred) Eo.On else Color(0xFF8FA3B5), tl, sz, corner, style = Stroke((if (mine) 4.5f else if (selected) 3f else 1.5f) * d))
     if (mine) {                                                          // o lugar em que estou fica marcado, sem dúvida
         val tag = measurer.measure("✓ VOCÊ ESTÁ AQUI", TextStyle(color = Eo.Bg, fontSize = 11.sp))
-        val tx = c.x - tag.size.width / 2f; val ty = tl.y - tag.size.height - 4f * d
+        val tx = c.x - tag.size.width / 2f; val ty = c.y - bbHalfH - tag.size.height - 4f * d
         drawRoundRect(Eo.On, Offset(tx - 6f * d, ty - 2f * d), Size(tag.size.width + 12f * d, tag.size.height + 4f * d), CornerRadius(8f * d, 8f * d))
         drawText(tag, topLeft = Offset(tx, ty))
     }
     // nome no rodapé do lugar
     var footer = 0f
-    if (p.name.isNotBlank() && hw >= 22f * d) {
+    if (turned && p.name.isNotBlank() && hw >= 22f * d) {                // girado: o nome fica reto, numa etiqueta logo abaixo
+        val m = measurer.measure(if (p.lvl == 2) "${p.name} · ${p.total}" else p.name, TextStyle(color = PlaceInk, fontSize = 11.sp), overflow = TextOverflow.Ellipsis, maxLines = 1,
+            constraints = Constraints(maxWidth = (2 * hw).toInt().coerceAtLeast(1)))
+        val tx = c.x - m.size.width / 2f; val ty = c.y + bbHalfH + 3f * d
+        drawRoundRect(PlaceFooter, Offset(tx - 4f * d, ty - 1f * d), Size(m.size.width + 8f * d, m.size.height + 2f * d), CornerRadius(5f * d, 5f * d))
+        drawText(m, topLeft = Offset(tx, ty))
+    } else if (p.name.isNotBlank() && hw >= 22f * d) {
         val m = measurer.measure(
             if (p.lvl == 2) "${p.name} · ${p.total}" else p.name, TextStyle(color = PlaceInk, fontSize = if (hw >= 50f * d) 12.sp else 10.sp), overflow = TextOverflow.Ellipsis, maxLines = 1,
             constraints = Constraints(maxWidth = (2 * hw - 6f * d).toInt().coerceAtLeast(1)),
@@ -140,11 +157,13 @@ internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, max
         val r = (sqrt(sz.width * sz.height / maxOf(1, dots.size)) * 0.22f).coerceIn(1.6f * d, 3.4f * d)
         dots.forEachIndexed { i, pd ->
             val ph = phase * 6.2832f + i * 1.7f
-            val pos = Offset(
+            val loc = Offset(
                 (pd.pos.x + kotlin.math.sin(ph) * wob).coerceIn(tl.x + 4f * d, tl.x + sz.width - 4f * d),
                 (pd.pos.y + kotlin.math.cos(ph + 1.1f) * wob).coerceIn(tl.y + 4f * d, tl.y + sz.height - footer - 4f * d),
             )
-            val inRadius = me != null && rPx > 0f && kotlin.math.hypot(pd.pos.x - me.x, pd.pos.y - me.y) <= rPx
+            val pos = rotPt(loc, c, -ang)
+            val base = rotPt(pd.pos, c, -ang)
+            val inRadius = me != null && rPx > 0f && kotlin.math.hypot(base.x - me.x, base.y - me.y) <= rPx
             if (inRadius) drawBalloon(pos, 9f * d, pd.red) else drawCircle(if (pd.red) PrivColor else PubColor, r, pos)
         }
     }
@@ -174,6 +193,14 @@ internal fun DrawScope.drawPlaceRect(p: NearPlace, c: Offset, pxPerM: Float, max
 }
 
 internal class PlaceDot(val pos: Offset, val red: Boolean)
+
+/** Gira [p] em volta de [c], [deg] graus no sentido horário da tela (o mesmo sentido de rotate()). */
+internal fun rotPt(p: Offset, c: Offset, deg: Float): Offset {
+    if (deg == 0f) return p
+    val r = Math.toRadians(deg.toDouble()); val cs = kotlin.math.cos(r).toFloat(); val sn = kotlin.math.sin(r).toFloat()
+    val dx = p.x - c.x; val dy = p.y - c.y
+    return Offset(c.x + dx * cs - dy * sn, c.y + dx * sn + dy * cs)
+}
 
 /**
  * Posição (fixa, sem o movimento) de cada pontinho do lugar. Quem eu já vejo como pessoa (seenRed/seenGreen) sai dos pontos,
@@ -280,10 +307,12 @@ internal fun LocalRadar(
     /** Mantém um ponto (em metros) dentro do retângulo do meu lugar. */
     fun clampTo(pl: NearPlace, qe: Double, qn: Double, e: Double, n: Double, seed: Int): Pair<Double, Double> {
         val hw = maxOf(1.0, pl.w / 2 - 3); val hh = maxOf(1.0, pl.h / 2 - 3)
-        if (kotlin.math.abs(e - qe) <= hw && kotlin.math.abs(n - qn) <= hh) return e to n
+        val (le, ln0) = toLocal(pl, e - qe, n - qn)
+        if (kotlin.math.abs(le) <= hw && kotlin.math.abs(ln0) <= hh) return e to n
         // a posição aproximada passou da borda: a pessoa continua dentro, num ponto qualquer (fixo) do lugar, sem amontoar na borda
         val rnd = java.util.Random(seed.toLong())
-        return (qe + (rnd.nextDouble() * 2 - 1) * hw * 0.9) to (qn + (rnd.nextDouble() * 2 - 1) * hh * 0.9)
+        val (we, wn) = fromLocal(pl, (rnd.nextDouble() * 2 - 1) * hw * 0.9, (rnd.nextDouble() * 2 - 1) * hh * 0.9)
+        return (qe + we) to (qn + wn)
     }
     fun clampIn(e: Double, n: Double, seed: Int): Pair<Double, Double> = if (mp == null) (e to n) else clampTo(mp, pe, pn, e, n, seed)
     /** Posição aproximada de [p] em metros a partir de mim (sem posição, em volta de mim: o Bluetooth só alcança perto). */
@@ -296,12 +325,38 @@ internal fun LocalRadar(
     fun placeFor(e: Double, n: Double): Triple<NearPlace, Double, Double>? =
         places.mapNotNull { pl ->
             val (qe, qn) = Geo.offsetM(base.first, base.second, pl.lat, pl.lng)
-            if (kotlin.math.abs(e - qe) <= pl.w / 2 + 60 && kotlin.math.abs(n - qn) <= pl.h / 2 + 60) Triple(pl, qe, qn) else null
+            val (le, ln0) = toLocal(pl, e - qe, n - qn)
+            if (kotlin.math.abs(le) <= pl.w / 2 + 60 && kotlin.math.abs(ln0) <= pl.h / 2 + 60) Triple(pl, qe, qn) else null
         }.minByOrNull { (_, qe, qn) -> (e - qe) * (e - qe) + (n - qn) * (n - qn) }
     val myPt = if (inMode) Offset(cx + pe.toFloat() * ppm, cy - pn.toFloat() * ppm) else Offset(cx, cy)   // dentro: eu no centro do lugar
     val close = zoom >= Geo.PHOTO_ZOOM
     val dpm = ppm / density                                              // dp por metro neste zoom: gente e círculo seguem a escala do mapa
-    val av = (dpm * 2.5).coerceIn(30.0, 52.0).dp                        // foto: cresce com o zoom, entre 30 e 52 dp
+    val av = (dpm * 2.5).coerceIn(30.0, 96.0).dp                        // foto: cresce com o zoom (sem teto de zoom), entre 30 e 96 dp
+    // casa cheia: as pessoas de dentro encolhem para caber; sem sobreposição (elas desviam umas das outras)
+    val insideN = if (inMode) people.count { Session.engine?.isInside(it) == true || it.inside } + 1 else 0
+    val fitPx = if (mp != null && insideN > 0) sqrt((mp.w * ppm) * (mp.h * ppm) * 0.5 / insideN) else 1e9
+    val avIn = minOf(av.value.toDouble(), maxOf(14.0, fitPx / density)).dp
+    val cur = remember { HashMap<String, DoubleArray>() }
+    val tgt = remember { HashMap<String, DoubleArray>() }
+    val geo = remember { DoubleArray(7) }
+    var frame by remember { mutableIntStateOf(0) }
+    if (mp != null) {
+        val diaM = avIn.value.toDouble() * density / ppm
+        geo[0] = pe; geo[1] = pn; geo[2] = mp.w; geo[3] = mp.h; geo[4] = mp.a; geo[5] = diaM
+        geo[6] = (avIn.value.toDouble() / 2 + 24.0) * density / ppm      // distância mínima entre mim (48 dp) e cada pessoa
+    }
+    tgt.clear()
+    LaunchedEffect(inMode) {
+        if (inMode) {
+            var last = 0L
+            while (true) {
+                androidx.compose.runtime.withFrameNanos { t ->
+                    val dtS = if (last == 0L) 0.016 else ((t - last) / 1e9).coerceIn(0.0, 0.05); last = t
+                    stepCrowd(cur, tgt, geo, dtS); frame++
+                }
+            }
+        } else cur.clear()
+    }
     val dt = (dpm * 1.2).coerceIn(10.0, 16.0).dp                        // bolinha
     fun at(e: Double, n: Double) = Offset(cx + e.toFloat() * ppm, cy - n.toFloat() * ppm)
 
@@ -323,7 +378,7 @@ internal fun LocalRadar(
     val inRadiusCount = if (inMode) 0 else people.count { val (e, n) = posOf(it); sqrt(e * e + n * n) <= vr } +
         layout().sumOf { (pl, c, mh) ->
             val (hw, hh) = placeHalf(pl, ppm, mh, density)
-            if (hw < 14f * density) 0 else placeDots(pl, c, hw, hh, density, seenRed[pl.id] ?: 0, seenGreen[pl.id] ?: 0).count { kotlin.math.hypot(it.pos.x - myPt.x, it.pos.y - myPt.y) <= vr * ppm }
+            if (hw < 14f * density) 0 else placeDots(pl, c, hw, hh, density, seenRed[pl.id] ?: 0, seenGreen[pl.id] ?: 0).count { val q = rotPt(it.pos, c, -pl.a.toFloat()); kotlin.math.hypot(q.x - myPt.x, q.y - myPt.y) <= vr * ppm }
         }
     val looseCount = if (inMode) 0 else Session.engine?.looseWithin(100.0) ?: 0
 
@@ -334,7 +389,7 @@ internal fun LocalRadar(
             Modifier.fillMaxSize()
                 .pointerInput(inMode, limX, limY) {
                     detectTransformGestures { _, p, g, _ ->
-                        zoom = (zoom + ln(g.toDouble()) / ln(2.0)).coerceIn(17.0, if (inMode) 21.0 else 20.4)
+                        zoom = (zoom + ln(g.toDouble()) / ln(2.0)).coerceIn(17.0, MAX_ZOOM)
                         val np = Offset(pan.x - p.x / ppmRef[0], pan.y + p.y / ppmRef[0])
                         if (inMode) pan = Offset(np.x.toDouble().coerceIn(-limX, limX).toFloat(), np.y.toDouble().coerceIn(-limY, limY).toFloat())
                         else {
@@ -347,7 +402,8 @@ internal fun LocalRadar(
                     detectTapGestures { off ->
                         val hit = layout().firstOrNull { (p, c, mh) ->
                             val (hw, hh) = placeHalf(p, ppm, mh, density)
-                            kotlin.math.abs(off.x - c.x) <= hw + 6 * density && kotlin.math.abs(off.y - c.y) <= hh + 6 * density
+                            val q = rotPt(off, c, p.a.toFloat())                // toque no sistema do retângulo girado
+                            kotlin.math.abs(q.x - c.x) <= hw + 6 * density && kotlin.math.abs(q.y - c.y) <= hh + 6 * density
                         }
                         selected = hit?.first?.id
                     }
@@ -409,24 +465,29 @@ internal fun LocalRadar(
             val ae by animateFloatAsState(e.toFloat(), tween(3500), label = "e")
             val an by animateFloatAsState(n.toFloat(), tween(3500), label = "n")
             val o = at(ae.toDouble(), an.toDouble())
+            val collide = inMode && inside
+            if (collide) tgt[p.pseudo] = doubleArrayOf(e, n)
+            /** Onde a pessoa está agora: dentro do lugar vem da simulação que as separa; fora, da animação simples. */
+            fun now(): Offset = if (collide) { frame.let { }; cur[p.pseudo]?.let { at(it[0], it[1]) } ?: o } else o
+            val sz = if (collide) avIn else av
             val couple = p.coupleId.isNotEmpty()
             when {
                 // dentro de um lugar e sem aceitar ser visto de fora: balão vermelho com faixa, sem foto
                 inside && !inMode && !p.vis -> Canvas(Modifier.offset { IntOffset((o.x - 12.dp.toPx()).roundToInt(), (o.y - 12.dp.toPx()).roundToInt()) }.size(24.dp)) {
                     drawBalloon(Offset(size.width / 2f, size.height / 2f), size.width / 2f - 1f, true)
                 }
-                anonymous || !p.vis -> Box(Modifier.offset { IntOffset((o.x - (dt / 2).toPx()).roundToInt(), (o.y - (dt / 2).toPx()).roundToInt()) }.size(dt).clip(CircleShape).background(Eo.On.copy(alpha = 0.55f)).let { m -> if (inside) m.border(BorderStroke(2.dp, Eo.On), CircleShape) else m })
+                anonymous || !p.vis -> Box(Modifier.offset { val q = now(); IntOffset((q.x - (dt / 2).toPx()).roundToInt(), (q.y - (dt / 2).toPx()).roundToInt()) }.size(dt).clip(CircleShape).background(Eo.On.copy(alpha = 0.55f)).let { m -> if (inside) m.border(BorderStroke(2.dp, Eo.On), CircleShape) else m })
                 !close -> Box(
-                    Modifier.offset { IntOffset((o.x - (dt / 2).toPx()).roundToInt(), (o.y - (dt / 2).toPx()).roundToInt()) }.size(dt).clip(CircleShape)
+                    Modifier.offset { val q = now(); IntOffset((q.x - (dt / 2).toPx()).roundToInt(), (q.y - (dt / 2).toPx()).roundToInt()) }.size(dt).clip(CircleShape)
                         .background(PubColor).border(BorderStroke(1.5.dp, Color.White), CircleShape).clickable { zoom = Geo.PHOTO_ZOOM + 0.3 },
                 )
                 else -> Column(
-                    Modifier.offset { IntOffset((o.x - (av / 2).toPx()).roundToInt(), (o.y - (av / 2).toPx()).roundToInt()) }.clickable { onOpen(p) },
+                    Modifier.offset { val q = now(); IntOffset((q.x - (sz / 2).toPx()).roundToInt(), (q.y - (sz / 2).toPx()).roundToInt()) }.clickable { onOpen(p) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     // dentro do lugar: contorno da mesma cor do lugar (verde grosso). Quem está fora, contorno fino e neutro.
-                    if (inside) Avatar(p.thumb, p.nick.ifBlank { "?" }, av, ring = Eo.On, ringWidth = 4.dp)
-                    else Avatar(p.thumb, p.nick.ifBlank { "?" }, av, ring = if (eng?.inPlace == true) Eo.Text2 else if (couple) Eo.Text else PubColor)
+                    if (inside) Avatar(p.thumb, p.nick.ifBlank { "?" }, sz, ring = Eo.On, ringWidth = (sz.value / 12.0).coerceIn(2.0, 5.0).dp)
+                    else Avatar(p.thumb, p.nick.ifBlank { "?" }, sz, ring = if (eng?.inPlace == true) Eo.Text2 else if (couple) Eo.Text else PubColor)
                 }
             }
             }
@@ -468,7 +529,7 @@ internal fun LocalRadar(
         // zoom
         Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             IconButton(onClick = { pan = Offset.Zero }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.MyLocation, "Voltar para mim", tint = Eo.Text) }
-            IconButton(onClick = { zoom = (zoom + 0.7).coerceAtMost(if (inMode) 21.0 else 20.4) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Add, "Aproximar", tint = Eo.Text) }
+            IconButton(onClick = { zoom = (zoom + 0.7).coerceAtMost(MAX_ZOOM) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Add, "Aproximar", tint = Eo.Text) }
             IconButton(onClick = { zoom = (zoom - 0.7).coerceAtLeast(17.0) }, modifier = Modifier.size(40.dp).clip(CircleShape).background(Eo.Card)) { Icon(Icons.Outlined.Remove, "Afastar", tint = Eo.Text) }
         }
         Column(Modifier.align(Alignment.BottomCenter).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -497,3 +558,7 @@ internal fun LocalRadar(
 }
 
 private fun Double.pow(x: Double) = Math.pow(this, x)
+
+/** Zoom máximo: não há limite prático; o mapa de fundo só tem detalhe até o 19 e depois fica ampliado, mas o resto continua nítido. */
+internal const val MAX_ZOOM = 26.0
+

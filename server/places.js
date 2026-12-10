@@ -247,7 +247,7 @@ function createPlaces(opts = {}) {
       if (t - pl.at > ttl && pl.who.size === 0 && !pl.owner) { places.delete(id); dirty = true; continue; }
       if (meters(lat, lng, pl.lat, pl.lng) > rKm * 1000) continue;
       const inn = insideOf(pl, t), go = goingTo(id, t);
-      out.push(pub(pl.id, pl.k, pl.n, pl.lat, pl.lng, inn, go, pl.fx, !!pl.owner, pl.pg ?? 100, pl.w, pl.h));
+      out.push(pub(pl.id, pl.k, pl.n, pl.lat, pl.lng, inn, go, pl.fx, !!pl.owner, pl.pg ?? 100, pl.w, pl.h, pl.a));
     }
     for (const a of areas(t)) {
       if (a.inn + a.go < FEW_MIN) continue;                  // área com menos de 4 pessoas não aparece
@@ -257,11 +257,11 @@ function createPlaces(opts = {}) {
     return out;
   }
 
-  function pub(id, k, n, lat, lng, inn, go, fx, cred, pg, w, h) {
+  function pub(id, k, n, lat, lng, inn, go, fx, cred, pg, w, h, a) {
     const lvl = level(inn + go);
     const o = { id, k, n, lat, lng, lvl, fx, cred };
     if (lvl >= 1) o.pg = pg;                                 // 4+ pessoas: dá para pintar bolinhas verdes (público) e vermelhas (privado)
-    if (k !== 'a') { o.w = w || (k === 's' ? 24 : 40); o.h = h || (k === 's' ? 16 : 28); }
+    if (k !== 'a') { o.w = w || (k === 's' ? 24 : 40); o.h = h || (k === 's' ? 16 : 28); if (a) o.a = a; }
     if (lvl === 2) { o.in = inn; o.go = go; }
     return o;
   }
@@ -335,6 +335,39 @@ function createPlaces(opts = {}) {
     dirty = true; return 204;
   }
 
+  /** Os quatro cantos do retângulo de [pl] em metros (leste, norte) a partir de [ref]; [a] em graus, anti-horário a partir do leste. */
+  function corners(pl, ref, w, h, a) {
+    const dx = (pl.lng - ref.lng) * 111320 * Math.cos(((pl.lat + ref.lat) / 2) * Math.PI / 180), dy = (pl.lat - ref.lat) * 111320;
+    const r = ((a || 0) * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => { const x = i * w / 2, y = j * h / 2; return [dx + x * c - y * s, dy + x * s + y * c]; });
+  }
+  /** Dois retângulos girados se tocam? (eixos separadores) */
+  function overlap(A, B) {
+    for (const poly of [A, B]) {
+      for (let i = 0; i < 4; i++) {
+        const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % 4]; const nx = y1 - y2, ny = x2 - x1;
+        const pa = A.map(([x, y]) => x * nx + y * ny), pb = B.map(([x, y]) => x * nx + y * ny);
+        if (Math.max(...pa) < Math.min(...pb) || Math.max(...pb) < Math.min(...pa)) return false;
+      }
+    }
+    return true;
+  }
+  /** Gerente ajusta o tamanho e o giro do retângulo do lugar. 8 a 200 m; não pode invadir outro lugar credenciado. */
+  function shape(id, w, h, a) {
+    const pl = places.get(id); if (!pl) return 404;
+    w = Number(w); h = Number(h); a = Number(a || 0);
+    if (!Number.isFinite(w) || !Number.isFinite(h) || !Number.isFinite(a)) return 400;
+    w = Math.round(Math.min(200, Math.max(8, w)) * 10) / 10; h = Math.round(Math.min(200, Math.max(8, h)) * 10) / 10;
+    a = Math.round((((a % 360) + 540) % 360 - 180) * 10) / 10;
+    const mine = corners(pl, pl, w, h, a);
+    for (const o of places.values()) {
+      if (o.id === id || !o.owner || o.k === 'a') continue;
+      if (meters(pl.lat, pl.lng, o.lat, o.lng) > 500) continue;
+      if (overlap(mine, corners(o, pl, o.w || 40, o.h || 28, o.a || 0))) return 409;
+    }
+    pl.w = w; pl.h = h; pl.a = a; dirty = true; return 204;
+  }
+
   function tick() {
     const t = now();
     for (const [p, m] of seenBy) { for (const [by, at] of m) if (t - at > CONFIRM_MS) m.delete(by); if (!m.size) seenBy.delete(p); }
@@ -354,7 +387,7 @@ function createPlaces(opts = {}) {
 
   return {
     report, reports: () => reports.slice(-200).reverse(),
-    here, reg, spot, list, wave, claim, approve, reject, isAdmin, managerOk, stats, rename, tick, save,
+    here, reg, spot, list, wave, claim, approve, reject, isAdmin, managerOk, stats, rename, shape, tick, save,
     claims: () => claims.slice(-200).reverse(), adminKey: () => adminKey, get: (id) => places.get(id),
     _sample: () => { lastHist = 0; sample(); },
   };

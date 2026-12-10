@@ -153,6 +153,16 @@ object Places {
             onFail = { m -> done(null, when { m.contains("409") -> "Já existe um lugar aqui. Toque nele no mapa."; m.contains("429") -> "Você já criou lugares demais hoje."; m.contains("403") -> "Você precisa estar a até 50 m do ponto do lugar."; else -> "Sem conexão com o servidor." }) })
     }
 
+    /** O código do gerente confere com o lugar? */
+    fun checkManager(id: String, code: String, done: (Boolean) -> Unit) {
+        call("GET", "/v1/gerente/stats?id=$id&k=${java.net.URLEncoder.encode(code, "UTF-8")}", onCode = { done(it == 200) }, onFail = { })
+    }
+    /** Gerente salva tamanho e giro do retângulo do lugar. [done] recebe o código HTTP (204 ok, 409 invade outro lugar). */
+    fun saveShape(id: String, code: String, w: Double, h: Double, a: Double, done: (Int) -> Unit) {
+        val l = java.util.Locale.US
+        call("POST", "/v1/gerente/forma?id=$id&k=${java.net.URLEncoder.encode(code, "UTF-8")}&w=${"%.1f".format(l, w)}&h=${"%.1f".format(l, h)}&a=${"%.1f".format(l, a)}", onCode = { done(it) }, onFail = { m -> if (!m.startsWith("http")) done(0) })
+    }
+
     /** Pedido de dono/gerente: o dono do app entra em contato para o credenciamento. */
     fun claim(id: String, who: String, contact: String, done: (Boolean) -> Unit) {
         val p = pseudo(); if (p.length != 8) { done(false); return }

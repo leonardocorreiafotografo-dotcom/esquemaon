@@ -466,6 +466,7 @@ fun Wave(id: String) {
 internal fun PlaceActions(p: NearPlace, route: (NearPlace) -> Unit) {
     var join by remember { mutableStateOf<com.esquemaon.core.Place?>(null) }
     var claim by remember { mutableStateOf(false) }
+    var shape by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val sim = p.id.startsWith("sim-")           // lugar do simulador: dá para entrar e sair de mentira, mesmo sem GPS
         val here = sim || Places.loc?.let { Geo.km(it.first, it.second, p.lat, p.lng) * 1000 <= Geo.RADIUS_M } == true
@@ -500,7 +501,9 @@ internal fun PlaceActions(p: NearPlace, route: (NearPlace) -> Unit) {
         }, Modifier.fillMaxWidth())
         if (p.lvl == 2 && p.total >= Geo.ROUTE_MIN) EoGhostButton("Abrir rota no GPS", { route(p) }, Modifier.fillMaxWidth())
         if (p.kind != "a" && !p.cred) EoGhostButton("Sou dono ou gerente deste lugar", { claim = true }, Modifier.fillMaxWidth())
+        if (p.cred && !sim) EoGhostButton("Ajustar tamanho do lugar (gerente)", { shape = true }, Modifier.fillMaxWidth())
     }
+    if (shape) ShapeEditorFlow(p) { shape = false }
     join?.let { pl -> JoinPlaceDialog(pl) { join = null } }
     if (claim) ClaimDialog(p) { claim = false }
 }
