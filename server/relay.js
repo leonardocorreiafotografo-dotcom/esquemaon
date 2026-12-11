@@ -3,12 +3,13 @@
  * Repasse do EsquemaOn: leva pacotes JÁ CIFRADOS de um aparelho a outro. Não lê nada, não guarda nada em disco,
  * não registra conteúdo. Só conhece o apelido interno da noite (8 hex) e a ordem de chegada.
  *   GET  /v1/stream?p=<apelido>&t=<segredo>[&g=<canal>,<canal>]  fluxo de eventos (SSE): cada "data:" é um pacote em base64.
- *        g = canais de galera (16 hex, resumo de mão única da chave da galera; o servidor nunca vê a chave)
- *   POST /v1/crew?g=<canal>&p=<eu>&t=<segredo>   corpo = pacote JÁ cifrado com a chave da galera; vai para quem
- *        está ouvindo o mesmo canal agora (sem fila: a presença da galera é reenviada a cada minuto)
+ *        g = canais (16 hex, sempre um resumo de mão única): células da região (radar por GPS, mudam a cada noite),
+ *        o lugar (resumo da chave do QR) e as galeras (resumo da chave da galera). O servidor nunca vê as chaves.
+ *   POST /v1/topic?g=<canal>&p=<eu>&t=<segredo>   (também /v1/crew) corpo = pacote JÁ cifrado; vai para quem está
+ *        ouvindo o mesmo canal agora (sem fila: presença é reenviada a cada 25 s, galera a cada minuto)
  *   POST /v1/send?to=<apelido>&p=<eu>&t=<segredo> corpo = bytes do pacote (até 24 KB)
- *   POST /v1/here?p&t&id&s=reg|in|going|out[&lat&lng&n][&x&y][&la&lo][&bt=a,b][&k]
- *        presença anônima: posição (x,y) e quem o Bluetooth viu (bt); reg cria/renova a casa (k = código do gerente)
+ *   POST /v1/here?p&t&id&s=reg|in|going|out[&lat&lng&n][&x&y&g&acc][&la&lo][&k]
+ *        presença anônima: posição (x,y) com precisão do GPS (g=1, acc); reg cria/renova a casa (k = código do gerente)
  *   POST /v1/spot?p&t&lat&lng&n&x&y       ponto avulso criado no mapa (entrada direta, fica fixo com 2 entradas)
  *   POST /v1/claim?p&t&id&who&c       pedido de dono/gerente (credenciamento, aprovado pelo dono do app)
  *   POST /v1/report?p&t&w=<apelido>&dv&why=assedio|insistente|falso[&id]  denúncia (lista no painel do dono)
@@ -51,9 +52,9 @@ const clients = new Map();   // apelido -> { res, th }
 const owners = new Map();    // apelido -> { th, at }
 const queues = new Map();    // apelido -> [{ d, at }]
 const rate = new Map();      // apelido -> { n, t }
-const topics = new Map();    // canal da galera -> Set(apelido)   (só na memória)
+const topics = new Map();    // canal (célula, lugar ou galera) -> Set(apelido)   (só na memória)
 const TOPIC = /^[0-9a-f]{16}$/;
-const MAX_TOPICS = 8;
+const MAX_TOPICS = 16;   // 9 células da região + 1 lugar + até 4 galeras (+ folga)
 let queued = 0;
 const stats = { sent: 0, queued: 0, dropped: 0, streams: 0 };
 
@@ -128,7 +129,6 @@ const server = http.createServer((req, res) => {
     if (!h || !PLACE_ID.test(q.id || '') || !['reg', 'in', 'going', 'out'].includes(q.s)) return bad(res, 400, 'parametros');
     if (!bind(p, h)) return bad(res, 403, 'apelido em uso');
     if (limited(p)) return bad(res, 429, 'devagar');
-    q.bt = (q.bt || '').split(',').filter(Boolean);
     let code;
     if (q.s === 'reg') {
       const own = q.k && places.managerOk(q.id, q.k);
@@ -236,7 +236,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (req.method === 'POST' && u.pathname === '/v1/crew') {
+  if (req.method === 'POST' && (u.pathname === '/v1/topic' || u.pathname === '/v1/crew')) {
     const g = u.searchParams.get('g'); const p = u.searchParams.get('p'); const h = tokenOk(p, u.searchParams.get('t'));
     if (!h || !TOPIC.test(g || '')) return bad(res, 400, 'parametros');
     const o = owners.get(p);

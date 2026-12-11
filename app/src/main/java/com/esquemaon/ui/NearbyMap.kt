@@ -278,7 +278,7 @@ internal fun NearbyMap(s: Snap, onOpen: (PeerUi) -> Unit, onSelf: () -> Unit) {
     val density = LocalDensity.current.density
     val measurer = rememberTextMeasurer()
     val hereLabel = stringResource(R.string.you_are_here)
-    val vr = s.viewR                                              // 25, 50 ou 100 m: o que eu escolhi enxergar
+    val vr = s.viewR                                              // 50, 100 ou 200 m: o que eu escolhi enxergar
     var zoom by remember { mutableStateOf(18.3) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var selected by remember { mutableStateOf<String?>(null) }
@@ -328,7 +328,7 @@ internal fun NearbyMap(s: Snap, onOpen: (PeerUi) -> Unit, onSelf: () -> Unit) {
         return (qe + we) to (qn + wn)
     }
     fun clampIn(e: Double, n: Double, seed: Int): Pair<Double, Double> = if (mp == null) (e to n) else clampTo(mp, pe, pn, e, n, seed)
-    /** Posição aproximada de [p] em metros a partir de mim (sem posição, em volta de mim: o Bluetooth só alcança perto). */
+    /** Posição aproximada de [p] em metros a partir de mim (sem posição, só acontece dentro do lugar: em volta de mim). */
     fun posOf(p: PeerUi): Pair<Double, Double> = if (p.lat.isNaN() || p.lng.isNaN()) {
         val h = p.pseudo.hashCode()
         val a = ((h shr 3) and 0xff) / 255.0 * 6.2832; val r = 12.0 + ((h shr 11) and 0xff) / 255.0 * 28.0
@@ -411,7 +411,7 @@ internal fun NearbyMap(s: Snap, onOpen: (PeerUi) -> Unit, onSelf: () -> Unit) {
             Modifier.fillMaxSize()
                 .pointerInput(inMode, limX, limY) {
                     detectTransformGestures { _, p, g, _ ->
-                        zoom = (zoom + ln(g.toDouble()) / ln(2.0)).coerceIn(17.0, MAX_ZOOM)
+                        zoom = (zoom + ln(g.toDouble()) / ln(2.0)).coerceIn(MIN_ZOOM, MAX_ZOOM)
                         val np = Offset(pan.x - p.x / ppmRef[0], pan.y + p.y / ppmRef[0])
                         if (inMode) pan = Offset(np.x.toDouble().coerceIn(-limX, limX).toFloat(), np.y.toDouble().coerceIn(-limY, limY).toFloat())
                         else {
@@ -486,7 +486,7 @@ internal fun NearbyMap(s: Snap, onOpen: (PeerUi) -> Unit, onSelf: () -> Unit) {
             )
         }
 
-        // pessoas reais por perto, até o meu alcance (posição borrada; sem posição, em volta de mim, já que o Bluetooth só alcança perto)
+        // pessoas reais por perto, até o meu alcance (posição borrada do GPS; dentro do lugar, sem posição, em volta de mim)
         for (p in people.sortedBy { it.pseudo }) key(p.pseudo) {
             val (e0, n0) = posOf(p)
             val inside = p.inside
@@ -558,7 +558,7 @@ internal fun NearbyMap(s: Snap, onOpen: (PeerUi) -> Unit, onSelf: () -> Unit) {
             }
         }
 
-        // alcance rápido: 25, 50 ou 100 m, sem sair do radar
+        // alcance rápido: 50, 100 ou 200 m, sem sair do radar
         Row(Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(20.dp)).background(Eo.Card).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
             Reach.LEVELS.forEach { m ->
                 val on = vr == m
@@ -569,7 +569,7 @@ internal fun NearbyMap(s: Snap, onOpen: (PeerUi) -> Unit, onSelf: () -> Unit) {
         Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             IconButton(onClick = { pan = Offset.Zero }, modifier = Modifier.size(44.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(1.dp, Eo.Border), CircleShape)) { Icon(Icons.Outlined.MyLocation, stringResource(R.string.cd_back_to_me), tint = Eo.Text) }
             IconButton(onClick = { zoom = (zoom + 0.7).coerceAtMost(MAX_ZOOM) }, modifier = Modifier.size(44.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(1.dp, Eo.Border), CircleShape)) { Icon(Icons.Outlined.Add, stringResource(R.string.cd_zoom_in), tint = Eo.Text) }
-            IconButton(onClick = { zoom = (zoom - 0.7).coerceAtLeast(17.0) }, modifier = Modifier.size(44.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(1.dp, Eo.Border), CircleShape)) { Icon(Icons.Outlined.Remove, stringResource(R.string.cd_zoom_out), tint = Eo.Text) }
+            IconButton(onClick = { zoom = (zoom - 0.7).coerceAtLeast(MIN_ZOOM) }, modifier = Modifier.size(44.dp).clip(CircleShape).background(Eo.Card).border(BorderStroke(1.dp, Eo.Border), CircleShape)) { Icon(Icons.Outlined.Remove, stringResource(R.string.cd_zoom_out), tint = Eo.Text) }
         }
         Column(Modifier.align(Alignment.BottomCenter).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (!close && selfOn && people.isNotEmpty()) Text(stringResource(R.string.zoom_for_photos), color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Eo.Card).padding(horizontal = 10.dp, vertical = 4.dp))
@@ -600,4 +600,5 @@ private fun Double.pow(x: Double) = Math.pow(this, x)
 
 /** Zoom máximo: não há limite prático; o mapa de fundo só tem detalhe até o 19 e depois fica ampliado, mas o resto continua nítido. */
 internal const val MAX_ZOOM = 26.0
+internal const val MIN_ZOOM = 16.3     // cabe o alcance de 200 m
 

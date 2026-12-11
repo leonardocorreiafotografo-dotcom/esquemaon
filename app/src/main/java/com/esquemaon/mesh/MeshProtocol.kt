@@ -9,19 +9,20 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Protocolo da malha do EsquemaOn (sem nada de Android; testado na JVM). Mesmo desenho do TunnelBox:
- * cabeçalho aberto de 19 bytes (quem repassa lê só isto) + corpo AES-256-GCM com a chave do lugar (QR da noite).
+ * Pacotes do EsquemaOn (sem nada de Android; testado na JVM): cabeçalho aberto de 19 bytes + corpo AES-256-GCM com a
+ * chave do grupo (radar da noite, lugar do QR ou galera). Tudo vai pela internet, pelo servidor de repasse, que só vê
+ * bytes cifrados e o canal (um resumo de mão única).
  */
 object Mesh {
     /**
-     * Canal aberto do radar: todo mundo com o app perto se vê, sem QR. Por definição esta chave NÃO é segredo (qualquer
-     * cópia do app a calcula): ela só separa o EsquemaOn de outros apps de Bluetooth e muda a cada noite, para que um
-     * tráfego gravado hoje não sirva para ler o de amanhã. O que é privado (interesse, conversa, fotos grandes) vai em
+     * Canal aberto do radar: todo mundo com o app perto (mesma região do GPS) se vê, sem QR. Por definição esta chave NÃO
+     * é segredo (qualquer cópia do app a calcula): ela muda a cada noite, para que um tráfego gravado hoje não sirva
+     * para ler o de amanhã. O que é privado (interesse, conversa, fotos grandes) vai em
      * envelope de ponta a ponta (E2E), e o que é do lugar ou da galera vai com a chave do QR.
      */
     fun radarKey(day: Long): String = "EO-RADAR|v2|$day"
 
-    /** Grupos da malha: fora (radar aberto, todo mundo) e dentro (lugar do QR, só quem entrou). */
+    /** Grupos: fora (radar aberto da região) e dentro (lugar do QR, só quem entrou). */
     const val G_OUT = 0
     const val G_IN = 1
 
@@ -39,8 +40,6 @@ object Mesh {
     const val T_CREW = 40      // galera: presença, ponto de encontro (cifrado com a chave da galera)
 
     const val F_EPHEMERAL = 1
-    const val KEEP_MS = 20 * 60_000L
-    const val KEEP_EPHEMERAL_MS = 2 * 60_000L
     const val MAX_SKEW_S = 6 * 3600L
 }
 
@@ -54,9 +53,6 @@ class Packet(
 ) {
     val idHex: String get() = id.joinToString("") { "%02x".format(it) }
     val ephemeral: Boolean get() = flags and Mesh.F_EPHEMERAL != 0
-
-    /** Versão para repassar (um salto a mais); null se o ttl acabou. */
-    fun nextHop(): Packet? = if (ttl <= 1) null else Packet(flags, ttl - 1, hops + 1, id, ts, body)
 
     fun encode(): ByteArray {
         val o = ByteArray(Mesh.HEADER + body.size)
@@ -138,105 +134,51 @@ class MeshCrypto(qrKey: String) {
     } catch (_: Exception) { null }
 }
 
-/** Divide o fluxo de bytes recebido pelo Bluetooth em pacotes: cada um vem com 2 bytes de tamanho na frente. */
-class FrameReader(private val maxFrame: Int = Mesh.HEADER + Mesh.MAX_BODY) {
-    private var buf = ByteArray(0)
+/**
+ * Canais do radar por GPS. O mapa é dividido em células de ~400 m; cada aparelho ouve a sua célula e as 8 vizinhas e
+ * fala só na sua. O canal é um resumo (com o dia) do número da célula: o servidor sabe em que região cada um está, mas
+ * nunca o ponto, e a posição que vai dentro do pacote já sai borrada.
+ */
+object Cells {
+    const val STEP = 0.004                       // graus: ~445 m norte-sul, ~400 m leste-oeste no Brasil
 
-    /** Junta [chunk] e devolve os pacotes completos. Se o fluxo ficar corrompido, descarta tudo. */
-    fun feed(chunk: ByteArray): List<ByteArray> {
-        buf += chunk
-        val out = ArrayList<ByteArray>()
-        while (buf.size >= 2) {
-            val n = ((buf[0].toInt() and 0xff) shl 8) or (buf[1].toInt() and 0xff)
-            if (n == 0 || n > maxFrame) { buf = ByteArray(0); break }
-            if (buf.size < 2 + n) break
-            out.add(buf.copyOfRange(2, 2 + n))
-            buf = buf.copyOfRange(2 + n, buf.size)
-        }
+    fun index(lat: Double, lng: Double): Pair<Long, Long> = Math.floor(lat / STEP).toLong() to Math.floor(lng / STEP).toLong()
+
+    fun topic(day: Long, ix: Long, iy: Long): String = hex16("EO-CELL|v1|$day|$ix|$iy")
+
+    /** Canal onde eu falo (minha célula). */
+    fun mine(day: Long, lat: Double, lng: Double): String = index(lat, lng).let { (x, y) -> topic(day, x, y) }
+
+    /** Canais que eu ouço: minha célula primeiro, depois as 8 vizinhas. */
+    fun around(day: Long, lat: Double, lng: Double): List<String> {
+        val (x, y) = index(lat, lng)
+        val out = ArrayList<String>(9)
+        out += topic(day, x, y)
+        for (dx in -1L..1L) for (dy in -1L..1L) if (dx != 0L || dy != 0L) out += topic(day, x + dx, y + dy)
         return out
     }
 
-    companion object {
-        fun frame(packet: ByteArray): ByteArray {
-            val o = ByteArray(2 + packet.size)
-            o[0] = (packet.size shr 8).toByte(); o[1] = packet.size.toByte()
-            System.arraycopy(packet, 0, o, 2, packet.size)
-            return o
-        }
-    }
+    /** Canal do lugar: resumo da chave do QR (o servidor não chega na chave). */
+    fun place(key: String): String = hex16("EO-PLACE|v1|$key")
+
+    private fun hex16(s: String): String =
+        MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
 }
 
-/**
- * Memória dos pacotes: evita repetir, guarda o que ainda deve ser repassado e esquece o que venceu.
- * Tudo aqui é cifrado para quem repassa.
- */
-class PacketStore(
-    private val now: () -> Long = { System.currentTimeMillis() },
-    private val maxPackets: Int = 300,
-    private val maxBytes: Int = 3_000_000,
-) {
-    class Entry(val packet: Packet, val bytes: ByteArray, val at: Long, val mine: Boolean)
-
+/** Pacotes já vistos (o mesmo pode chegar por dois canais): evita tratar duas vezes. */
+class Seen(private val now: () -> Long = { System.currentTimeMillis() }) {
     private val seen = object : LinkedHashMap<String, Long>(512, 0.75f, false) {
         override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Long>?) = size > 4000
     }
-    private val items = LinkedHashMap<String, Entry>()
 
     /** true se é a primeira vez que vê este pacote. */
     @Synchronized
-    fun markSeen(idHex: String): Boolean {
+    fun first(idHex: String): Boolean {
         if (seen.containsKey(idHex)) return false
         seen[idHex] = now()
         return true
     }
 
-    @Synchronized
-    fun hasSeen(idHex: String) = seen.containsKey(idHex)
-
     /** Hora do pacote plausível (relógios de celulares diferem um pouco). */
     fun plausible(p: Packet): Boolean = Math.abs(now() / 1000 - p.ts) <= Mesh.MAX_SKEW_S
-
-    /** Guarda para repassar (já com o salto aplicado). */
-    @Synchronized
-    fun keep(p: Packet, mine: Boolean) {
-        if (items.containsKey(p.idHex)) return
-        items[p.idHex] = Entry(p, p.encode(), now(), mine)
-        prune()
-    }
-
-    @Synchronized
-    fun prune() {
-        val t = now()
-        items.values.removeAll { t - it.at > (if (it.packet.ephemeral) Mesh.KEEP_EPHEMERAL_MS else Mesh.KEEP_MS) }
-        var bytes = items.values.sumOf { it.bytes.size }
-        val it = items.entries.iterator()
-        while (it.hasNext() && (items.size > maxPackets || bytes > maxBytes)) {
-            val e = it.next()
-            bytes -= e.value.bytes.size
-            it.remove()
-        }
-    }
-
-    /**
-     * O que falta mandar a um vizinho: mensagens duráveis (mais antigas primeiro) e depois as efêmeras
-     * (mais novas primeiro), até [maxBytes]. Se [allowForeign] for falso, só o que este aparelho criou.
-     */
-    @Synchronized
-    fun pending(sent: Set<String>, allowForeign: Boolean, maxBytes: Int): List<Entry> {
-        prune()
-        val cand = items.values.filter { it.packet.idHex !in sent && (allowForeign || it.mine) }
-        val ordered = cand.filter { !it.packet.ephemeral }.sortedBy { it.at } +
-            cand.filter { it.packet.ephemeral }.sortedByDescending { it.at }
-        val out = ArrayList<Entry>()
-        var total = 0
-        for (e in ordered) {
-            if (total + e.bytes.size + 2 > maxBytes) break
-            out.add(e); total += e.bytes.size + 2
-        }
-        return out
-    }
-
-    @Synchronized
-    fun size() = items.size
 }
-

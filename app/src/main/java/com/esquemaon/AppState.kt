@@ -52,7 +52,8 @@ data class MateUi(
 
 data class CrewUi(val crew: Crew, val mates: List<MateUi>, val point: MeetPoint?)
 
-data class MeshUi(val bleOn: Boolean, val btOnline: Boolean, val btError: String?, val neighbors: Int, val relayOnline: Boolean)
+/** Conexão: internet com o servidor, permissão de localização e se o GPS tem leitura boa agora. */
+data class NetUi(val online: Boolean = false, val locPerm: Boolean = false, val gpsOk: Boolean = false)
 
 /** O que falta para poder aparecer (Discreto ou Visível). */
 data class ReadyUi(val adult: Boolean, val nick: Boolean, val photo: Boolean, val interests: Boolean) {
@@ -70,7 +71,7 @@ data class Snap(
     val hosting: Place? = null,
     val viewR: Int = Reach.DEF,
     val filter: GridFilter = GridFilter(),
-    val mesh: MeshUi = MeshUi(false, false, null, 0, false),
+    val net: NetUi = NetUi(),
     val people: List<PeerUi> = emptyList(),
     val far: List<PeerUi> = emptyList(),
     val loose100: Int = 0,

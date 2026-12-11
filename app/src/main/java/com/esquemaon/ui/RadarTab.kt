@@ -23,8 +23,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bluetooth
-import androidx.compose.material.icons.outlined.BluetoothDisabled
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -68,19 +68,21 @@ import com.esquemaon.core.Rules
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 
-/** Permissões do Bluetooth (no Android 11 ou antes, o Android pede localização para procurar aparelhos). */
-fun btPerms(): Array<String> {
-    val l = ArrayList<String>()
-    if (Build.VERSION.SDK_INT >= 31) { l += Manifest.permission.BLUETOOTH_SCAN; l += Manifest.permission.BLUETOOTH_ADVERTISE; l += Manifest.permission.BLUETOOTH_CONNECT }
-    else l += Manifest.permission.ACCESS_FINE_LOCATION
+/** Permissões que o app pede: localização (radar por GPS e mapa) e, no Android 13+, avisos. */
+fun appPerms(): Array<String> {
+    val l = arrayListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     if (Build.VERSION.SDK_INT >= 33) l += Manifest.permission.POST_NOTIFICATIONS
     return l.toTypedArray()
 }
 
+/** A localização foi dada (precisa ou aproximada)? */
+fun locGranted(r: Map<String, Boolean>): Boolean =
+    r[Manifest.permission.ACCESS_FINE_LOCATION] == true || r[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+
 fun scanOptions(prompt: String): ScanOptions = ScanOptions().setPrompt(prompt).setBeepEnabled(false).setOrientationLocked(false)
 
 /**
- * Aba Radar: quem está por perto (Bluetooth + posição aproximada pelo servidor) e o mapa dos lugares.
+ * Aba Radar: quem está por perto (posição aproximada do GPS, pela internet) e o mapa dos lugares.
  * No topo, só o essencial: o seletor de presença e, se estiver num lugar, a faixa do lugar.
  */
 @Composable
@@ -91,7 +93,7 @@ fun RadarTab(s: Snap) {
     var showFilter by remember { mutableStateOf(false) }
     var host by remember { mutableStateOf(false) }
     val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r.filterKeys { it != Manifest.permission.POST_NOTIFICATIONS }.values.all { it }) Session.enableBle()
+        if (locGranted(r)) Session.enableLocation()
     }
     LaunchedEffect(Unit) { while (true) { if (Places.hasPerm(ctx)) Places.refresh(ctx); kotlinx.coroutines.delay(60_000) } }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r ->
@@ -119,7 +121,7 @@ fun RadarTab(s: Snap) {
         }
         PresenceBar(s, Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
         if (s.place != null) PlaceBar(s)
-        ConnectionLine(s) { perms.launch(btPerms()) }
+        ConnectionLine(s) { perms.launch(appPerms()) }
         if (showFilter && mode == 0 && s.presence != Presence.INVISIVEL) FilterBar(s.filter) { Session.setFilter(it) }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
             if (mode == 1) CityMap(s)
@@ -177,22 +179,22 @@ private fun PlaceBar(s: Snap) {
     }
 }
 
-/** Uma linha só sobre a conexão, e só quando há algo a resolver. */
+/** Uma linha só sobre a conexão, e só quando há algo a resolver: sem internet, sem permissão de localização ou sem GPS. */
 @Composable
-private fun ConnectionLine(s: Snap, askBle: () -> Unit) {
-    val m = s.mesh
+private fun ConnectionLine(s: Snap, askLocation: () -> Unit) {
+    val m = s.net
+    val inPlace = s.place != null
     val (txt, action) = when {
-        !m.bleOn -> stringResource(R.string.conn_ble_off_perm) to stringResource(R.string.allow)
-        m.btError == "bt.off" -> stringResource(R.string.conn_bt_off) to null
-        m.btError == "ble.nogatt" -> stringResource(R.string.conn_bt_fail) to null
-        !m.relayOnline && !m.btOnline -> stringResource(R.string.conn_connecting) to null
+        !m.online -> stringResource(R.string.conn_offline) to null
+        !m.locPerm && !inPlace -> stringResource(R.string.conn_loc_perm) to stringResource(R.string.allow)
+        !m.gpsOk && !inPlace -> stringResource(R.string.conn_gps_weak) to null
         else -> return
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(if (m.btOnline) Icons.Outlined.Bluetooth else Icons.Outlined.BluetoothDisabled, null, tint = Eo.Danger, modifier = Modifier.size(16.dp))
+        Icon(if (!m.online) Icons.Outlined.CloudOff else Icons.Outlined.LocationOff, null, tint = Eo.Danger, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
         Text(txt, color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.weight(1f))
-        if (action != null) Text(action, color = Eo.On, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = askBle).padding(8.dp))
+        if (action != null) Text(action, color = Eo.On, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = askLocation).padding(8.dp))
     }
 }
 

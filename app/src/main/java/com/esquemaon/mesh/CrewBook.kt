@@ -9,7 +9,7 @@ import com.esquemaon.core.Rules
 import org.json.JSONObject
 import java.util.Base64
 
-/** Saída da galera: o Hub real sela com a chave da galera e manda pela internet (canal) e pelo Bluetooth. */
+/** Saída da galera: o Hub real sela com a chave da galera e manda pela internet, no canal da galera. */
 fun interface CrewWire { fun sendCrew(crew: Crew, json: JSONObject) }
 
 /** O que eu conto para uma galera agora. [mid] é fixo nesta galera e diferente em cada uma (ninguém liga uma à outra). */

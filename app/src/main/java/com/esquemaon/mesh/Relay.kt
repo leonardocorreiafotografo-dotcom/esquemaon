@@ -8,15 +8,18 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 /**
- * Cliente do servidor de repasse: pacotes JÁ cifrados vão e vêm pela internet (rápido), enquanto o Bluetooth fica só para
- * saber quem está perto. O servidor não consegue ler nada.
+ * Cliente do servidor de repasse: é o único caminho do app. Pacotes JÁ cifrados vão e vêm pela internet; o servidor não
+ * consegue ler nada. Recebe por um fluxo SSE (apelido da noite + canais) e envia por POST.
  */
 class Relay(
     private val base: String, private val pseudo: String, private val token: String,
-    initialTopics: List<String>, private val onPacket: (ByteArray) -> Unit,
+    initialTopics: List<String>, private val onUp: () -> Unit = {}, private val onPacket: (ByteArray) -> Unit,
 ) {
-    /** Canais das galeras que este aparelho ouve (resumo de mão única da chave de cada galera). */
+    /** Canais que este aparelho ouve: células da região, lugar e galeras (sempre resumos de mão única). */
     @Volatile private var topics: List<String> = initialTopics
+    /** Canais da conexão aberta agora e quando ela abriu. */
+    @Volatile private var live: List<String> = emptyList()
+    @Volatile private var since = 0L
     @Volatile var connected = false
         private set
     @Volatile private var running = false
@@ -40,13 +43,15 @@ class Relay(
         var wait = 1000L
         while (running) {
             try {
-                val g = topics.joinToString(",")
+                val now = topics
+                val g = now.joinToString(",")
                 val c = URL("$base/v1/stream?p=$pseudo&t=$token" + (if (g.isEmpty()) "" else "&g=$g")).openConnection() as HttpURLConnection
                 conn = c
                 c.connectTimeout = 10_000; c.readTimeout = 70_000
                 c.setRequestProperty("Accept", "text/event-stream")
                 if (c.responseCode != 200) throw java.io.IOException("http ${c.responseCode}")
-                connected = true; wait = 1000L
+                connected = true; wait = 1000L; live = now; since = System.currentTimeMillis()
+                try { onUp() } catch (_: Exception) { }
                 BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { r ->
                     while (running) {
                         val line = r.readLine() ?: break
@@ -56,7 +61,7 @@ class Relay(
                     }
                 }
             } catch (e: Exception) {
-                MeshState.log("repasse: ${e.message}")
+                NetLog.log("repasse: ${e.message}")
             }
             connected = false
             if (!running) break
@@ -65,17 +70,21 @@ class Relay(
         }
     }
 
-    /** Troca os canais de galera: reconecta o fluxo para o servidor passar a entregar os canais novos. */
-    fun setTopics(t: List<String>) {
-        if (t == topics) return
+    /**
+     * Troca os canais: reconecta o fluxo para o servidor entregar os canais novos. Mudança de célula ([urgent] falso)
+     * espera a conexão ter pelo menos 15 s, para o GPS oscilando na borda não ficar reconectando.
+     */
+    fun setTopics(t: List<String>, urgent: Boolean = false) {
         topics = t
+        if (!connected || t == live) return
+        if (!urgent && System.currentTimeMillis() - since < 15_000L) return
         try { conn?.disconnect() } catch (_: Exception) { }
     }
 
-    /** Envia um pacote de galera para todos que ouvem o canal [topic] agora. */
-    fun sendTopic(topic: String, bytes: ByteArray, onFail: () -> Unit) = post("$base/v1/crew?g=$topic&p=$pseudo&t=$token", bytes, onFail)
+    /** Envia um pacote para todos que ouvem o canal [topic] agora (célula, lugar ou galera). */
+    fun sendTopic(topic: String, bytes: ByteArray, onFail: () -> Unit) = post("$base/v1/topic?g=$topic&p=$pseudo&t=$token", bytes, onFail)
 
-    /** Envia a [to]. Se falhar, chama [onFail] (o Hub tenta pelo Bluetooth). */
+    /** Envia a [to]. Se falhar, chama [onFail] (o Hub guarda e tenta de novo). */
     fun send(to: String, bytes: ByteArray, onFail: () -> Unit) = post("$base/v1/send?to=$to&p=$pseudo&t=$token", bytes, onFail)
 
     private fun post(url: String, bytes: ByteArray, onFail: () -> Unit) {
@@ -89,14 +98,14 @@ class Relay(
                     c.outputStream.use { it.write(bytes) }
                     ok = c.responseCode in 200..299
                     c.disconnect()
-                } catch (e: Exception) { MeshState.log("repasse envio: ${e.message}") }
+                } catch (e: Exception) { NetLog.log("repasse envio: ${e.message}") }
                 if (!ok) onFail()
             }
         } catch (_: Exception) { onFail() }
     }
 
     companion object {
-        /** Servidor de repasse (VPS). Só recebe pacotes já cifrados e contagens anônimas de lugares. */
+        /** Servidor de repasse (VPS). Só recebe pacotes já cifrados, canais (resumos) e contagens anônimas de lugares. */
         const val DEFAULT_URL = "https://srv2189090.hstgr.cloud"
         fun baseUrl(): String = com.esquemaon.Prefs.getString("relay_url", DEFAULT_URL)
         /** Só o nome do servidor (para mostrar ao usuário onde o app se conecta). */

@@ -66,8 +66,8 @@ server.listen(0, '127.0.0.1', async () => {
   const tokC = 'c'.repeat(24), tokD = 'd'.repeat(24), id = 'abcdef012345';
   r = await req(port, 'POST', `/v1/here?p=cccccccc&t=${tokC}&id=${id}&s=in&x=-27.59&y=-48.55`); assert.strictEqual(r.statusCode, 404);   // lugar ainda não existe
   r = await req(port, 'POST', `/v1/here?p=cccccccc&t=${tokC}&id=${id}&s=reg&lat=-27.59&lng=-48.55&n=Bar%20Teste`); assert.strictEqual(r.statusCode, 204);
-  r = await req(port, 'POST', `/v1/here?p=cccccccc&t=${tokC}&id=${id}&s=in&x=-27.5901&y=-48.55&bt=dddddddd`); assert.strictEqual(r.statusCode, 204);
-  r = await req(port, 'POST', `/v1/here?p=dddddddd&t=${tokD}&id=${id}&s=in&x=-27.5899&y=-48.55&bt=cccccccc`); assert.strictEqual(r.statusCode, 204);
+  r = await req(port, 'POST', `/v1/here?p=cccccccc&t=${tokC}&id=${id}&s=in&x=-27.5901&y=-48.55&g=1&acc=15`); assert.strictEqual(r.statusCode, 204);
+  r = await req(port, 'POST', `/v1/here?p=dddddddd&t=${tokD}&id=${id}&s=in&x=-27.5899&y=-48.55&g=1&acc=15`); assert.strictEqual(r.statusCode, 204);
   r = await req(port, 'POST', `/v1/here?p=dddddddd&t=${tokD}&id=${id}&s=in&x=-27.60&y=-48.55`); assert.strictEqual(r.statusCode, 409);  // 1 km: fora do raio
   r = await req(port, 'GET', `/v1/places?lat=-27.6&lng=-48.5&r=30`);
   let lst = JSON.parse(r.body.toString()); const bar = lst.find((x) => x.id === id);
@@ -109,6 +109,15 @@ server.listen(0, '127.0.0.1', async () => {
   F.close(); await wait(100);
   const { topics } = require('./relay.js'); assert.deepStrictEqual([...topics.get(T1)], ['eeeeeeee']);           // quem saiu deixa o canal
   E.close(); G.close(); await wait(100); assert.ok(!topics.has(T1));
+  // radar por GPS: 9 células + lugar + galeras cabem (até 16 canais) e /v1/topic entrega para quem ouve a mesma célula
+  const cells = Array.from({ length: 14 }, (_, i) => i.toString(16).padStart(16, 'a'));
+  const gotH = [], gotI = [];
+  const H = await stream(port, `/v1/stream?p=33333333&t=${'h'.repeat(24)}&g=${cells.join(',')}`, (b) => gotH.push(b));
+  const I = await stream(port, `/v1/stream?p=44444444&t=${'i'.repeat(24)}&g=${cells[13]}`, (b) => gotI.push(b));
+  await wait(100);
+  r = await req(port, 'POST', `/v1/topic?g=${cells[13]}&p=33333333&t=${'h'.repeat(24)}`, gp); assert.strictEqual(r.statusCode, 204); assert.strictEqual(r.headers['x-delivered'], '1');
+  await wait(100); assert.strictEqual(gotI.length, 1); assert.strictEqual(gotH.length, 0);
+  H.close(); I.close(); await wait(50);
   // x-forwarded-for só vale vindo do proxy local: aqui o teste é local, então conta (a regra completa está em clientIp)
   r = await req(port, 'GET', `/v1/admin`); assert.ok(r.body.toString().includes('Administração'));
   r = await req(port, 'GET', `/v1/gerente`); assert.ok(r.body.toString().includes('Painel do lugar'));

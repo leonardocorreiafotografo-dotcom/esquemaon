@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.esquemaon.*
 import com.esquemaon.mesh.Relay
 import com.esquemaon.core.Rules
-import com.esquemaon.mesh.MeshState
+import com.esquemaon.mesh.NetLog
 
 private fun batteryOk(ctx: Context): Boolean = try {
     (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(ctx.packageName)
@@ -73,8 +73,6 @@ object DevGate {
 fun SettingsSection(s: Snap) {
     val ctx = LocalContext.current
     var vibrate by remember { mutableStateOf(Prefs.getBool(Prefs.VIBRATE, true)) }
-    var relayCharging by remember { mutableStateOf(Prefs.getBool(Prefs.RELAY_ONLY_CHARGING, false)) }
-    var limitMb by remember { mutableIntStateOf(Prefs.getInt(Prefs.RELAY_LIMIT_MB, 20)) }
     var confirmWipe by remember { mutableStateOf(false) }
     var batteryDone by remember { mutableStateOf(batteryOk(ctx)) }
 
@@ -82,20 +80,16 @@ fun SettingsSection(s: Snap) {
         // ---------------- Conexão
         EoCard {
             SectionTitle(stringResource(R.string.set_connection), Icons.Outlined.BatteryChargingFull)
-            val m = s.mesh
+            val m = s.net
+            Text(stringResource(if (m.online) R.string.set_net_on else R.string.set_net_off), color = if (m.online) Eo.On else Eo.Text, fontSize = 14.sp)
             Text(stringResource(when {
-                !m.bleOn -> R.string.set_ble_noperm
-                m.btError == "bt.off" -> R.string.conn_bt_off
-                m.btOnline -> R.string.set_ble_ok
-                else -> R.string.set_ble_search
-            }, m.neighbors), color = if (m.btOnline) Eo.On else Eo.Text, fontSize = 14.sp)
-            Text(stringResource(if (m.relayOnline) R.string.set_relay_on else R.string.set_relay_off), color = if (m.relayOnline) Eo.On else Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                !m.locPerm -> R.string.set_gps_noperm
+                m.gpsOk -> R.string.set_gps_ok
+                else -> R.string.set_gps_weak
+            }), color = if (m.gpsOk) Eo.On else Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
             Text(stringResource(R.string.set_how_it_connects, Relay.host()), color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             Gap(8)
             EoGhostButton(stringResource(if (batteryDone) R.string.set_battery_ok else R.string.set_battery), { askBattery(ctx); batteryDone = batteryOk(ctx) }, Modifier.fillMaxWidth(), enabled = !batteryDone, icon = Icons.Outlined.BatteryChargingFull)
-            EoSwitchRow(stringResource(R.string.set_relay_charging), stringResource(R.string.set_relay_charging_hint), relayCharging) { relayCharging = it; Prefs.putBool(Prefs.RELAY_ONLY_CHARGING, it) }
-            Text(stringResource(R.string.set_relay_limit), color = Eo.Text, fontSize = 15.sp, modifier = Modifier.padding(top = 6.dp))
-            ChipGroup(listOf(10, 20, 50), setOf(limitMb), { "$it MB" }, { limitMb = it; Prefs.putInt(Prefs.RELAY_LIMIT_MB, it) })
         }
 
         // ---------------- Avisos e dados
@@ -166,7 +160,7 @@ private fun UpdateCard() {
     }
 }
 
-/** Simulador, último erro e diagnóstico da malha: só para teste, fora do fluxo de quem usa o app. */
+/** Simulador, último erro e registro da conexão: só para teste, fora do fluxo de quem usa o app. */
 @Composable
 private fun DevTools() {
     var rev by remember { mutableIntStateOf(0) }
@@ -182,7 +176,7 @@ private fun DevTools() {
             EoGhostButton(stringResource(R.string.dev_clear), { Prefs.putString("last_crash", ""); rev++ }, Modifier.fillMaxWidth())
         }
         Text(stringResource(R.string.dev_log), color = Eo.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
-        Text(MeshState.logText().takeLast(1500).ifBlank { "—" }, color = Eo.Text2, fontSize = 12.sp)
+        Text(NetLog.logText().takeLast(1500).ifBlank { "—" }, color = Eo.Text2, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
             EoGhostButton(stringResource(R.string.refresh), { rev++ }, Modifier.weight(1f))
             EoGhostButton(stringResource(R.string.dev_hide), { DevGate.lock() }, Modifier.weight(1f))

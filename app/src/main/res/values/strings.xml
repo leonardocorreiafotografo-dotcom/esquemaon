@@ -59,10 +59,9 @@
     <string name="radar_empty_place">Você é das primeiras pessoas aqui. Quem chegar aparece nesta tela.</string>
     <string name="inside_place">Dentro: %1$s</string>
     <string name="leave_place">Sair do lugar</string>
-    <string name="conn_ble_off_perm">Bluetooth sem permissão: você só vê quem chega pela internet.</string>
-    <string name="conn_bt_off">Bluetooth desligado</string>
-    <string name="conn_bt_fail">O Bluetooth não iniciou. Desligue e ligue de novo.</string>
-    <string name="conn_connecting">Conectando…</string>
+    <string name="conn_offline">Sem internet: o radar, a galera e as conversas voltam quando a conexão voltar.</string>
+    <string name="conn_loc_perm">Sem localização: você não aparece nem vê quem está perto (dentro de um lugar com QR funciona).</string>
+    <string name="conn_gps_weak">Procurando GPS… Perto de janela ou na rua ele pega mais rápido.</string>
     <string name="strip_accepted">%1$s aceitou! Quero conhecer</string>
     <string name="strip_inbox">%1$d esperando resposta · ver</string>
     <string name="cd_refresh">Atualizar quem está por perto</string>
@@ -410,17 +409,14 @@
 
     <!-- ajustes -->
     <string name="set_connection">Conexão e bateria</string>
-    <string name="set_ble_noperm">Bluetooth sem permissão: só a internet está ligada.</string>
-    <string name="set_ble_ok">Bluetooth funcionando · %1$d aparelho(s) ao alcance</string>
-    <string name="set_ble_search">Procurando aparelhos por Bluetooth…</string>
-    <string name="set_relay_on">Internet: conectado ao servidor de repasse</string>
-    <string name="set_relay_off">Internet: sem servidor de repasse (as mensagens vão só pelo Bluetooth, mais devagar)</string>
-    <string name="set_how_it_connects">Como o app se conecta: Bluetooth com quem está perto; internet com o servidor %1$s (repassa mensagens cifradas, galeras e contagens anônimas dos lugares); GPS para o mapa e a posição aproximada; mapa do OpenStreetMap; atualizações do GitHub.</string>
+    <string name="set_net_on">Internet: conectado ao servidor</string>
+    <string name="set_net_off">Internet: sem conexão com o servidor. Tentando de novo…</string>
+    <string name="set_gps_noperm">Localização: sem permissão. Sem ela você não aparece no radar de fora.</string>
+    <string name="set_gps_ok">GPS: leitura boa. Sua posição vai borrada para quem está perto.</string>
+    <string name="set_gps_weak">GPS: sem leitura boa agora (precisão pior que 60 m).</string>
+    <string name="set_how_it_connects">Como o app se conecta: tudo pela internet, com o servidor %1$s (repassa mensagens cifradas, galeras e contagens anônimas dos lugares). Quem está perto sai do GPS: sua posição vai borrada (até 20 m) e o servidor só sabe a região (~400 m). Mapa do OpenStreetMap; atualizações do GitHub.</string>
     <string name="set_battery">Liberar otimização de bateria</string>
     <string name="set_battery_ok">Otimização de bateria já liberada</string>
-    <string name="set_relay_charging">Repassar mensagens de outros só carregando</string>
-    <string name="set_relay_charging_hint">Ajuda a entrega no lugar, mas gasta bateria.</string>
-    <string name="set_relay_limit">Limite diário de repasse por Bluetooth</string>
     <string name="set_privacy">Avisos e dados</string>
     <string name="set_vibrate">Vibração curta nos avisos</string>
     <string name="set_vibrate_hint">Sem som, para não chamar atenção.</string>
@@ -456,7 +452,7 @@
     <string name="dev_unblock">Liberar o radar antes das 06:00</string>
     <string name="dev_crash">Último erro do app</string>
     <string name="dev_clear">Limpar erro</string>
-    <string name="dev_log">Registro da malha</string>
+    <string name="dev_log">Registro da conexão</string>
     <string name="dev_hide">Esconder ferramentas</string>
     <string name="sim_banner">SIMULADOR LIGADO: pessoas e fotos fictícias</string>
     <string name="sim_off">DESLIGAR</string>
@@ -472,10 +468,10 @@
     <string name="onb_p3_d">Mande esquema para quem você viu, ou peça a um amigo da galera para te apresentar. Combinem e se encontrem ali mesmo.</string>
     <string name="onb_adults">Só para maiores de 18. Não é não: dá para denunciar e bloquear a qualquer momento.</string>
     <string name="onb_conn_title">Como o app se conecta</string>
-    <string name="onb_ble_t">Bluetooth</string>
-    <string name="onb_ble_d">Encontra quem está perto de você, mesmo com internet fraca.</string>
-    <string name="onb_net_t">Internet e GPS</string>
-    <string name="onb_net_d">Mostram o mapa dos lugares, ligam a galera e entregam mensagens mais rápido. Sua posição vai sempre borrada, nunca o ponto exato.</string>
+    <string name="onb_gps_t">GPS</string>
+    <string name="onb_gps_d">Mostra quem está perto de você (até 50, 100 ou 200 m) e o mapa dos lugares. Sua posição vai sempre borrada, nunca o ponto exato.</string>
+    <string name="onb_net_t">Internet</string>
+    <string name="onb_net_d">Leva esquemas, conversas, fotos e a galera, cifrados de ponta a ponta. Sem internet, o app fica parado.</string>
     <string name="onb_conn_privacy">O servidor (%1$s) só repassa mensagens cifradas e conta pessoas por lugar, sem nome nem foto.</string>
     <string name="onb_presence_title">Você decide como aparece</string>
     <string name="onb_presence_rule">Você começa Invisível toda noite. Para aparecer, complete o perfil na aba Eu e escolha no topo do Radar.</string>
@@ -500,5 +496,5 @@
     <string name="n_pt_t">Ponto de encontro da galera</string>
     <string name="n_pt_d">Alguém da galera marcou onde vocês se encontram.</string>
     <string name="svc_channel">Conexão ativa</string>
-    <string name="svc_text">Radar e galera conectados. Toque para abrir.</string>
+    <string name="svc_text">Radar e mensagens ligados. Toque para abrir.</string>
 </resources>

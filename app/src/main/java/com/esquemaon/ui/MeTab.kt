@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Place
@@ -73,7 +73,7 @@ fun MeTab(s: Snap) {
 fun Onboarding(onDone: () -> Unit) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     val perms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
-        if (r.filterKeys { it != Manifest.permission.POST_NOTIFICATIONS }.values.all { it }) Session.enableBle()
+        if (locGranted(r)) Session.enableLocation()
         step = 2
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -89,10 +89,10 @@ fun Onboarding(onDone: () -> Unit) {
             }
             1 -> {
                 Text(stringResource(R.string.onb_conn_title), color = Eo.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Pillar(Icons.Outlined.Bluetooth, R.string.onb_ble_t, R.string.onb_ble_d)
+                Pillar(Icons.Outlined.MyLocation, R.string.onb_gps_t, R.string.onb_gps_d)
                 Pillar(Icons.Outlined.Place, R.string.onb_net_t, R.string.onb_net_d)
                 Text(stringResource(R.string.onb_conn_privacy, com.esquemaon.mesh.Relay.host()), color = Eo.Text2, fontSize = 13.sp)
-                EoButton(stringResource(R.string.allow), { perms.launch(btPerms() + arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)) }, Modifier.fillMaxWidth())
+                EoButton(stringResource(R.string.allow), { perms.launch(appPerms()) }, Modifier.fillMaxWidth())
                 EoGhostButton(stringResource(R.string.later), { step = 2 }, Modifier.fillMaxWidth())
             }
             else -> {

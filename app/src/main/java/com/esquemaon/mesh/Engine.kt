@@ -5,7 +5,7 @@ import org.json.JSONObject
 import java.security.KeyPair
 import java.security.SecureRandom
 
-/** Saída para a malha (o Hub real sela e repassa; nos testes é um fio em memória). */
+/** Saída para a rede (o Hub real sela e manda pela internet; nos testes é um fio em memória). */
 interface Wire { fun send(type: Int, json: JSONObject, blob: ByteArray = ByteArray(0), ephemeral: Boolean = false, group: Int = Mesh.G_OUT) }
 
 /** Os dados desta noite deste aparelho. */
@@ -43,13 +43,13 @@ class Peer(val pseudo: String, var card: CardInfo, var phrase: String, var pk: S
     var visIn = false              // aparece com foto para quem está dentro do mesmo lugar (mensagem do grupo de dentro)
     var visOut = true              // aparece com foto para quem está fora (grupo de fora); falso = ponto sem foto
     val vis: Boolean get() = visOut
-    var viewR = Reach.MAX          // alcance de visão que a pessoa escolheu (25, 50 ou 100 m)
+    var viewR = Reach.MAX          // alcance de visão que a pessoa escolheu (50, 100 ou 200 m)
     var lat = Double.NaN           // posição BORRADA que a pessoa mandou (nunca o ponto exato); NaN = não mandou
     var lng = Double.NaN
 }
 
 /**
- * Regras do app em cima da malha, sem Android. Presença, fotos sob demanda, interesses, aceite, rolê e esquema de amigo.
+ * Regras do app em cima da rede, sem Android. Presença, fotos sob demanda, interesses, aceite, rolê e esquema de amigo.
  * Tudo o que é privado vai dentro de envelope de ponta a ponta (só o destinatário abre).
  */
 class Engine(
@@ -61,6 +61,8 @@ class Engine(
     companion object {
         const val CHUNK = 12_000
         const val PRESENT_MS = 90_000L
+        /** Até onde aparecem pontos de quem está além do meu alcance (cabe nas 9 células ouvidas). */
+        const val FAR_M = 350.0
         const val PROXIMITY_MS = 3 * 60_000L
         private val rnd = SecureRandom()
         fun newId(): String = ByteArray(6).also { rnd.nextBytes(it) }.joinToString("") { "%02x".format(it) }
@@ -89,7 +91,7 @@ class Engine(
         }
     /** Apareço para alguém (discreto ou visível)? Invisível só escuta. */
     val visible: Boolean get() = presence != Presence.INVISIVEL
-    /** Meu alcance de visão fora de um lugar, em metros (25, 50 ou 100). */
+    /** Meu alcance de visão fora de um lugar, em metros (50, 100 ou 200). */
     var viewR = Reach.MAX
     /** Minha posição de verdade (só para medir distância aqui no aparelho; nunca sai). */
     var myPos: (() -> Pair<Double, Double>?)? = null
@@ -155,16 +157,20 @@ class Engine(
     }
 
     /** Gente solta (fora de qualquer lugar) além do meu alcance, até [maxM]: aparece só como ponto, sem nome nem foto. */
-    fun far(maxM: Double = 300.0): List<Peer> =
+    fun far(maxM: Double = FAR_M): List<Peer> =
         peers.values.filter { alive(it) && !isInside(it) && !it.inside && !inRange(it) && (distM(it) ?: Double.MAX_VALUE) <= maxM }
 
-    /** Quantas pessoas soltas (fora de lugares) há até [m] metros de mim. Sem posição conta como perto (veio por Bluetooth). */
-    fun looseWithin(m: Double): Int = peers.values.count { alive(it) && !isInside(it) && !it.inside && (distM(it)?.let { d -> d <= m } ?: true) }
+    /** Quantas pessoas soltas (fora de lugares) há até [m] metros de mim. Só conta quem mandou posição. */
+    fun looseWithin(m: Double): Int = peers.values.count { alive(it) && !isInside(it) && !it.inside && (distM(it)?.let { d -> d <= m } ?: false) }
 
-    /** Fora de um lugar, duas pessoas só se veem dentro do menor alcance entre as duas. Sem posição, não filtra. */
+    /**
+     * Fora de um lugar, duas pessoas só se veem dentro do menor alcance entre as duas, medido pelo GPS (posição borrada).
+     * Fora de lugar e sem posição (de um dos dois), não aparece: não há como saber se está perto.
+     */
     private fun inRange(p: Peer): Boolean {
-        if (isInside(p) || p.lat.isNaN()) return true
-        val my = myPos?.invoke() ?: return true
+        if (isInside(p)) return true
+        if (p.lat.isNaN()) return false
+        val my = myPos?.invoke() ?: return false
         val d = com.esquemaon.core.Geo.km(my.first, my.second, p.lat, p.lng) * 1000
         return d <= minOf(viewR, p.viewR)
     }

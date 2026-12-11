@@ -14,7 +14,6 @@ import com.esquemaon.mesh.E2E
 import com.esquemaon.mesh.Engine
 import com.esquemaon.mesh.Me
 import com.esquemaon.mesh.MeshHub
-import com.esquemaon.mesh.MeshState
 import com.esquemaon.mesh.Peer
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +29,8 @@ import java.security.SecureRandom
  * Controlador do app. Guarda o Engine (radar e esquemas), o CrewBook (galeras) e o lugar, e publica para as telas um
  * retrato imutável ([Snap]) num StateFlow. As telas nunca leem o Engine direto: só o retrato, e agem pelas funções daqui.
  *
- * O núcleo (internet/servidor de repasse) liga ao abrir o app; o Bluetooth entra quando a permissão é dada.
+ * Tudo vai pela internet (servidor de repasse). Quem está perto sai do GPS: posição aproximada (borrada) e canais por
+ * região. Sem permissão de localização, o app funciona dentro de lugares (QR) e com a galera, mas não no radar de fora.
  */
 object Session {
     lateinit var app: Context
@@ -84,11 +84,11 @@ object Session {
         val pr = profile.copy()
         val photoOk = ctxOk && ProfileStore.photoOk(app, pr)
         val ready = ReadyUi(pr.adult, pr.nick.isNotBlank(), photoOk, pr.interests.isNotEmpty())
-        val mesh = MeshUi(MeshHub.bleOn(), MeshState.meshOnline.value, MeshState.meshError.value, MeshState.meshNeighbors.intValue, MeshHub.relayOnline())
+        val mesh = NetUi(online = MeshHub.relayOnline(), locPerm = ctxOk && Places.hasPerm(app), gpsOk = Places.gpsGood())
         val base = Snap(
             started = e != null, presence = e?.presence ?: presenceSaved(), ready = ready, blockedToday = offToday(),
             profile = pr, myThumb = if (ctxOk) ProfileStore.thumb(app) else null, place = place, hosting = e?.hosting,
-            viewR = viewR, filter = filter, mesh = mesh, connections = connections(), myStatus = myStatus,
+            viewR = viewR, filter = filter, net = mesh, connections = connections(), myStatus = myStatus,
         )
         if (e == null) { _state.value = base; return }
         val friendIds = crews?.friends()?.map { it.pseudo }?.toSet().orEmpty()
@@ -99,7 +99,7 @@ object Session {
         val st = crews
         _state.value = base.copy(
             people = visibleList.map { peerUi(e, it, friendIds) },
-            far = e.far(300.0).map { peerUi(e, it, friendIds) },
+            far = e.far().map { peerUi(e, it, friendIds) },
             loose100 = e.looseWithin(100.0),
             inbox = e.inbox.visible().map { InUi(it.id, ui(e.peers[it.from]), it.receivedAt, it.waitMs, it.viaNick.ifBlank { it.viaFriend?.let { v -> e.known(v)?.nick } } , it.introFicha, it.mode) },
             sent = e.sender.list().filter { it.state == OutState.ENVIADO || it.state == OutState.ACEITO }.map {
@@ -208,9 +208,9 @@ object Session {
         m.member = pr.member
     }
 
-    /** Liga o núcleo: internet (repasse, galeras, lugares) já; o Bluetooth quando [ble] (permissão dada). */
-    fun start(ble: Boolean) {
-        if (engine != null) { if (ble) enableBle(); return }
+    /** Liga o núcleo (internet: radar, galeras, lugares, conversa) e o GPS, se a permissão de localização já foi dada. */
+    fun start() {
+        if (engine != null) { enableLocation(); return }
         val (ps, kp, dv) = nightIdentity()
         val me = Me(ps, Kind.INDIVIDUAL, Gender.OUTRO, AgeBand.A18_25, Intent.CONVERSAR, "", emptySet(), ByteArray(0), emptyList(), dv = dv)
         val e = Engine(me, kp, Clock { System.currentTimeMillis() }, SimWire)
@@ -224,7 +224,7 @@ object Session {
         e.onHide = { Prefs.putLong("hidden_day", day); Prefs.putString("hidden_list", e.hidden.joinToString(",")); Prefs.putString("hidden_dv", e.hiddenDv.joinToString(",")) }
         e.onEvent = { k -> onEngineEvent(e, k) }
         e.blur = { Places.blurred() }
-        e.viewR = viewR; e.myPos = { Places.loc }
+        e.viewR = viewR; e.myPos = { Places.loc ?: if (Places.sim) SimBots.center() else null }
         val cb = CrewBook(Clock { System.currentTimeMillis() }, MeshHub) { c -> crewSelf(e, c) }
         cb.load(loadCrews())
         cb.onChange = { e.setFriends(cb.friends()); changed() }
@@ -232,15 +232,26 @@ object Session {
         e.setFriends(cb.friends())
         engine = e; crews = cb
         if (Places.sim) SimBots.start()
-        MeshHub.start(app, place?.key, e, cb, ble)
-        if (ble) MeshService.start(app)
+        MeshHub.where = { Places.loc }
+        MeshHub.start(place?.key, e, cb)
+        enableLocation()
         val saved = presenceSaved()
         if (saved != Presence.INVISIVEL && canAppear()) e.presence = saved
         place?.let { e.enterPlace() }
         changed()
     }
 
-    fun enableBle() { MeshHub.enableBle(); MeshService.start(app); changed() }
+    /**
+     * Permissão de localização dada: liga o GPS contínuo (posição para o radar) e o aviso fixo que mantém o app ligado
+     * com a tela apagada (para receber esquemas e mensagens da galera).
+     */
+    fun enableLocation() {
+        if (engine == null || !Places.hasPerm(app)) return
+        Places.watch(app)
+        NightService.start(app)
+        MeshHub.refreshRadar()
+        changed()
+    }
 
     private fun onEngineEvent(e: Engine, k: String) {
         when (k) {
@@ -404,7 +415,7 @@ object Session {
     internal fun simEngine(): Engine? = engine
 
     fun stopAll() {
-        MeshHub.stop(); MeshService.stop(app)
+        MeshHub.stop(); Places.unwatch(app); NightService.stop(app)
         engine = null; crews = null; place = null
         changed()
     }

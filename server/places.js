@@ -7,8 +7,8 @@
  *   s  ponto avulso: criado por qualquer pessoa no mapa; entrada direta, sem QR; fica fixo depois que 2 outras pessoas entram
  *   a  área sem local definido: aglomeração calculada na hora, juntando quem está a até 100 m um do outro
  *
- * Presença: o app manda a posição (GPS) e os apelidos que o Bluetooth viu por perto. Só conta quem foi visto pelo
- * Bluetooth de outro aparelho (GPS falso sozinho não entra) e está a até 100 m do centro do lugar.
+ * Presença: o app manda a posição do GPS com a precisão da leitura. Só conta leitura boa (até 60 m) e quem está a até
+ * 100 m do centro do lugar.
  *
  * Contagem pública por lugar (quem está + quem está indo):
  *   0-3 sem número (lvl 0) · 4-9 "Poucas pessoas ainda" (lvl 1) · 10+ número (lvl 2). Áreas só aparecem com 4+.
@@ -22,7 +22,7 @@ const LEAVE_M = 150;               // passou disso, saiu do lugar
 const CREATE_M = 50;               // só cria um lugar quem está a até 50 m do ponto central dele
 const IN_TTL_MS = 4 * 60_000;
 const GO_TTL_MS = 60 * 60_000;
-const CONFIRM_MS = 30 * 60_000;    // uma confirmação por Bluetooth vale por 30 min enquanto o GPS continua perto
+const CONFIRM_MS = 30 * 60_000;    // uma leitura boa de GPS vale por 30 min enquanto a posição continua perto
 const SPOT_TTL_MS = 6 * 3600_000;  // ponto avulso que não ficou fixo some depois de 6 h sem ninguém
 const FIXED_TTL_MS = 90 * 24 * 3600_000;
 const FIX_JOINERS = 2;             // pessoas (além de quem criou) que precisam entrar para o ponto ficar fixo
@@ -60,7 +60,6 @@ function createPlaces(opts = {}) {
 
   const places = new Map();   // id -> { id, k, n, lat, lng, at, fx, by, joiners:Set, owner, who: Map(p -> {s, at}) }
   const pos = new Map();      // apelido -> { lat, lng, at, id }   (só na memória, some em minutos)
-  const seenBy = new Map();   // apelido -> Map(quem viu -> at)    confirmação por Bluetooth
   const going = new Map();    // apelido -> { id, at }             "estou indo" para um lugar ou área
   const hist = new Map();     // id -> { n, lat, lng, b: { "dow-h": [soma, amostras] } }
   const claims = [];          // pedidos de dono/gerente
@@ -107,22 +106,10 @@ function createPlaces(opts = {}) {
   if (!opts.quiet) console.log(`painel do dono do app: chave em ${keySource} (não é mostrada no registro)`);
 
   // ------------------------------------------------------------------ presença
+  /** Conta como presença de verdade: GPS com precisão de até 60 m (g=1) nos últimos 30 min. */
   function confirmed(p, t) {
-    const ps = pos.get(p); if (ps && ps.g && t - ps.at < CONFIRM_MS) return true;     // validado pelo GPS (PWA)
-    const m = seenBy.get(p); if (!m) return false;
-    for (const [by, at] of m) if (by !== p && t - at < CONFIRM_MS) return true;
-    return false;
-  }
-
-  function sawNearby(p, list, t) {
-    for (const q of list) {
-      if (!PSEUDO.test(q) || q === p) continue;
-      let m = seenBy.get(q); if (!m) { m = new Map(); seenBy.set(q, m); }
-      m.set(p, t);
-      // quem eu vejo também me vê: o Bluetooth é de mão dupla
-      let mine = seenBy.get(p); if (!mine) { mine = new Map(); seenBy.set(p, mine); }
-      mine.set(q, t);
-    }
+    const ps = pos.get(p);
+    return !!(ps && ps.g && t - ps.at < CONFIRM_MS);
   }
 
   function setWho(id, p, s, t, pub = true) {
@@ -133,14 +120,13 @@ function createPlaces(opts = {}) {
 
   /**
    * Presença de [p]. s: in | going | out. Posição em [x,y] (graus); [la,lo] = célula de 3 casas (áreas e destinos);
-   * [bt] = apelidos vistos pelo Bluetooth. Devolve o código HTTP.
+   * [g]=1 e [acc] = leitura de GPS boa (até 60 m). Devolve o código HTTP.
    */
   function here(p, id, s, q) {
     const t = now();
-    if (Array.isArray(q.bt) && q.bt.length) sawNearby(p, q.bt.slice(0, 30), t);
     const x = parseFloat(q.x), y = parseFloat(q.y);
     const hasPos = okLat(x) && okLng(y);
-    // PWA: sem Bluetooth, a validação é só pelo GPS do celular (g=1 com precisão de até 60 m)
+    // a validação é pelo GPS do celular (g=1 com precisão de até 60 m), no app e no PWA
     const gps = q.g === '1' && parseFloat(q.acc) <= 60;
     if (hasPos) pos.set(p, { id: pos.get(p)?.id || null, lat: x, lng: y, at: t, g: gps });
 
@@ -175,7 +161,7 @@ function createPlaces(opts = {}) {
     return 204;
   }
 
-  /** Quem conta como dentro de [pl] agora: visto há pouco, confirmado pelo Bluetooth e a até 150 m. */
+  /** Quem conta como dentro de [pl] agora: visto há pouco, confirmado pelo GPS e a até 150 m. */
   function insideOf(pl, t) {
     let n = 0, pubN = 0;
     for (const [p, w] of pl.who) {
@@ -385,7 +371,6 @@ function createPlaces(opts = {}) {
 
   function tick() {
     const t = now();
-    for (const [p, m] of seenBy) { for (const [by, at] of m) if (t - at > CONFIRM_MS) m.delete(by); if (!m.size) seenBy.delete(p); }
     for (const [p, g] of going) if (t - g.at > GO_TTL_MS) going.delete(p);
     sample(); save();
   }

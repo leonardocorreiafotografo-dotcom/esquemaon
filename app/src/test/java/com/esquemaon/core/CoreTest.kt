@@ -41,8 +41,8 @@ class FiltersTest {
     }
 
     @Test fun alcanceTemTresNiveis() {
-        assertEquals(listOf(25, 50, 100), Reach.LEVELS)
-        assertEquals(50, Reach.DEF)
+        assertEquals(listOf(50, 100, 200), Reach.LEVELS)
+        assertEquals(100, Reach.DEF)
     }
 
     @Test fun casalSoApareceParaQuemMarcouCasais() {

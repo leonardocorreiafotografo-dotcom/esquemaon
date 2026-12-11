@@ -10,12 +10,12 @@ let T = Date.UTC(2026, 11, 12, 1, 0, 0);       // sábado 22h em Florianópolis
 const now = () => T;
 const LAT = -27.6, LNG = -48.5;
 const P = (i) => (0x10000000 + i).toString(16);   // apelidos de 8 hex
-const near = (m, dir = 0) => ({ x: (LAT + (dir === 0 ? m / 111320 : 0)).toFixed(6), y: (LNG + (dir === 1 ? m / 98600 : 0)).toFixed(6) });
+const near = (m, dir = 0) => ({ x: (LAT + (dir === 0 ? m / 111320 : 0)).toFixed(6), y: (LNG + (dir === 1 ? m / 98600 : 0)).toFixed(6), g: '1', acc: '15' });
 
 function fresh(dataDir) { return createPlaces({ now, dataDir, quiet: true }); }
 function inside(pl, id, who, all, m = 10) {
   // cada um manda a posição e os apelidos que o Bluetooth está vendo (os outros do grupo)
-  for (const p of who) assert.strictEqual(pl.here(p, id, 'in', { ...near(m), bt: all.filter((q) => q !== p) }), 204);
+  for (const p of who) assert.strictEqual(pl.here(p, id, 'in', { ...near(m) }), 204);
 }
 const find = (l, id) => l.find((x) => x.id === id);
 
@@ -37,7 +37,7 @@ const find = (l, id) => l.find((x) => x.id === id);
   l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, id).lvl, 2); assert.strictEqual(find(l, id).in, 10);
   assert.ok(!JSON.stringify(l).includes(P(1)));                         // nunca sai apelido
   // longe do centro: não entra (raio de 100 m)
-  assert.strictEqual(pl.here(P(50), id, 'in', { ...near(130), bt: [P(1)] }), 409);
+  assert.strictEqual(pl.here(P(50), id, 'in', { ...near(130) }), 409);
   // um saiu andando para 200 m: deixa de contar
   assert.strictEqual(pl.here(P(10), id, 'in', near(200)), 409);           // GPS agora a 200 m: some na próxima contagem
   l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, id).in, undefined); assert.strictEqual(find(l, id).lvl, 1);
@@ -48,11 +48,12 @@ const find = (l, id) => l.find((x) => x.id === id);
   T += 5 * 60_000; l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, id).lvl, 0);
 }
 
-// 2. GPS falso sozinho não aparece
+// 2. GPS ruim (precisão pior que 60 m) ou sem leitura de GPS não conta
 {
   const pl = fresh(null);
   const la = LAT.toFixed(3), lo = LNG.toFixed(3), cid = cellId(la, lo);
-  for (let i = 1; i <= 6; i++) pl.here(P(i), cid, 'in', { ...near(i * 5), la, lo });     // ninguém foi visto pelo Bluetooth
+  for (let i = 1; i <= 3; i++) pl.here(P(i), cid, 'in', { ...near(i * 5), acc: '200', la, lo });   // precisão ruim
+  for (let i = 4; i <= 6; i++) pl.here(P(i), cid, 'in', { ...near(i * 5), g: '0', la, lo });       // posição sem GPS
   assert.strictEqual(pl.list(LAT, LNG, 5).length, 0);
 }
 
@@ -61,14 +62,14 @@ const find = (l, id) => l.find((x) => x.id === id);
   const pl = fresh(null);
   const la = LAT.toFixed(3), lo = LNG.toFixed(3), cid = cellId(la, lo);
   const g = [1, 2, 3].map(P);
-  for (const p of g) pl.here(p, cid, 'in', { ...near(30), la, lo, bt: g.filter((q) => q !== p) });
+  for (const p of g) pl.here(p, cid, 'in', { ...near(30), la, lo });
   assert.strictEqual(pl.list(LAT, LNG, 5).length, 0);                    // 3 pessoas: invisível
   const g5 = [1, 2, 3, 4, 5].map(P);
-  g5.forEach((p, i) => pl.here(p, cid, 'in', { ...near(i * 15), la, lo, bt: g5.filter((q) => q !== p) }));
+  g5.forEach((p, i) => pl.here(p, cid, 'in', { ...near(i * 15), la, lo }));
   let l = pl.list(LAT, LNG, 5); assert.strictEqual(l.length, 1); assert.strictEqual(l[0].k, 'a'); assert.strictEqual(l[0].lvl, 1);
   // um grupo longe (2 km) não se mistura
   const far = [7, 8, 9, 10].map(P);
-  far.forEach((p) => pl.here(p, cid, 'in', { x: (LAT + 0.02).toFixed(6), y: LNG.toFixed(6), la, lo, bt: far.filter((q) => q !== p) }));
+  far.forEach((p) => pl.here(p, cid, 'in', { x: (LAT + 0.02).toFixed(6), y: LNG.toFixed(6), g: '1', acc: '15', la, lo }));
   l = pl.list(LAT, LNG, 5); assert.strictEqual(l.length, 2);
   // id falso de célula
   assert.strictEqual(pl.here(P(20), 'aaaaaaaaaaaa', 'going', { la, lo }), 400);
@@ -80,10 +81,10 @@ const find = (l, id) => l.find((x) => x.id === id);
   const r = pl.spot(P(1), LAT, LNG, 'Praça', LAT, LNG); assert.strictEqual(r.code, 200);
   assert.strictEqual(pl.spot(P(2), LAT + 0.0002, LNG, 'Outra', LAT + 0.0002, LNG).code, 409);     // a 22 m de outro lugar
   let l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, r.id).fx, false); assert.strictEqual(find(l, r.id).k, 's');
-  pl.here(P(1), r.id, 'in', { ...near(5), bt: [P(2)] });                      // quem criou não conta para fixar
-  pl.here(P(2), r.id, 'in', { ...near(5), bt: [P(1)] });
+  pl.here(P(1), r.id, 'in', { ...near(5) });                      // quem criou não conta para fixar
+  pl.here(P(2), r.id, 'in', { ...near(5) });
   assert.strictEqual(find(pl.list(LAT, LNG, 5), r.id).fx, false);
-  pl.here(P(3), r.id, 'in', { ...near(5), bt: [P(1)] });
+  pl.here(P(3), r.id, 'in', { ...near(5) });
   assert.strictEqual(find(pl.list(LAT, LNG, 5), r.id).fx, true);
   // não fixo some depois de 6 h parado
   const r2 = pl.spot(P(9), LAT + 0.05, LNG, 'Esquina', LAT + 0.05, LNG); T += 7 * 3600_000;
@@ -99,7 +100,7 @@ const find = (l, id) => l.find((x) => x.id === id);
   const id = '0123456789ab';
   pl.reg(P(0), id, LAT + 0.01, LNG, 'Balada');
   const g = Array.from({ length: 10 }, (_, i) => P(200 + i));
-  g.forEach((p, i) => pl.here(p, id, 'in', { x: (LAT + 0.01).toFixed(6), y: LNG.toFixed(6), bt: g.filter((q) => q !== p), v: i < 3 ? '1' : '0' }));
+  g.forEach((p, i) => pl.here(p, id, 'in', { x: (LAT + 0.01).toFixed(6), y: LNG.toFixed(6), g: '1', acc: '15', v: i < 3 ? '1' : '0' }));
   const o = find(pl.list(LAT, LNG, 5), id);
   assert.strictEqual(o.lvl, 2); assert.strictEqual(o.pg, 30);                                  // 3 de 10 públicos
   assert.ok(o.w >= 8 && o.h >= 8);

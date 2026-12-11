@@ -68,7 +68,7 @@ object SimBots {
     private var sentToMe = 0
     private val rnd = Random()
 
-    private fun center(): Pair<Double, Double> = Places.loc ?: (-27.5954 to -48.5480)
+    internal fun center(): Pair<Double, Double> = Places.loc ?: (-27.5954 to -48.5480)
 
     private class BotWire(val owner: () -> Bot?) : Wire {
         override fun send(type: Int, json: JSONObject, blob: ByteArray, ephemeral: Boolean, group: Int) {
@@ -93,6 +93,7 @@ object SimBots {
             )
             val e = Engine(me, E2E.newKeyPair(), clock, BotWire { bot })
             e.presence = com.esquemaon.core.Presence.VISIVEL; e.viewR = com.esquemaon.core.Reach.MAX
+            e.myPos = { center() }
             e.blur = { val (e2, n2) = Sim.where(Sim.Person(i, p.ax, p.ay, true, 0.0), System.currentTimeMillis()); val c = center(); Geo.move(c.first, c.second, n2, e2) }
             bot = Bot(i, p, e)
             bot

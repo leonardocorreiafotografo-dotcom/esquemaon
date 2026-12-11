@@ -30,10 +30,14 @@ private class Net(val crypto: MeshCrypto) {
     fun add(me: Me, clk: Clock): Engine {
         lateinit var e: Engine
         e = Engine(me, E2E.newKeyPair(), clk, wireFor { e })
+        // todo mundo começa no mesmo ponto com GPS bom (o radar de fora só mostra quem tem posição); o teste pode mudar
+        e.myPos = { HERE }; e.blur = { HERE }
         muted = true; e.presence = Presence.VISIVEL; muted = false     // entra visível, mas só anuncia quando o teste mandar
         engines += e; return e
     }
 }
+
+private val HERE = -27.5954 to -48.5480
 
 private fun me(p: String, g: Gender, want: Set<Interest>, kind: Kind = Kind.INDIVIDUAL, cid: String = "", m: Int = 1) =
     Me(p, kind, g, AgeBand.A26_35, Intent.BEBER, "oi $p", want, ByteArray(10) { 1 }, listOf(ByteArray(20) { 2 }, ByteArray(30) { 3 }), cid, m)
@@ -47,14 +51,31 @@ class MeshTest {
         assertNull(b.open(back))
     }
 
-    @Test fun malhaRepassaComTtlEEsquece() {
+    @Test fun pacoteRepetidoSoETratadoUmaVez() {
         val c = MeshCrypto("k"); val p = c.seal(30, JSONObject())
-        var q: Packet? = p
-        var hops = 0
-        while (q != null) { q = q.nextHop(); if (q != null) hops++ }
-        assertEquals(Mesh.START_TTL - 1, hops)
-        val s = PacketStore()
-        assertTrue(s.markSeen(p.idHex)); assertFalse(s.markSeen(p.idHex))
+        val s = Seen()
+        assertTrue(s.first(p.idHex)); assertFalse(s.first(p.idHex))
+        assertTrue(s.plausible(p))
+    }
+
+    @Test fun celulasDoGpsQuemEstaPertoOuveOCanalDoOutro() {
+        val day = 20_000L
+        val a = -27.5954 to -48.5480
+        val ouco = Cells.around(day, a.first, a.second)
+        assertEquals(9, ouco.size); assertEquals(9, ouco.toSet().size)
+        assertEquals(Cells.mine(day, a.first, a.second), ouco[0])
+        // alguém a ~300 m (norte, leste ou diagonal): eu ouço o canal onde ele fala
+        for ((dn, de) in listOf(300.0 to 0.0, 0.0 to 300.0, -300.0 to -300.0, 200.0 to -250.0)) {
+            val b = Geo.move(a.first, a.second, dn, de)
+            assertTrue(Cells.mine(day, b.first, b.second) in ouco)
+        }
+        // a 3 km: não ouço
+        val longe = Geo.move(a.first, a.second, 3000.0, 0.0)
+        assertFalse(Cells.mine(day, longe.first, longe.second) in ouco)
+        // o canal muda a cada noite e o do lugar não revela a chave
+        assertTrue(Cells.mine(day + 1, a.first, a.second) != ouco[0])
+        assertEquals(16, Cells.place("chave-do-qr").length); assertFalse(Cells.place("chave-do-qr").contains("chave"))
+        assertTrue(Cells.place("a") != Cells.place("b"))
     }
 
     @Test fun corAbreNosDoisEEsquemaFeitoEncerraParaOsDois() {
@@ -449,11 +470,14 @@ class MeshTest {
         assertTrue(com.esquemaon.core.Geo.km(real.first, real.second, a.first, a.second) * 1000 < 75)   // perto, mas nunca o ponto exato
         ana.sendPresence()
         assertTrue((leo.peers["ana"]!!.lat to leo.peers["ana"]!!.lng) != a)                          // outro ponto no envio seguinte
-        // sem GPS bom, nada de posição: o outro lado fica sem posição e o radar usa o Bluetooth
-        ana.blur = { null }; ana.sendPresence()
+        // sem GPS bom, nada de posição: fora de um lugar, quem não tem posição não aparece no radar
         assertTrue(leo.peers["leo"] == null)
-        val bia = net.add(me("bia", Gender.MULHER, setOf(Interest.HOMEM)), clk); bia.sendPresence(); leo.sendPresence()
+        val bia = net.add(me("bia", Gender.MULHER, setOf(Interest.HOMEM)), clk); bia.blur = { null }; bia.sendPresence(); leo.sendPresence()
         assertTrue(leo.peers["bia"]!!.lat.isNaN())
+        assertTrue(leo.present().none { it.pseudo == "bia" })
+        // dentro do mesmo lugar, posição não importa: aparece
+        bia.enterPlace(); leo.enterPlace(); bia.sendPresence()
+        assertTrue(leo.present().any { it.pseudo == "bia" })
     }
 
     @Test fun sairDoLugarEsqueceQuemSoEstavaDentro() {

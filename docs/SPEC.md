@@ -2,11 +2,13 @@
 
 Mini rede social para a noite: baladas, festas e encontros. Para maiores de 18 anos. Android (o PWA em `/app/` cobre o iPhone com radar pelo servidor).
 
+Como funciona: **GPS** para saber quem está perto (posição sempre borrada) e **internet** para tudo o mais (esquemas, conversa, fotos, galera), cifrado de ponta a ponta. Não usa Bluetooth.
+
 ## Três pilares, quatro abas
 
 | Aba | Pilar | O que tem |
 |---|---|---|
-| **Radar** | Radar & Locais | Seletor de presença; **Perto** (quem está por perto, Bluetooth + posição aproximada) e **Mapa** (lugares com lotação, quem está indo, criar ponto, entrar). Ler QR do lugar. Ficha da pessoa: mandar esquema, apresentar alguém da galera, denunciar/bloquear. |
+| **Radar** | Radar & Locais | Seletor de presença; **Perto** (quem está a até 50/100/200 m, pela posição aproximada do GPS) e **Mapa** (lugares com lotação, quem está indo, criar ponto, entrar). Ler QR do lugar. Ficha da pessoa: mandar esquema, apresentar alguém da galera, denunciar/bloquear. |
 | **Galera** | Grupos & Casais | Galeras fechadas por convite (QR `EOG1:` ou código): quem está junto, longe, a caminho ou no lugar; ponto de encontro (vale o mais recente); meu par quando o perfil é Casal. Até 4 galeras. |
 | **Esquemas** | Esquemas & Conexões | Encontro em andamento (conversa), pedidos de apresentação, recebidos, enviados e conexões feitas. |
 | **Eu** | — | Perfil da noite (o que falta para aparecer, fotos, sobre você, Individual/Casal) e Segurança e ajustes. |
@@ -56,5 +58,5 @@ Cada um tem seu perfil; ligam os perfis lendo o código do par. No radar aparece
 
 ## Ferramentas de teste
 
-Simulador de aglomeração, último erro e registro da malha ficam fora do fluxo comum: aparecem só no build de debug ou
+Simulador de aglomeração, último erro e registro da conexão ficam fora do fluxo comum: aparecem só no build de debug ou
 depois de 7 toques na versão (Eu › Segurança e ajustes › Sobre).

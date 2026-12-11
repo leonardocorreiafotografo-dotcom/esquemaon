@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Handler
@@ -15,7 +16,7 @@ import androidx.compose.runtime.setValue
 import com.esquemaon.core.Geo
 import com.esquemaon.core.NearPlace
 import com.esquemaon.core.Place
-import com.esquemaon.mesh.MeshState
+import com.esquemaon.mesh.NetLog
 import com.esquemaon.mesh.Relay
 import java.net.HttpURLConnection
 import java.net.URL
@@ -23,7 +24,7 @@ import java.util.concurrent.Executors
 
 /**
  * Mapa dos lugares: de longe só se vê quantas pessoas estão lá e quantas estão indo. O servidor guarda só contagens
- * (sem nome de pessoa, sem foto). Foto e perfil só aparecem pelo Bluetooth, quando você chega ao lugar.
+ * (sem nome de pessoa, sem foto). Foto e perfil só aparecem no radar, para quem está perto (GPS) ou dentro do lugar.
  */
 object Places {
     var nearby by mutableStateOf<List<NearPlace>>(emptyList())
@@ -44,6 +45,9 @@ object Places {
     private val blurrer = com.esquemaon.core.Blur()
     /** Minha posição já borrada (um ponto novo a cada envio), só com GPS bom. Nunca sai o ponto exato. */
     fun blurred(): Pair<Double, Double>? { val l = loc ?: return null; if (acc > Geo.MAX_ACCURACY_M) return null; return blurrer.at(l.first, l.second) }
+    /** O GPS tem leitura boa agora (até 60 m e de no máximo 2 minutos)? */
+    fun gpsGood(): Boolean = loc != null && acc <= Geo.MAX_ACCURACY_M && System.currentTimeMillis() - fixAt < 2 * 60_000L
+    private var fixAt = 0L
     /** Lugares que quero acompanhar: aviso quando passarem de 10 pessoas (no máximo uma vez por dia cada). */
     var watched by mutableStateOf(Prefs.getString("watch", "").split(",").filter { it.isNotBlank() }.toSet())
         private set
@@ -75,7 +79,7 @@ object Places {
         if (!hasPerm(c)) { done(null); return }
         val lm = c.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: run { done(null); return }
         fun take(l: Location?) {
-            if (l != null) { loc = l.latitude to l.longitude; acc = if (l.hasAccuracy()) l.accuracy else Float.MAX_VALUE }
+            if (l != null) use(l)
             done(l?.let { it.latitude to it.longitude })
         }
         val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
@@ -91,6 +95,34 @@ object Places {
                 lm.requestSingleUpdate(prov, { l: Location -> take(l) }, Looper.getMainLooper())
             }
         } catch (_: Exception) { take(last) }
+    }
+
+    private fun use(l: Location) {
+        // uma leitura pior não apaga uma boa e recente (dentro de casa o GPS oscila)
+        val a = if (l.hasAccuracy()) l.accuracy else Float.MAX_VALUE
+        if (loc != null && a > acc * 2 && l.time - fixAt < 30_000L) return
+        loc = l.latitude to l.longitude; acc = a; fixAt = l.time.coerceAtMost(System.currentTimeMillis())
+    }
+
+    private var listener: LocationListener? = null
+
+    /** GPS contínuo enquanto o app está ligado: uma leitura a cada ~10 s ou 5 m. É a base do radar de quem está perto. */
+    @SuppressLint("MissingPermission")
+    fun watch(c: Context) {
+        if (listener != null || !hasPerm(c)) return
+        val lm = c.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+        val l = LocationListener { x -> use(x); Session.changed() }
+        listener = l
+        for (prov in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            try { if (lm.isProviderEnabled(prov)) lm.requestLocationUpdates(prov, 10_000L, 5f, l, Looper.getMainLooper()) } catch (_: Exception) { }
+        }
+        locate(c)
+    }
+
+    fun unwatch(c: Context) {
+        val l = listener ?: return
+        listener = null
+        try { (c.getSystemService(Context.LOCATION_SERVICE) as? LocationManager)?.removeUpdates(l) } catch (_: Exception) { }
     }
 
     private fun pseudo(): String = Prefs.getString("night_pseudo", "")
@@ -110,22 +142,20 @@ object Places {
                 } else main.post { onFail?.invoke("http $code") }
                 c.disconnect()
             } catch (e: Exception) {
-                MeshState.log("mapa: ${e.message}")
+                NetLog.log("mapa: ${e.message}")
                 main.post { onFail?.invoke(e.message ?: "sem internet") }
             }
         }
     }
 
-    /** Posição (só com GPS bom) e quem o Bluetooth vê agora: é isso que confirma a presença no servidor. */
+    /** Posição com GPS bom (g=1 e a precisão): é isso que confirma a presença no servidor. */
     private fun presenceExtra(): String {
         val sb = StringBuilder()
         val l = loc
-        if (l != null && acc <= Geo.MAX_ACCURACY_M) sb.append("&x=%.6f&y=%.6f".format(java.util.Locale.US, l.first, l.second))
+        if (l != null && acc <= Geo.MAX_ACCURACY_M) sb.append("&x=%.6f&y=%.6f&g=1&acc=%.0f".format(java.util.Locale.US, l.first, l.second, acc))
         // público (v=1) aparece para quem está fora; privado (v=0) só vira bolinha vermelha anônima
         val st = Session.state.value
         sb.append("&v=").append(if (st.presence == com.esquemaon.core.Presence.VISIVEL) "1" else "0")
-        val seen = st.people.map { it.pseudo }.take(20)
-        if (seen.isNotEmpty()) sb.append("&bt=").append(seen.joinToString(","))
         return sb.toString()
     }
 

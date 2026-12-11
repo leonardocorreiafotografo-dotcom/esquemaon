@@ -71,11 +71,11 @@ enum class Presence(val code: Int) {
     companion object { fun of(c: Int): Presence? = entries.firstOrNull { it.code == c } }
 }
 
-/** Alcance de visão fora de um lugar: 25, 50 m (padrão) ou 100 m (limite). */
+/** Alcance de visão fora de um lugar, medido pelo GPS: 50, 100 m (padrão) ou 200 m (limite). */
 object Reach {
-    const val MIN = 25
-    const val DEF = 50
-    const val MAX = 100
+    const val MIN = 50
+    const val DEF = 100
+    const val MAX = 200
     val LEVELS = listOf(MIN, DEF, MAX)
 }
 

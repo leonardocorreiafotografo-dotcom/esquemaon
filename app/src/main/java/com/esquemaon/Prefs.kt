@@ -28,8 +28,6 @@ object Prefs {
     // Chaves usadas em mais de um lugar
     const val SHOW_DISTANCE = "showDistance"     // mostrar faixa de distância no meu card
     const val VIBRATE = "vibrate"                // vibração curta nos avisos
-    const val RELAY_ONLY_CHARGING = "relayCharging" // repassar mensagens de outros só carregando
     const val ZONE_AUTO = "zoneAuto"           // ponto de encontro: sugerir automático
     const val COUPLE_MODE = "coupleMode"       // modalidade padrão com casais
-    const val RELAY_LIMIT_MB = "relayLimitMb"    // limite diário de repasse
 }
