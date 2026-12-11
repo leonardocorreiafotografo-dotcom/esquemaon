@@ -135,12 +135,14 @@ class MeshCrypto(qrKey: String) {
 }
 
 /**
- * Canais do radar por GPS. O mapa é dividido em células de ~400 m; cada aparelho ouve a sua célula e as 8 vizinhas e
- * fala só na sua. O canal é um resumo (com o dia) do número da célula: o servidor sabe em que região cada um está, mas
- * nunca o ponto, e a posição que vai dentro do pacote já sai borrada.
+ * Canais do radar por GPS. O mapa é dividido em células de ~890 m × ~790 m; cada aparelho fala só na sua célula e ouve o
+ * bloco de 2×2 células mais próximo de onde está, o que cobre pelo menos ~395 m em toda direção (alcance máximo + pontos).
+ * São só 4 canais: junto com o lugar e até 4 galeras, cabem com folga no limite de 16 canais do servidor.
+ * O canal é um resumo (com o dia) do número da célula: o servidor sabe em que região cada um está, nunca o ponto, e a
+ * posição que vai dentro do pacote já sai borrada.
  */
 object Cells {
-    const val STEP = 0.004                       // graus: ~445 m norte-sul, ~400 m leste-oeste no Brasil
+    const val STEP = 0.008                       // graus
 
     fun index(lat: Double, lng: Double): Pair<Long, Long> = Math.floor(lat / STEP).toLong() to Math.floor(lng / STEP).toLong()
 
@@ -149,13 +151,12 @@ object Cells {
     /** Canal onde eu falo (minha célula). */
     fun mine(day: Long, lat: Double, lng: Double): String = index(lat, lng).let { (x, y) -> topic(day, x, y) }
 
-    /** Canais que eu ouço: minha célula primeiro, depois as 8 vizinhas. */
+    /** Canais que eu ouço: o bloco 2×2 em volta de mim (sempre inclui a minha célula, que vem primeiro). */
     fun around(day: Long, lat: Double, lng: Double): List<String> {
-        val (x, y) = index(lat, lng)
-        val out = ArrayList<String>(9)
-        out += topic(day, x, y)
-        for (dx in -1L..1L) for (dy in -1L..1L) if (dx != 0L || dy != 0L) out += topic(day, x + dx, y + dy)
-        return out
+        val x0 = Math.floor(lat / STEP - 0.5).toLong(); val y0 = Math.floor(lng / STEP - 0.5).toLong()
+        val all = listOf(x0 to y0, x0 + 1 to y0, x0 to y0 + 1, x0 + 1 to y0 + 1).map { (x, y) -> topic(day, x, y) }
+        val me = mine(day, lat, lng)
+        return listOf(me) + all.filter { it != me }
     }
 
     /** Canal do lugar: resumo da chave do QR (o servidor não chega na chave). */

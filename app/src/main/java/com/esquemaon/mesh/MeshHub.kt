@@ -51,7 +51,7 @@ object MeshHub : Wire, CrewWire {
         radarAlt = listOf(MeshCrypto(Mesh.radarKey(d - 1)), MeshCrypto(Mesh.radarKey(d + 1)))
     }
 
-    /** Canais que ouço agora: as 9 células em volta de mim, o lugar e as galeras. */
+    /** Canais que ouço agora: as 4 células em volta de mim, o lugar e as galeras (nessa ordem: se algum servidor cortar canais, as galeras é que ficam de fora). */
     private fun topics(): List<String> {
         val out = ArrayList<String>()
         where()?.let { (la, lo) -> out += Cells.around(radarDay, la, lo) }

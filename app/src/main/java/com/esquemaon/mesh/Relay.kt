@@ -82,7 +82,7 @@ class Relay(
     }
 
     /** Envia um pacote para todos que ouvem o canal [topic] agora (célula, lugar ou galera). */
-    fun sendTopic(topic: String, bytes: ByteArray, onFail: () -> Unit) = post("$base/v1/topic?g=$topic&p=$pseudo&t=$token", bytes, onFail)
+    fun sendTopic(topic: String, bytes: ByteArray, onFail: () -> Unit) = post("$base/v1/crew?g=$topic&p=$pseudo&t=$token", bytes, onFail)   // /v1/crew = mesmo endpoint de /v1/topic
 
     /** Envia a [to]. Se falhar, chama [onFail] (o Hub guarda e tenta de novo). */
     fun send(to: String, bytes: ByteArray, onFail: () -> Unit) = post("$base/v1/send?to=$to&p=$pseudo&t=$token", bytes, onFail)

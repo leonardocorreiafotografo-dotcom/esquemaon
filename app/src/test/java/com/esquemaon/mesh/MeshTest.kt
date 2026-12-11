@@ -62,12 +62,15 @@ class MeshTest {
         val day = 20_000L
         val a = -27.5954 to -48.5480
         val ouco = Cells.around(day, a.first, a.second)
-        assertEquals(9, ouco.size); assertEquals(9, ouco.toSet().size)
+        assertEquals(4, ouco.size); assertEquals(4, ouco.toSet().size)     // 4 canais: sobra espaço para lugar e galeras
         assertEquals(Cells.mine(day, a.first, a.second), ouco[0])
-        // alguém a ~300 m (norte, leste ou diagonal): eu ouço o canal onde ele fala
-        for ((dn, de) in listOf(300.0 to 0.0, 0.0 to 300.0, -300.0 to -300.0, 200.0 to -250.0)) {
-            val b = Geo.move(a.first, a.second, dn, de)
-            assertTrue(Cells.mine(day, b.first, b.second) in ouco)
+        // em qualquer lugar do mapa, quem está a até 350 m (qualquer direção) fala num canal que eu ouço
+        val rnd = java.util.Random(3)
+        repeat(3000) {
+            val me = (-33.0 + rnd.nextDouble() * 30) to (-73.0 + rnd.nextDouble() * 40)
+            val ang = rnd.nextDouble() * 2 * Math.PI; val d = rnd.nextDouble() * 350.0
+            val other = Geo.move(me.first, me.second, d * Math.cos(ang), d * Math.sin(ang))
+            assertTrue(Cells.mine(day, other.first, other.second) in Cells.around(day, me.first, me.second))
         }
         // a 3 km: não ouço
         val longe = Geo.move(a.first, a.second, 3000.0, 0.0)

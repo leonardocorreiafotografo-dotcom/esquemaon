@@ -16,7 +16,7 @@ Este documento descreve o que o código faz hoje. Se algo aqui divergir do códi
 | Canal | Para quê | O que trafega |
 |---|---|---|
 | **Internet → servidor de repasse** | **Único caminho** de tudo: presença no radar, pedidos de foto, fotos, esquemas, conversa, galera e lugares | Pacotes de 19 bytes de cabeçalho + corpo AES-256-GCM; o servidor não tem as chaves. Lugares: contagens por lugar, sem nome nem foto. Sem internet o app fica parado (mensagens diretas esperam até 2 min numa fila). |
-| **GPS (`ACCESS_FINE_LOCATION`)** | Quem está perto (radar), mapa, "estou indo", entrar em ponto avulso (até 100 m), contagem por lugar | Leitura contínua (~10 s / 5 m). A posição que sai no pacote é **borrada** (desvio fixo + salto de até 20 m a cada envio) e só sai com leitura boa (até 60 m). O servidor só sabe a **região** (célula de ~400 m) de quem ouve/fala. |
+| **GPS (`ACCESS_FINE_LOCATION`)** | Quem está perto (radar), mapa, "estou indo", entrar em ponto avulso (até 100 m), contagem por lugar | Leitura contínua (~10 s / 5 m). A posição que sai no pacote é **borrada** (desvio fixo + salto de até 20 m a cada envio) e só sai com leitura boa (até 60 m). O servidor só sabe a **região** (célula de ~890 m × ~790 m) de quem ouve/fala. |
 | **OpenStreetMap** | Blocos do mapa | Pedidos de imagem do mapa (`tile.openstreetmap.org`). |
 | **GitHub Releases** | "Verificar atualização" (só quando o usuário toca) | Download do APK, instalado só se a assinatura for a mesma do app instalado. |
 
@@ -32,8 +32,9 @@ Só HTTPS (`network_security_config.xml` proíbe texto puro).
 
 ### Radar por GPS (células)
 
-- O mapa é dividido em células de 0,004° (~445 m × ~400 m no Brasil). Canal da célula = `sha256("EO-CELL|v1|<dia>|<ix>|<iy>")[0..8 bytes]`.
-- Cada app **ouve** a sua célula e as 8 vizinhas (9 canais) e **fala** só na sua: quem está a até ~400 m sempre se ouve.
+- O mapa é dividido em células de 0,008° (~890 m × ~790 m no Brasil). Canal da célula = `sha256("EO-CELL|v1|<dia>|<ix>|<iy>")[0..8 bytes]`.
+- Cada app **fala** só na sua célula e **ouve** o bloco 2×2 de células mais próximo da sua posição (4 canais): quem está a
+  até ~395 m, em qualquer direção, sempre se ouve (testado com 3.000 posições aleatórias no Brasil).
 - O Engine filtra pela distância entre as posições borradas: só aparece com foto quem está dentro do menor alcance dos
   dois (50, 100 ou 200 m); até 350 m aparece como ponto. Fora de um lugar, quem não tem posição não aparece.
 - Dentro de um lugar o canal é `sha256("EO-PLACE|v1|<chave do QR>")`: vale para quem leu o QR, sem depender do GPS.
@@ -95,8 +96,12 @@ agem chamando funções do `Session`. Avisos curtos saem num `SharedFlow` e vira
 
 - Debug: chave de debug padrão do Android de cada máquina.
 - Release: **só** com `ESQUEMAON_STORE_FILE`, `ESQUEMAON_STORE_PASSWORD`, `ESQUEMAON_KEY_ALIAS`, `ESQUEMAON_KEY_PASSWORD`
-  (GitHub Secrets no CI, ou `keystore.properties` fora do Git). Sem elas, qualquer tarefa de release falha. Não existe
-  mais chave no repositório.
+  (GitHub Secrets no CI, ou `keystore.properties` fora do Git). Sem elas, qualquer tarefa de release local falha. Não
+  existe chave no código atual.
+- CI no `main` sem Secrets: assina com a **chave antiga** lida do histórico (commit `96ba9dc`, a mesma dos APKs já
+  instalados, por escolha do dono). Ela é pública; para trocar, cadastre os Secrets (quem tem o app precisará reinstalar).
+- Publicação: o CI só publica a Release `latest` quando a versão do código é maior que a publicada **e** o servidor da
+  VPS já aceita a versão (`/v1/topic` responde 403/400, não 404). Confere a cada 3 h e publica sozinho quando der.
 
 ## 9. Testes
 
