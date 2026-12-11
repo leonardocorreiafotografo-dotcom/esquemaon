@@ -14,7 +14,7 @@ const LAT = -27.5954, LNG = -48.548;
 const mv = (n, e) => [LAT + n / 111320, LNG + e / (111320 * Math.cos(LAT * Math.PI / 180))];
 const put = (p, n, e, sg, nick, th) => { const [x, y] = mv(n, e); return r.on(p, { x, y, acc: 10, nick: nick || p.slice(0, 3), thumb: th || JPG, adult: true, r: 100, sg }); };
 const near = (p, n = 0, e = 0) => r.near(p, ...mv(n, e));
-const ids = (l) => l.map((o) => o.id).sort();
+const ids = (l) => l.filter((o) => o.ph).map((o) => o.id).sort();   // só quem aparece com foto
 const like = (p, q) => esq.like(p, q, !!r.entityId(p) && r.sees(p, q));
 const msgs = () => sent.map((m) => m.to + ':' + m.k + ':' + m.id).sort();
 
@@ -38,7 +38,10 @@ const c = near('1eo00000')[0];
 assert.strictEqual(c.w, 'm'); assert.strictEqual(c.a, 27); assert.deepStrictEqual(c.tp, ['cv', 'dc']);
 assert.strictEqual(c.rc, undefined); assert.ok(!c.m);                    // como reconhecer: só depois do esquema
 assert.deepStrictEqual(ids(near('b1a00000', -20, 10)), []);
-assert.ok(!near('d0000000', 5, 5).some((o) => o.id === '1eo00000'));    // app antigo não vê quem usa o sinal
+const dl = near('d0000000', 5, 5).find((o) => o.id === '1eo00000');     // invisível (ou app antigo): vê quem usa o sinal só como ponto
+assert.ok(dl && dl.ph === 0 && !dl.nick && !dl.th && !dl.w);
+const inv = near('1eo00000').find((o) => o.id === 'd0000000');           // e quem está aberto vê o invisível só como ponto
+assert.ok(inv && inv.ph === 0 && !inv.nick && !inv.th);
 
 // interesse em segredo
 assert.deepStrictEqual(like('1eo00000', 'ca000000'), { code: 200, match: false, par: true });

@@ -139,8 +139,24 @@ function createRadar(opts = {}) {
   /** 0 = não sou casal, 1 = casal esperando o par entrar, 2 = casal completo. */
   function coupleState(p) { const t = now(); const e = ppl.get(p); if (!fresh(e, t) || !e.sg || e.sg.w !== 'c') return 0; return entityOf(p, t) ? 2 : 1; }
 
+  /** Pontos sem nome e sem foto: quem está invisível (ou no app antigo). Ninguém sabe quem é; só que tem gente ali. */
+  function dots(p, lat, lng, t, skip, out) {
+    const me = ppl.get(p);
+    for (const [q, e] of ppl) {
+      if (q === p || skip.has(q) || !fresh(e, t)) continue;
+      if (e.sg && e.vis) continue;                                         // quem está aberto aparece com foto (para quem combina)
+      if (meters(lat, lng, e.lat, e.lng) > VIEW_M) continue;
+      const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
+      const o = { id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 };
+      if (me && me.pl && e.pl === me.pl) o.pl = e.pl;                      // no mesmo lugar que eu: o ponto fica dentro dele
+      out.push(o);
+    }
+    return out;
+  }
+
   function nearSg(p, lat, lng, t) {
-    const all = entities(t); const V = entityOf(p, t, all); if (!V) return [];
+    const me = ppl.get(p);
+    const all = entities(t); const V = entityOf(p, t, all); if (!V) return dots(p, lat, lng, t, new Set(), []);
     const out = [];
     for (const E of all) {
       if (E === V || rel.blocked(V.id, E.id)) continue;
@@ -159,9 +175,10 @@ function createRadar(opts = {}) {
         if (esq) o.rc = L.sg.rc;
       }
       if (esq) o.m = 1;
+      if (me.pl && L.pl === me.pl) o.pl = L.pl;                           // no mesmo lugar que eu: desenho dentro dele
       out.push(o);
     }
-    return out;
+    return dots(p, lat, lng, t, new Set(all.flatMap((x) => x.ents.map(([q]) => q))), out);
   }
 
   function near(p, lat, lng) {
@@ -173,7 +190,14 @@ function createRadar(opts = {}) {
       if (q === p) continue;
       if (rel.blocked(p, q)) continue;
       const mine = me && t - me.at <= TTL_MS ? me : null;
-      if (e.sg) continue;                                                  // quem usa o sinal (versão por link) não aparece para o app antigo
+      if (e.sg) {                                                          // quem usa o sinal: para quem está invisível, é só um ponto
+        if (meters(lat, lng, e.lat, e.lng) > VIEW_M) continue;
+        const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
+        const o = { id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 };
+        if (mine && mine.pl && e.pl === mine.pl) o.pl = e.pl;
+        out.push(o);
+        continue;
+      }
       const esq = false;
       const same = !!(mine && e.pl && mine.pl === e.pl);                   // os dois dentro do mesmo lugar: todos se veem
       // fora de um lugar, só dentro do menor alcance entre os dois (quem não está ON vê pontos a até 50 m)
