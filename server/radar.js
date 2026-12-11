@@ -90,7 +90,7 @@ function createRadar(opts = {}) {
       e = { fn: (rnd() * 2 - 1) * FIXED_M, fe: (rnd() * 2 - 1) * FIXED_M, seed: crypto.randomBytes(8).toString('hex') };
       ppl.set(p, e);
     }
-    Object.assign(e, { lat, lng, at: now(), nick, thumb, pl, vis, r, sg, pub: pl === null ? true : o.pub !== false });
+    Object.assign(e, { lat, lng, at: now(), nick, thumb, pl, vis, r, sg, pub: pl === null ? true : sg ? o.pub === true : o.pub !== false });
     return 204;
   }
   function off(p) { ppl.delete(p); return 204; }
@@ -139,13 +139,25 @@ function createRadar(opts = {}) {
   /** 0 = não sou casal, 1 = casal esperando o par entrar, 2 = casal completo. */
   function coupleState(p) { const t = now(); const e = ppl.get(p); if (!fresh(e, t) || !e.sg || e.sg.w !== 'c') return 0; return entityOf(p, t) ? 2 : 1; }
 
+  /**
+   * Regra de dentro e fora (versão por link). Quem está no mesmo lugar sempre se vê.
+   * Quem está dentro de um lugar só vê e só é visto por quem está fora se ligou "ver e ser visto por quem está fora" (pub).
+   * Quem está fora vê os outros de fora, e de dentro só quem ligou isso.
+   */
+  function link(a, b) {
+    if (a.pl && a.pl === b.pl) return true;
+    return (a.pl ? a.pub === true : true) && (b.pl ? b.pub === true : true);
+  }
+  const sameIn = (a, b) => !!(a.pl && a.pl === b.pl);
+
   /** Pontos sem nome e sem foto: quem está invisível (ou no app antigo). Ninguém sabe quem é; só que tem gente ali. */
   function dots(p, lat, lng, t, skip, out) {
     const me = ppl.get(p);
     for (const [q, e] of ppl) {
       if (q === p || skip.has(q) || !fresh(e, t)) continue;
       if (e.sg && e.vis) continue;                                         // quem está aberto aparece com foto (para quem combina)
-      if (meters(lat, lng, e.lat, e.lng) > VIEW_M) continue;
+      if (me && !link(me, e)) continue;
+      if (meters(lat, lng, e.lat, e.lng) > (me && sameIn(me, e) ? 2 * VIEW_M : VIEW_M)) continue;
       const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
       const o = { id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 };
       if (me && me.pl && e.pl === me.pl) o.pl = e.pl;                      // no mesmo lugar que eu: o ponto fica dentro dele
@@ -160,9 +172,10 @@ function createRadar(opts = {}) {
     const out = [];
     for (const E of all) {
       if (E === V || rel.blocked(V.id, E.id)) continue;
-      const L = E.lead; if (meters(lat, lng, L.lat, L.lng) > VIEW_M) continue;
+      const L = E.lead; const esq = rel.matched(V.id, E.id);
+      if (!esq && !link(me, L)) continue;                                  // dentro e fora (quem deu esquema continua se vendo)
+      if (meters(lat, lng, L.lat, L.lng) > (sameIn(me, L) ? 2 * VIEW_M : VIEW_M)) continue;
       if (!fits(V, E)) continue;
-      const esq = rel.matched(V.id, E.id);
       const [bl, bo] = esq ? [L.lat, L.lng] : blurred(L, t); const [ex, ny] = offset(lat, lng, bl, bo);
       const o = { id: E.id, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: L.pl ? 1 : 0, ph: 1, w: typ(E), tp: E.tp, sk: E.sk };
       if (E.kind === 'c') {
@@ -191,7 +204,8 @@ function createRadar(opts = {}) {
       if (rel.blocked(p, q)) continue;
       const mine = me && t - me.at <= TTL_MS ? me : null;
       if (e.sg) {                                                          // quem usa o sinal: para quem está invisível, é só um ponto
-        if (meters(lat, lng, e.lat, e.lng) > VIEW_M) continue;
+        if (mine && !link(mine, e)) continue;
+        if (meters(lat, lng, e.lat, e.lng) > (mine && sameIn(mine, e) ? 2 * VIEW_M : VIEW_M)) continue;
         const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
         const o = { id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 };
         if (mine && mine.pl && e.pl === mine.pl) o.pl = e.pl;
@@ -219,7 +233,7 @@ function createRadar(opts = {}) {
   /** Está no radar agora (para só aceitar interesse em quem existe e combina). */
   function sees(p, q) {
     const t = now(); const all = entities(t); const V = entityOf(p, t, all); const E = all.find((x) => x.id === q);
-    return !!(V && E && V !== E && fits(V, E) && meters(V.lead.lat, V.lead.lng, E.lead.lat, E.lead.lng) <= 2 * VIEW_M);
+    return !!(V && E && V !== E && fits(V, E) && link(ppl.get(p), E.lead) && meters(V.lead.lat, V.lead.lng, E.lead.lat, E.lead.lng) <= 2 * VIEW_M);
   }
   return { on, off, near, tick, count, sees, entityId, members, coupleState, _ppl: ppl, _blurred: blurred };
 }
