@@ -59,6 +59,9 @@
   #map{position:absolute;inset:0;width:100%;height:100%;display:block}
   .mbtns{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:8px}
   .mbtns button{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--tx);font-size:20px;cursor:pointer}
+  .simbtn{position:absolute;right:10px;bottom:10px;border:1px solid var(--line);background:rgba(24,26,32,.75);color:var(--t2);border-radius:999px;padding:6px 10px;font-size:11px;cursor:pointer}
+  .simbtn.on{color:var(--amber);border-color:#4a3b10}
+  .place.sim{background:#2a2110;border:1px solid #6b5214;color:#ffe2a3}
   .mcount{position:absolute;left:10px;bottom:10px;background:rgba(24,26,32,.92);border:1px solid var(--line);border-radius:12px;padding:6px 10px;font-size:12px;color:var(--tx)}
   /* lista */
   .person{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin:10px 0;cursor:pointer}
@@ -82,7 +85,7 @@
   nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:440px;display:flex;background:var(--card);border-top:1px solid var(--line);padding:8px 0 calc(8px + env(safe-area-inset-bottom));z-index:5}
   nav button{flex:1;background:none;border:0;color:var(--t2);font-size:12px;cursor:pointer;padding:4px;position:relative} nav button.sel{color:var(--on)} nav button span{display:block;font-size:20px}
   nav em{position:absolute;top:0;left:55%;background:var(--bad);color:#fff;font-style:normal;font-size:11px;border-radius:999px;padding:0 6px}
-  .toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--elev);border:1px solid var(--line);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;display:none;z-index:20;max-width:90%;text-align:center}
+  .toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--elev);border:1px solid var(--line);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;display:none;z-index:20;max-width:90%;text-align:center;pointer-events:none}
   .hide{display:none!important}
 </style>
 </head>
@@ -95,6 +98,7 @@
       <canvas id="map"></canvas>
       <div class="mbtns"><button id="zin" aria-label="Aproximar">＋</button><button id="zout" aria-label="Afastar">－</button><button id="zme" aria-label="Voltar para mim">◎</button></div>
       <div class="mcount" id="mcount"></div>
+      <button class="simbtn" id="simBtn">▶ simular</button>
     </div>
     <div id="view"></div>
   </main>
@@ -157,7 +161,7 @@ const S = {
   tab: 'here', mode: store.get('mode', 'map'),
   loc: null, acc: 1e9, locErr: '', people: new Map(), dots: 0, likes: new Set(), matches: new Set(), par: new Set(),
   lastOn: 0, onAt: null, ck: '', cp: 0, eid: null, invite, online: true, onErr: '', unread: 0, sheetFor: null, sheetMatch: false,
-  places: [], inPlace: store.get('inPlace', null), skipPlace: '', placesAt: 0, hereAt: 0, zoom: 0, pan: [0, 0],
+  places: [], areas: [], placesR: 0, sim: null, inPlace: store.get('inPlace', null), skipPlace: '', placesAt: 0, hereAt: 0, zoom: 0, pan: [0, 0],
 };
 const open = () => S.tonight.signal === 'y';
 
@@ -204,9 +208,15 @@ const offM = (a, b) => [(b[1] - a[1]) * 111320 * Math.cos((a[0] + b[0]) / 2 * Ma
 // ---------------------------------------------------------------- lugares: entrar com um toque e ficar DENTRO
 async function pollPlaces() {
   if (!S.loc) return;
-  const r = await api('GET', `/v1/places?lat=${S.loc[0]}&lng=${S.loc[1]}&r=1`);
-  if (r && r.ok) S.places = (await r.json()).filter((o) => o.k !== 'a').map((o) => ({ id: o.id, name: o.n || 'Lugar', lat: o.lat, lng: o.lng, lvl: o.lvl || 0, inn: o.in || 0, go: o.go || 0, w: o.w || 40, h: o.h || 28 }));
+  const rk = needR();
+  const r = await api('GET', `/v1/places?lat=${S.loc[0]}&lng=${S.loc[1]}&r=${rk}`);
+  if (r && r.ok) {
+    const all = (await r.json()).map((o) => ({ id: o.id, k: o.k, name: o.n || 'Lugar', lat: o.lat, lng: o.lng, lvl: o.lvl || 0, inn: o.in || 0, go: o.go || 0, w: o.w || 40, h: o.h || 28 }));
+    S.places = all.filter((o) => o.k !== 'a'); S.areas = all.filter((o) => o.k === 'a'); S.placesR = rk;
+  }
 }
+/** Até onde buscar lugares (km): o que cabe no mapa com o zoom de agora, de 1 a 8 km. */
+function needR() { const pp = W ? scale() : 1; const view = Math.hypot(W || 400, H || 600) / 2 / pp; return Math.min(8, Math.max(1, Math.ceil(view * 1.3 / 1000))); }
 /** O lugar em que o GPS diz que estou (dentro do retângulo, com folga de 15 m), o mais próximo. */
 function placeHere() {
   if (!S.loc) return null; let best = null, bd = 1e9;
@@ -222,6 +232,7 @@ async function here(id, s) {
   return r ? r.status : 0;
 }
 async function enterPlace(p) {
+  if (S.sim) { S.inPlace = { id: p.id, name: p.name, lat: p.lat, lng: p.lng, w: p.w, h: p.h }; S.zoom = 0; S.pan = [0, 0]; vibrate(60); toast('Você entrou em ' + p.name + '. Agora você aparece aqui dentro.'); closeSheet(); return; }
   const st = await here(p.id, 'in');
   if (st === 409) { toast('Chegue mais perto: para entrar, é preciso estar no lugar.'); return; }
   if (st !== 204) { toast('Não deu para entrar agora. Tente de novo.'); return; }
@@ -231,6 +242,7 @@ async function enterPlace(p) {
 }
 async function leavePlace(auto) {
   const ip = S.inPlace; if (!ip) return;
+  if (S.sim) { S.inPlace = null; S.skipPlace = ip.id; S.zoom = 0; S.pan = [0, 0]; toast('Você saiu do lugar.'); closeSheet(); return; }
   S.inPlace = null; store.set('inPlace', null); S.skipPlace = ip.id; S.lastOn = 0; S.zoom = 0; S.pan = [0, 0];
   await here(ip.id, 'out');
   toast(auto ? 'Você saiu de ' + ip.name + '.' : 'Você saiu do lugar.'); closeSheet();
@@ -267,8 +279,9 @@ async function beOn() {
 async function tick() {
   try {
     if (S.step !== 'app' || document.visibilityState !== 'visible' || !S.loc) return;
+    if (S.sim) { simStep(); return; }
     const now = Date.now();
-    if (!S.placesAt || now - S.placesAt > 30_000) { S.placesAt = now; await pollPlaces(); }
+    if (!S.placesAt || now - S.placesAt > 30_000 || needR() > S.placesR) { S.placesAt = now; await pollPlaces(); }
     if (S.inPlace) {
       if (meters(S.loc, [S.inPlace.lat, S.inPlace.lng]) > 150) await leavePlace(true);
       else if (now - S.hereAt > 60_000) { S.hereAt = now; if (await here(S.inPlace.id, 'in') === 409) await leavePlace(true); }
@@ -297,6 +310,7 @@ function listen() {
   es.onmessage = (ev) => {
     let o; try { o = JSON.parse(decodeURIComponent(escape(atob(ev.data)))); } catch (_) { return; }
     if (!o || typeof o.k !== 'string' || !/^[0-9a-f]{8}$/.test(o.id || '')) return;
+    if (S.sim) { if (o.k === 'esq') { S.sim.real.matches.add(o.id); S.sim.real.likes.add(o.id); vibrate([80, 60, 160]); toast('Deu esquema DE VERDADE! Saia da simulação para ver.'); } return; }
     const p = S.people.get(o.id); const nick = p ? p.nick : 'Seu esquema';
     if (o.k === 'esq') { S.matches.add(o.id); S.likes.add(o.id); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(o.id); render(); }
     if (o.k === 'par') { S.par.add(o.id); vibrate(60); toast('Seu par curtiu ' + nick + '. Veja e marque também, se topar: o esquema do casal só vale com o sim dos dois.'); render(); }
@@ -367,7 +381,7 @@ function photo(im, x, y, r, ring, rw) {
 function scale() {
   const base = (Math.min(W, H) / 2 - 28) / 100; const ip = S.inPlace;
   const fit = ip ? Math.min((W - 70) / ip.w, (H - 130) / ip.h) / base : 1.25;
-  return base * Math.max(0.6, Math.min(14, (S.zoom || 1) * fit));
+  return base * Math.max(0.02, Math.min(16, (S.zoom || 1) * fit));
 }
 let hits = []; let last = 0;
 function frame(now) {
@@ -385,10 +399,14 @@ function frame(now) {
   if (gs > 8) { for (let x = ((X(0) % gs) + gs) % gs; x < W; x += gs) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); } for (let y = ((Y(0) % gs) + gs) % gs; y < H; y += gs) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); } }
   const g = ctx.createRadialGradient(X(0), Y(0), 10, X(0), Y(0), 110 * pp); g.addColorStop(0, open() ? 'rgba(0,230,118,0.08)' : 'rgba(255,179,0,0.06)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  if (!ip) {
-    ctx.setLineDash([6, 6]); ctx.lineWidth = 1;
-    for (const m of [50, 100]) { ctx.strokeStyle = m === 100 ? 'rgba(0,230,118,0.45)' : 'rgba(156,163,175,0.22)'; ctx.beginPath(); ctx.arc(X(0), Y(0), m * pp, 0, 7); ctx.stroke(); }
-    ctx.setLineDash([]); ctx.fillStyle = 'rgba(0,230,118,0.8)'; ctx.font = '11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic'; ctx.fillText('100 m', X(0), Y(100) - 6);
+  if (!ip || (S.zoom || 1) < 0.7) {
+    // anéis de distância que acompanham o zoom (25 m ... 5 km); o de 100 m (alcance das fotos) fica sempre em verde
+    const step = [25, 50, 100, 250, 500, 1000, 2000, 5000].find((m) => m * pp >= Math.min(W, H) / 5) || 5000;
+    const fmt = (m) => (m >= 1000 ? (m / 1000).toString().replace('.', ',') + ' km' : m + ' m');
+    ctx.setLineDash([6, 6]); ctx.lineWidth = 1; ctx.font = '11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    for (let i = 1; i <= 3; i++) { const m = step * i; if (m === 100) continue; ctx.strokeStyle = 'rgba(156,163,175,0.22)'; ctx.beginPath(); ctx.arc(X(0), Y(0), m * pp, 0, 7); ctx.stroke(); ctx.fillStyle = 'rgba(156,163,175,0.75)'; if (m * pp < Math.max(W, H)) ctx.fillText(fmt(m), X(0), Y(m) - 5); }
+    if (100 * pp > 10) { ctx.strokeStyle = 'rgba(0,230,118,0.45)'; ctx.beginPath(); ctx.arc(X(0), Y(0), 100 * pp, 0, 7); ctx.stroke(); ctx.fillStyle = 'rgba(0,230,118,0.85)'; if (100 * pp > 40) ctx.fillText('100 m', X(0), Y(100) - 5); }
+    ctx.setLineDash([]);
     const sw = (((t % 4) / 4) * 100) * pp; ctx.strokeStyle = `rgba(0,230,118,${0.35 * (1 - (t % 4) / 4)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(X(0), Y(0), sw, 0, 7); ctx.stroke();   // onda do radar
   }
   hits = [];
@@ -399,7 +417,8 @@ function frame(now) {
     if (!S.loc) break;
     const [e, n] = offM(S.loc, [p.lat, p.lng]); const hw = p.w / 2 * pp, hh = p.h / 2 * pp; const x = X(e) - hw, y = Y(n) - hh;
     const mine = ip && ip.id === p.id; if (mine) rect = { e, n, hw: p.w / 2, hh: p.h / 2 };
-    if (x > W || y > H || x + 2 * hw < 0 || y + 2 * hh < 0) continue;
+    if (x > W + 40 || y > H + 40 || x + 2 * hw < -40 || y + 2 * hh < -40) continue;
+    if (Math.min(hw, hh) < (mine ? 45 : 9)) { bubble(p, X(e), Y(n), t, mine); continue; }
     const tint = mine ? '#00E676' : PUB;
     if ((p.inn + p.go) >= 10 && !mine) { const pu = (t % 1.6) / 1.6; ctx.strokeStyle = `rgba(255,179,0,${(1 - pu) * 0.6})`; ctx.lineWidth = 2.5; rr(x - pu * 10, y - pu * 10, 2 * hw + pu * 20, 2 * hh + pu * 20, 8); ctx.stroke(); }
     ctx.fillStyle = '#18242F'; rr(x, y, 2 * hw, 2 * hh, 7); ctx.fill();
@@ -422,9 +441,10 @@ function frame(now) {
     else if (p.lvl > 0) { ctx.font = '12px system-ui'; ctx.fillStyle = '#F4F4F6'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(p.lvl === 2 ? (p.inn + p.go) + ' pessoas' : 'Poucas pessoas', X(e), y + 2 * hh + 5); }
     hits.push({ kind: 'place', p, x0: x, y0: y, x1: x + 2 * hw, y1: y + 2 * hh });
   }
+  for (const a of S.areas) { if (!S.loc) break; const [e, n] = offM(S.loc, [a.lat, a.lng]); const bx = X(e), by = Y(n); if (bx > -40 && by > -40 && bx < W + 40 && by < H + 40) bubble(a, bx, by, t); }
   // quem está no mesmo lugar que eu fica dentro do retângulo (acima da faixa do nome)
   const inside = (e, n) => {
-    if (!rect) return [e, n]; const m = 30 / pp, foot = 62 / pp;
+    if (!rect || Math.min(rect.hw, rect.hh) * pp < 45) return [e, n]; const m = 30 / pp, foot = 62 / pp;
     return [Math.max(rect.e - rect.hw + m, Math.min(rect.e + rect.hw - m, e)), Math.max(rect.n - rect.hh + foot, Math.min(rect.n + rect.hh - 26 / pp, n))];
   };
   // pessoas e pontos: andam até a posição nova e balançam de leve, como gente andando
@@ -443,15 +463,17 @@ function frame(now) {
     ctx.globalAlpha = L.x.a * 0.9; ctx.fillStyle = '#9CA3AF'; ctx.beginPath(); ctx.arc(L.sx, L.sy, 5.5, 0, 7); ctx.fill();
     ctx.strokeStyle = 'rgba(244,244,246,0.55)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1;
   }
-  const r = Math.max(15, Math.min(26, 10 + pp * 1.1));
+  const r = pp < 0.5 ? 7 : pp < 1.2 ? 11 : Math.max(15, Math.min(26, 10 + pp * 1.1));
   for (const L of live) if (L.x.d.ph) {
     const d = L.x.d; const p = S.people.get(d.id) || d; ctx.globalAlpha = L.x.a;
     const esq = S.matches.has(d.id) || d.m; const col = esq ? pairColor(S.eid || P, d.id) : S.likes.has(d.id) ? '#B388FF' : PUB;
     if (esq) { const pu = (t % 1.4) / 1.4; ctx.strokeStyle = col; ctx.globalAlpha = L.x.a * (1 - pu); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(L.sx, L.sy, r + 4 + pu * 18, 0, 7); ctx.stroke(); ctx.globalAlpha = L.x.a; }
     if (p.th2) { photo(img(p.th2), L.sx + r * 0.5, L.sy + r * 0.15, r * 0.85, col, 2.5); photo(img(p.th), L.sx - r * 0.45, L.sy - r * 0.1, r * 0.85, col, 2.5); }
     else photo(img(p.th), L.sx, L.sy, r, col, esq ? 3.5 : 2.5);
-    ctx.font = (esq ? '700 ' : '600 ') + '11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3; ctx.strokeStyle = '#0D0E12';
-    const lb = (p.nick || '') + (esq ? ' 💜' : ''); ctx.strokeText(lb, L.sx, L.sy + r + 3); ctx.fillStyle = '#F4F4F6'; ctx.fillText(lb, L.sx, L.sy + r + 3);
+    if (r >= 11 || esq) {
+      ctx.font = (esq ? '700 ' : '600 ') + '11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3; ctx.strokeStyle = '#0D0E12';
+      const lb = (p.nick || '') + (esq ? ' 💜' : ''); ctx.strokeText(lb, L.sx, L.sy + r + 3); ctx.fillStyle = '#F4F4F6'; ctx.fillText(lb, L.sx, L.sy + r + 3);
+    }
     ctx.globalAlpha = 1;
     hits.push({ kind: 'person', id: d.id, x: L.sx, y: L.sy, r: r + 6 });
   }
@@ -467,16 +489,38 @@ function frame(now) {
     pillText((S.prof.nick || 'Você') + ' · invisível', mx, my + 14, '#FFB300', '#0D0E12');
   }
   hits.push({ kind: 'me', x: mx, y: my, r: r + 8 });
-  const txt = (open() ? S.people.size + (S.people.size === 1 ? ' pessoa combina' : ' combinam com você') : 'Invisível: você vê só pontos') + (S.dots ? ' · ' + S.dots + ' ponto' + (S.dots > 1 ? 's' : '') : '');
+  { const view = Math.min(W, H) / 2 / pp; const lb = 'raio ~' + (view >= 1000 ? (view / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(view) + ' m'); ctx.font = '600 11px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = 'rgba(156,163,175,0.9)'; ctx.fillText(lb, 14, 14); }
+  const txt = (S.sim ? '🎬 ' : '') + (open() ? S.people.size + (S.people.size === 1 ? ' pessoa combina' : ' combinam com você') : 'Invisível: você vê só pontos') + (S.dots ? ' · ' + S.dots + ' ponto' + (S.dots > 1 ? 's' : '') : '');
   const mc = $('#mcount'); if (mc.textContent !== txt) mc.textContent = txt;
 }
+/** Aglomeração vista de longe: bolha que pulsa, maior quanto mais gente; laranja a partir de 10 pessoas. */
+function bubble(p, x, y, t, mine) {
+  const c = p.lvl === 2 ? (p.inn || 0) + (p.go || 0) : p.lvl === 1 ? 5 : 0;
+  const R = Math.max(mine ? 12 : 0, c ? Math.min(34, 8 + Math.sqrt(c) * 2.6) : 5); const hot = c >= 10 && !mine; const col = mine ? '0,230,118' : hot ? '255,179,0' : '46,204,113';
+  if (c) { const pu = ((t + h01(p.id) * 2) % 2) / 2; ctx.strokeStyle = `rgba(${col},${0.55 * (1 - pu)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, R + pu * 16, 0, 7); ctx.stroke(); }
+  const g = ctx.createRadialGradient(x, y, 1, x, y, R); g.addColorStop(0, `rgba(${col},0.75)`); g.addColorStop(1, `rgba(${col},0.18)`);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); ctx.strokeStyle = `rgba(${col},0.9)`; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.textAlign = 'center';
+  if (c >= 10) { ctx.font = '700 12px system-ui'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#0D0E12'; ctx.fillText(String(c), x, y + 0.5); }
+  if (mine) { ctx.font = '700 11px system-ui'; ctx.textBaseline = 'top'; ctx.lineWidth = 3; ctx.strokeStyle = '#0D0E12'; ctx.strokeText('✓ ' + p.name, x, y + R + 3); ctx.fillStyle = '#00E676'; ctx.fillText('✓ ' + p.name, x, y + R + 3); }
+  else if (c >= 4 || R > 10) { ctx.font = '600 11px system-ui'; ctx.textBaseline = 'top'; ctx.lineWidth = 3; ctx.strokeStyle = '#0D0E12'; ctx.strokeText(p.name, x, y + R + 3); ctx.fillStyle = '#F4F4F6'; ctx.fillText(p.name, x, y + R + 3); }
+  hits.push({ kind: 'place', p, x0: x - R - 6, y0: y - R - 6, x1: x + R + 6, y1: y + R + 6 });
+}
 requestAnimationFrame(frame);
+// pinça (dois dedos) e roda do mouse: zoom de ~10 m até ~3 km
+const ptrs = new Map(); let pinch = null;
+const setZoom = (z) => { S.zoom = Math.max(0.03, Math.min(8, z)); };
+cv.addEventListener('wheel', (e) => { e.preventDefault(); setZoom((S.zoom || 1) * Math.exp(-e.deltaY / 300)); }, { passive: false });
+cv.addEventListener('pointerdown', (e) => { ptrs.set(e.pointerId, [e.clientX, e.clientY]); if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), z: S.zoom || 1 }; drag = null; } });
+cv.addEventListener('pointermove', (e) => { if (!ptrs.has(e.pointerId)) return; ptrs.set(e.pointerId, [e.clientX, e.clientY]); if (pinch && ptrs.size === 2) { const [a, b] = [...ptrs.values()]; setZoom(pinch.z * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d); } });
+const ptrUp = (e) => { ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null; };
+cv.addEventListener('pointerup', ptrUp); cv.addEventListener('pointercancel', ptrUp);
 // toques no mapa: pessoa, lugar, eu; arrastar para olhar em volta
 let drag = null;
-cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: false, pan: S.pan.slice() }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointerdown', (e) => { if (ptrs.size > 1) return; drag = { x: e.clientX, y: e.clientY, moved: false, pan: S.pan.slice() }; cv.setPointerCapture(e.pointerId); });
 cv.addEventListener('pointermove', (e) => {
-  if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.hypot(dx, dy) > 8) drag.moved = true;
-  if (drag.moved) { const pp = scale(); S.pan = [drag.pan[0] - dx / pp, drag.pan[1] + dy / pp]; const d = Math.hypot(...S.pan); if (d > 200) S.pan = S.pan.map((v) => v * 200 / d); }
+  if (!drag || pinch) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.hypot(dx, dy) > 8) drag.moved = true;
+  if (drag.moved) { const pp = scale(); S.pan = [drag.pan[0] - dx / pp, drag.pan[1] + dy / pp]; const lim = Math.max(200, Math.min(W, H) / pp); const d = Math.hypot(...S.pan); if (d > lim) S.pan = S.pan.map((v) => v * lim / d); }
 });
 cv.addEventListener('pointerup', (e) => {
   const d = drag; drag = null; if (!d || d.moved) return;
@@ -486,9 +530,96 @@ cv.addEventListener('pointerup', (e) => {
   if (hits.some((h) => h.kind === 'me' && Math.hypot(h.x - x, h.y - y) <= h.r)) { S.tab = 'me'; selTab(); render(); return; }
   const pl = hits.find((h) => h.kind === 'place' && x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1); if (pl) return openPlace(pl.p);
 });
-$('#zin').onclick = () => { S.zoom = Math.min(6, (S.zoom || 1) * 1.4); };
-$('#zout').onclick = () => { S.zoom = Math.max(0.5, (S.zoom || 1) / 1.4); };
+$('#zin').onclick = () => setZoom((S.zoom || 1) * 1.6);
+$('#zout').onclick = () => setZoom((S.zoom || 1) / 1.6);
+$('#simBtn').onclick = () => (S.sim ? simStop() : simStart());
 $('#zme').onclick = () => { S.zoom = 0; S.pan = [0, 0]; };
+
+
+// ================================================================ SIMULAÇÃO (só neste celular: nada vai para o servidor)
+// Rostos realistas gerados por IA (SFHQ, licença MIT): nenhuma dessas pessoas existe.
+const SIMN = { m: ['Camila', 'Juliana', 'Bia', 'Larissa', 'Fernanda', 'Mari', 'Paula', 'Carol', 'Renata', 'Lívia', 'Tati', 'Gabi', 'Luana'], h: ['Rafael', 'Diego', 'Bruno', 'Thiago', 'Marcos', 'Pedro', 'Lucas', 'André', 'Felipe', 'Caio', 'Gustavo', 'Vitor'] };
+const SIMRC = ['vestido vermelho', 'camisa branca', 'jaqueta jeans', 'blusa preta', 'boné azul', 'camisa xadrez', 'vestido verde', 'óculos redondos', 'regata amarela', 'camiseta do Brasil'];
+const SIMPL = [   // [id, nome, leste m, norte m, largura, altura, pessoas]
+  ['5100000000b1', 'Bar da Esquina', 6, 4, 30, 22, 9], ['5100000000b2', 'Pizzaria Bella', 58, -38, 22, 16, 5], ['5100000000b3', 'Festa na Rua 7', -640, 380, 44, 30, 124],
+  ['5100000000b4', 'Shopping Center', 920, -700, 120, 80, 86], ['5100000000b5', 'Mercado Central', -320, -540, 60, 40, 22], ['5100000000b6', 'Boteco do Zé', 260, 140, 20, 14, 14],
+];
+const SIMAR = [['5100000000a1', 'Praça da Matriz', 430, 270, 48], ['5100000000a2', 'Orla', 1700, 950, 31], ['5100000000a3', 'Feira', -1500, -300, 17]];
+let simFaces = null;
+function simLL(e, n) { const a = S.sim.loc; return [a[0] + n / 111320, a[1] + e / (111320 * Math.cos(a[0] * Math.PI / 180))]; }
+async function simStart() {
+  if (S.sim) return;
+  if (!simFaces) { try { simFaces = (await (await fetch('sim.json')).json()).f; } catch (_) { return toast('Não consegui baixar a simulação agora.'); } }
+  const fake = !S.loc; const loc = S.loc || [-23.5613, -46.6565]; if (fake) { S.loc = loc; S.acc = 10; }
+  S.sim = { loc, fake, ppl: [], real: { people: S.people, likes: S.likes, matches: S.matches, par: S.par, places: S.places, areas: S.areas, inPlace: S.inPlace, dots: S.dots, skip: S.skipPlace } };
+  S.people = new Map(); S.likes = new Set(); S.matches = new Set(); S.par = new Set(); S.inPlace = null; S.skipPlace = ''; objs.clear();
+  simPlaces();                                                       // lugares e aglomerações em volta de onde você está
+  // quem aparece: só quem combina com o que você quer conhecer (como de verdade)
+  const sk = S.prof.sk.length ? S.prof.sk : ['m', 'h'];
+  let fm = simFaces.filter((f) => f.g === 'm'), fh = simFaces.filter((f) => f.g === 'h');
+  const pick = (arr) => arr.splice(Math.floor(Math.random() * arr.length), 1)[0];
+  const ppl = []; let k = 0;
+  const add = (w, face, face2) => {
+    const i = k++; const bar = i % 2 === 0;                          // metade dentro do Bar da Esquina, metade andando por perto
+    const home = bar ? [6 + (Math.random() - 0.5) * 24, 4 + (Math.random() - 0.5) * 14] : [(Math.random() - 0.5) * 150, (Math.random() - 0.5) * 150];
+    const nick = w === 'c' ? 'Lu & Dani' : SIMN[w][i % SIMN[w].length];
+    ppl.push({ id: (0x51000000 + i).toString(16), w, nick, a: 22 + Math.floor(Math.random() * 16), th: face.p, th2: face2 && face2.p, tp: [['cv'], ['cv', 'dc'], ['dc', 'fc'], ['cv', 'sr'], ['cv', 'am']][i % 5],
+      rc: SIMRC[i % SIMRC.length], bar, home, pos: home.slice(), wl: Math.random() < 0.6,
+      mb: w === 'c' ? [{ g: 'm', a: 29, rl: ['h', 'm'] }, { g: 'h', a: 32, rl: ['m'] }] : undefined, sk: w === 'c' ? ['m'] : undefined });
+  };
+  const want = { m: sk.includes('m'), h: sk.includes('h') || sk.includes('o'), c: sk.includes('c') };
+  if (!want.m && !want.h && !want.c) want.m = want.h = true;
+  const per = want.m && want.h ? 6 : 11;
+  if (want.m) for (let i = 0; i < per && fm.length > 1; i++) add('m', pick(fm));
+  if (want.h) for (let i = 0; i < per && fh.length > 1; i++) add('h', pick(fh));
+  if (want.c && fm.length && fh.length) add('c', pick(fm), pick(fh));
+  for (let i = 0; i < 7; i++) { const bar = i < 4; const home = bar ? [6 + (Math.random() - 0.5) * 24, 4 + (Math.random() - 0.5) * 14] : [(Math.random() - 0.5) * 160, (Math.random() - 0.5) * 160]; ppl.push({ id: (0x5100f000 + i).toString(16), dot: true, bar, home, pos: home.slice() }); }
+  S.sim.ppl = ppl; S.zoom = 0; S.pan = [0, 0]; S.mode = 'map'; S.tab = 'here'; selTab();
+  $('#simBtn').textContent = '■ parar'; $('#simBtn').classList.add('on');
+  toast('Simulação: pessoas fictícias. Tem um bar aqui do lado: toque em Entrar.');
+  simStep(); render();
+}
+function simPlaces() {
+  S.places = SIMPL.map(([id, name, e, n, w, h, c]) => { const [lat, lng] = simLL(e, n); return { id, name, lat, lng, w, h, inn: c, go: 0, lvl: c >= 10 ? 2 : c ? 1 : 0 }; });
+  S.areas = SIMAR.map(([id, name, e, n, c]) => { const [lat, lng] = simLL(e, n); return { id, k: 'a', name, lat, lng, inn: c, go: 0, lvl: 2 }; });
+}
+function simStop() {
+  if (!S.sim) return; const R = S.sim.real;
+  Object.assign(S, { people: R.people, likes: R.likes, matches: R.matches, par: R.par, places: R.places, areas: R.areas, inPlace: R.inPlace, dots: R.dots, skipPlace: R.skip });
+  if (S.sim.fake && S.loc === S.sim.loc) S.loc = null;
+  S.sim = null; objs.clear(); S.zoom = 0; S.pan = [0, 0]; S.placesAt = 0; S.lastOn = 0;
+  $('#simBtn').textContent = '▶ simular'; $('#simBtn').classList.remove('on'); closeSheet(); toast('Simulação encerrada.');
+  clearTimeout(tick.h); tick();
+}
+/** A cada 3 s: cada pessoa às vezes escolhe outro canto para ir (dentro do bar, fica no bar); quem está indo até você chega perto. */
+function simStep() {
+  const sm = S.sim; if (!sm) return;
+  if (meters(sm.loc, S.loc) > 300) { sm.loc = S.loc; sm.fake = false; S.inPlace = null; simPlaces(); objs.clear(); }   // o GPS de verdade chegou: a simulação vem para onde você está
+  const me = offM(sm.loc, S.loc); const ip = S.inPlace; const list = []; const people = new Map(); let dots = 0;
+  for (const q of sm.ppl) {
+    if (q.toMe) q.pos = [me[0] + (q.pos[0] - me[0]) * 0.55, me[1] + (q.pos[1] - me[1]) * 0.55];
+    else if (Math.random() < 0.4) { const sp = q.bar ? [11, 6] : [22, 22]; q.pos = [Math.max(q.home[0] - sp[0], Math.min(q.home[0] + sp[0], q.home[0] + (Math.random() - 0.5) * 2 * sp[0])), Math.max(q.home[1] - sp[1], Math.min(q.home[1] + sp[1], q.home[1] + (Math.random() - 0.5) * 2 * sp[1]))]; }
+    const e = q.pos[0] - me[0], n = q.pos[1] - me[1];
+    if (Math.hypot(e, n) > 100) continue;
+    const pl = q.bar && ip && ip.id === SIMPL[0][0] ? ip.id : undefined;
+    if (q.dot || !open()) { list.push({ id: q.id, e, n, ph: 0, pl }); dots++; continue; }
+    const o = { id: q.id, e, n, ph: 1, w: q.w, nick: q.nick, a: q.a, th: q.th, th2: q.th2, tp: q.tp, sk: q.sk, mb: q.mb, pl };
+    if (S.matches.has(q.id)) { o.m = 1; o.rc = q.rc; }
+    list.push(o); people.set(q.id, o);
+  }
+  S.people = people; S.dots = dots; mapUpdate(list);
+}
+function simLike(id) {
+  S.likes.add(id); const q = S.sim.ppl.find((x) => x.id === id);
+  toast('Interesse marcado. Só você sabe. Se for dos dois, avisamos.');
+  if (q && q.wl) setTimeout(() => { if (!S.sim || !S.likes.has(id)) return; S.matches.add(id); simStep(); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(id); render(); }, 2500 + Math.random() * 3000);
+}
+function simAct(id, a) {
+  const q = S.sim && S.sim.ppl.find((x) => x.id === id); if (!q) return;
+  if (a === 'come') { q.toMe = true; setTimeout(() => { if (S.sim) toast(q.nick + ' está indo até você 💜'); }, 2000); setTimeout(() => { if (S.sim) toast(q.nick + ' diz: cheguei!'); }, 9000); }
+  if (a === 'going') setTimeout(() => { if (S.sim) toast(q.nick + ' viu que você está indo. Esperando você 💜'); }, 2500);
+  if (a === 'bye') q.wl = false;
+}
 
 // ---------------------------------------------------------------- telas
 function chips(map, sel, key, multi = true) {
@@ -512,11 +643,11 @@ function renderTop() {
   const pill = $('#pill');
   pill.className = 'pill ' + (open() ? 'open' : 'inv') + (S.step !== 'app' ? ' hide' : ''); pill.textContent = open() ? '💜 Aberto(a)' : '👻 Invisível';
   if (S.step !== 'app' || S.tab !== 'here') { top.innerHTML = ''; return; }
-  let h = statusLine();
+  let h = S.sim ? '<div class="place sim"><span style="font-size:20px">🎬</span><div class="sp"><b style="color:#ffe2a3">Simulação</b><div class="mini" style="margin:0;color:#e6c98a">Pessoas fictícias (rostos gerados por IA). Nada sai deste celular.</div></div><button class="out" id="simOff" style="color:#ffe2a3;border-color:#6b5214">Sair</button></div>' : statusLine();
   const ip = S.inPlace; const cand = !ip ? placeHere() : null;
   if (ip) h += `<div class="place in"><span style="font-size:20px">📍</span><div class="sp"><b>Você está dentro: ${esc(ip.name)}</b><div class="mini" style="color:#9fe7bf;margin:0">${open() ? 'Aparece aqui dentro, com foto, para quem combina.' : 'Aqui dentro você é um ponto sem nome.'}</div></div><button class="out" id="leavePl">Sair</button></div>`;
   else if (cand && S.skipPlace !== cand.id) h += `<div class="place ask"><span style="font-size:20px">📍</span><div class="sp"><b>Você está em ${esc(cand.name)}?</b><div class="mini" style="margin:0">Entre para aparecer aqui dentro.</div></div><button class="go" id="enterPl">Entrar</button><button class="x" id="skipPl" aria-label="Não estou">✕</button></div>`;
-  else if (S.loc && !cand && S.placesAt) h += `<div class="place new"><span style="font-size:20px">📍</span><div class="sp"><b>Está num bar, festa ou praça?</b><div class="mini" style="margin:0">Marque o lugar e entre nele.</div></div><button class="mk" id="markPl">Marcar</button></div>`;
+  else if (S.loc && !cand && S.placesAt && !S.sim) h += `<div class="place new"><span style="font-size:20px">📍</span><div class="sp"><b>Está num bar, festa ou praça?</b><div class="mini" style="margin:0">Marque o lugar e entre nele.</div></div><button class="mk" id="markPl">Marcar</button></div>`;
   h += `<div class="seg"><button id="mMap" class="${S.mode === 'map' ? 'sel' : ''}">◎ Mapa</button><button id="mList" class="${S.mode === 'list' ? 'sel' : ''}">☰ Lista</button></div>`;
   const mt = [...S.people.values()].filter((p) => S.matches.has(p.id));
   h += mt.map((p) => `<div class="near" data-m="${p.id}">💜 <b>${esc(p.nick)}</b> a ~${dist(p)} m${p.rc ? ' · ' + esc(p.rc) : ''}</div>`).join('');
@@ -526,12 +657,14 @@ function renderTop() {
   const sk = $('#skipPl'); if (sk) sk.onclick = () => { S.skipPlace = cand.id; renderTop(); };
   const lv = $('#leavePl'); if (lv) lv.onclick = () => leavePlace(false);
   const mk = $('#markPl'); if (mk) mk.onclick = markPlace;
+  const so = $('#simOff'); if (so) so.onclick = simStop;
   $('#mMap').onclick = () => { S.mode = 'map'; store.set('mode', 'map'); render(); };
   $('#mList').onclick = () => { S.mode = 'list'; store.set('mode', 'list'); render(); };
   top.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => showMatch(b.dataset.m));
   const iv2 = $('#invite2'); if (iv2) iv2.onclick = shareInvite;
 }
 function statusLine() {
+  if (S.sim) return '';
   if (S.locErr === 'perm') return '<div class="warn">📍 Permita a localização para este site (no cadeado ao lado do endereço, ou em Ajustes › Safari › Localização). Sem ela, ninguém aparece.</div>';
   if (S.locErr) return `<div class="warn">📍 ${esc(S.locErr)}</div>`;
   if (!S.loc) return '<div class="warn soft">📍 Procurando sua localização…</div>';
@@ -589,12 +722,12 @@ function renderApp(v) {
   if (S.tab === 'here') {
     if (S.mode === 'map') {
       const h = !open() ? '<p class="mini center">👻 Invisível: você é o ponto laranja. Toque em <b>👻 Invisível</b> lá em cima para aparecer com foto.</p>'
-        : !list.length && S.loc ? '<p class="mini center">Ninguém que combina com você por perto ainda. O mapa se atualiza sozinho. <a href="demo.html" style="color:var(--on)">Ver como funciona</a></p>' : '';
+        : !list.length && S.loc ? '<p class="mini center">Ninguém que combina com você por perto ainda. O mapa se atualiza sozinho. <a href="#" id="simLink" style="color:var(--on)">Ver simulação</a></p>' : '';
       if (v.innerHTML !== h) v.innerHTML = h; return;
     }
     const dots = S.dots ? `<p class="mini center">+ ${S.dots} ponto${S.dots > 1 ? 's' : ''} sem nome por perto (gente invisível).</p>` : '';
     if (!open()) { v.innerHTML = `<div class="card center"><h2>👻 Você está invisível</h2><p class="sub">Você vê as pessoas só como pontos, e ninguém sabe quem você é.</p><button class="btn" id="goOpen">Ficar aberto(a) a conhecer</button></div>` + dots; return; }
-    const empty = !list.length ? `<div class="card center"><p class="sub" style="margin:0">Ninguém aberto e que combina com você por perto agora. A lista se atualiza sozinha.</p><a class="btn ghost" href="demo.html">Ver como funciona (demonstração)</a></div>` : '';
+    const empty = !list.length ? `<div class="card center"><p class="sub" style="margin:0">Ninguém aberto e que combina com você por perto agora. A lista se atualiza sozinha.</p><button class="btn ghost" id="simLink">Ver simulação</button></div>` : '';
     v.innerHTML = empty + list.sort((a, b) => (b.m || 0) - (a.m || 0) || dist(a) - dist(b)).map((p) => `<div class="person" data-p="${p.id}">${photos(p)}<div class="info"><b>${esc(p.nick)}</b><div class="meta">${about(p)}</div><div>${tags(p)}${S.par.has(p.id) && !S.likes.has(p.id) ? '<span class="tag fr">seu par curtiu</span>' : ''}${S.inPlace && p.pl === S.inPlace.id ? '<span class="tag same">aqui dentro</span>' : ''}</div></div><div class="heart">${S.matches.has(p.id) ? '💜' : S.likes.has(p.id) ? '🤍' : '♡'}</div></div>`).join('') + dots;
   }
   if (S.tab === 'esq') {
@@ -640,6 +773,7 @@ function drawPerson() {
   <div class="row"><button class="btn ghost" id="block">Bloquear</button><button class="btn ghost" id="report">Denunciar</button></div>
   <button class="btn ghost" id="close">Fechar</button>`;
   const L = $('#like'); if (L) L.onclick = async () => {
+    if (S.sim) { simLike(id); drawPerson(); render(); return; }
     L.disabled = true; const r = await api('POST', '/v1/radar/like?to=' + id);
     if (r && r.ok) { const o = await r.json(); S.likes.add(id); if (o.match) { S.matches.add(id); showMatch(id); render(); return; } toast(o.par === false ? 'Interesse marcado. Falta seu par marcar também: o esquema do casal só vale com o sim dos dois.' : 'Interesse marcado. Só você sabe. Se for dos dois, avisamos.'); }
     else if (r && r.status === 429) toast('Você já marcou muita gente hoje. Dê uma chance para quem você marcou.');
@@ -647,9 +781,9 @@ function drawPerson() {
     else toast('Não deu agora. Tente de novo.');
     drawPerson(); render();
   };
-  const U = $('#unlike'); if (U) U.onclick = async () => { await api('POST', '/v1/radar/unlike?to=' + id); S.likes.delete(id); drawPerson(); render(); };
+  const U = $('#unlike'); if (U) U.onclick = async () => { if (!S.sim) await api('POST', '/v1/radar/unlike?to=' + id); S.likes.delete(id); drawPerson(); render(); };
   const SM = $('#seeMatch'); if (SM) SM.onclick = () => showMatch(id);
-  $('#block').onclick = async () => { if (!confirm('Bloquear ' + p.nick + '? Vocês somem um para o outro.')) return; await api('POST', '/v1/radar/block?to=' + id); S.people.delete(id); S.likes.delete(id); S.matches.delete(id); objs.delete(id); closeSheet(); toast(p.nick + ' bloqueado(a).'); };
+  $('#block').onclick = async () => { if (!confirm('Bloquear ' + p.nick + '? Vocês somem um para o outro.')) return; if (S.sim) S.sim.ppl = S.sim.ppl.filter((x) => x.id !== id); else await api('POST', '/v1/radar/block?to=' + id); S.people.delete(id); S.likes.delete(id); S.matches.delete(id); objs.delete(id); closeSheet(); toast(p.nick + ' bloqueado(a).'); };
   $('#report').onclick = () => drawReport(p);
   $('#close').onclick = closeSheet;
 }
@@ -657,7 +791,7 @@ function drawReport(p) {
   $('#sheetIn').innerHTML = `<h2>Denunciar ${esc(p.nick)}</h2><p class="sub">A pessoa é bloqueada na hora. Vai só o apelido e o motivo, nunca conversa nem foto.</p>
   ${[['assedio', 'Desrespeito ou assédio'], ['insistente', 'Insistência depois do não'], ['falso', 'Perfil falso ou menor de idade']].map(([k, t]) => `<button class="btn ghost" data-why="${k}">${t}</button>`).join('')}<button class="btn ghost" id="close">Cancelar</button>`;
   document.querySelectorAll('[data-why]').forEach((b) => b.onclick = async () => {
-    await api('POST', `/v1/report?w=${p.id}&dv=web&why=${b.dataset.why}`); await api('POST', '/v1/radar/block?to=' + p.id);
+    if (S.sim) S.sim.ppl = S.sim.ppl.filter((x) => x.id !== p.id); else { await api('POST', `/v1/report?w=${p.id}&dv=web&why=${b.dataset.why}`); await api('POST', '/v1/radar/block?to=' + p.id); }
     S.people.delete(p.id); S.likes.delete(p.id); S.matches.delete(p.id); objs.delete(p.id); closeSheet(); toast('Denúncia enviada e pessoa bloqueada. Obrigado por avisar.');
   });
   $('#close').onclick = closeSheet;
@@ -676,7 +810,7 @@ function drawMatch() {
   <div class="row"><button class="btn ghost" id="come">Vem você (fico onde estou)</button></div>
   <div class="row"><button class="btn ghost" id="here">Cheguei</button><button class="btn ghost" id="bye">Desisti</button></div>
   <button class="btn ghost" id="close">Fechar</button>`;
-  const act = async (a, msg) => { const r = await api('POST', `/v1/radar/act?to=${id}&a=${a}`); if (r && r.status === 204) toast(msg); else toast('Esse esquema já terminou.'); };
+  const act = async (a, msg) => { if (S.sim) { simAct(id, a); toast(msg); return; } const r = await api('POST', `/v1/radar/act?to=${id}&a=${a}`); if (r && r.status === 204) toast(msg); else toast('Esse esquema já terminou.'); };
   const toMap = () => { S.mode = 'map'; store.set('mode', 'map'); S.tab = 'here'; selTab(); closeSheet(); };
   $('#going').onclick = () => { act('going', 'Avisamos que você está indo. Boa! 💜'); toMap(); };
   $('#come').onclick = () => { act('come', 'Pedimos para virem até você. Fique onde está.'); toMap(); };
@@ -728,6 +862,7 @@ function bind() {
   document.querySelectorAll('.sig').forEach((b) => b.onclick = () => { S.tonight.signal = b.dataset.s; render(); });
   const gs = $('#goSig'); if (gs) gs.onclick = () => { store.set('tonight', S.tonight); S.step = 'app'; S.tab = 'here'; selTab(); S.lastOn = 0; S.people.clear(); objs.clear(); render(); go(); clearTimeout(tick.h); tick(); };
   const ch = $('#chg'); if (ch) ch.onclick = () => { S.step = 'signal'; render(); };
+  const sl = $('#simLink'); if (sl) sl.onclick = (e) => { e.preventDefault(); simStart(); };
   const go1 = $('#goOpen'); if (go1) go1.onclick = () => setSignal('y');
   const np = $('#newPhoto'); if (np) np.onclick = () => { S.tonight.photo = ''; S.step = 'photo'; render(); openCam(); };
   const iv = $('#invite'); if (iv) iv.onclick = shareInvite;
