@@ -153,7 +153,7 @@ object MeshHub : Wire, CrewWire {
         setPlaceKeys(placeKey)
         engine = e; crews = cb
         running = true
-        setCrews(cb.crews())
+        setCrews(cb.crews().filter { it.id != SIM_CREW })
         near = NearRadar(Relay.baseUrl(), e.me.pseudo, Relay.token())
         relay = Relay(Relay.baseUrl(), e.me.pseudo, Relay.token(), topics(), onUp = { main.post { onOnline() } }) { onFrame(it) }.also { it.start() }
         main.postDelayed(loop, 1000)
@@ -181,10 +181,13 @@ object MeshHub : Wire, CrewWire {
         main.post { lastPresence = System.currentTimeMillis(); engine?.sendPresence() }
     }
 
+    /** Galera de teste do simulador: nunca vira canal na internet. */
+    const val SIM_CREW = "5100c0ffee00"
+
     /** As galeras mudaram: novas chaves para abrir pacotes e novos canais no repasse. */
     fun setCrews(list: List<Crew>) {
         crewCrypto.clear()
-        for (c in list) crewCrypto[c.id] = c to MeshCrypto(c.key)
+        for (c in list) if (c.id != SIM_CREW) crewCrypto[c.id] = c to MeshCrypto(c.key)
         relay?.setTopics(topics(), urgent = true)
     }
 

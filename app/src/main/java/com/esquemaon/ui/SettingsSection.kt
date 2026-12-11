@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
@@ -65,7 +66,7 @@ object DevGate {
         private set
     private var taps = 0
     fun tap() { if (unlocked) return; if (++taps >= 7) { unlocked = true; Prefs.putBool("dev_tools", true); Session.say(R.string.msg_dev_on) } }
-    fun lock() { unlocked = BuildConfig.DEBUG; Prefs.putBool("dev_tools", false); taps = 0; if (Places.sim) Places.toggleSim(false) }
+    fun lock() { unlocked = BuildConfig.DEBUG; Prefs.putBool("dev_tools", false); taps = 0 }
 }
 
 /** Ajustes: conexão e bateria, avisos, como funciona, atualização, dados e sobre. */
@@ -107,6 +108,12 @@ fun SettingsSection(s: Snap) {
                 stringResource(R.string.rule_1), stringResource(R.string.rule_2, Rules.MAX_ACTIVE, Rules.MAX_PER_NIGHT), stringResource(R.string.rule_3),
                 stringResource(R.string.rule_4), stringResource(R.string.rule_5), stringResource(R.string.rule_6),
             ).forEach { Text("• $it", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 2.dp)) }
+        }
+
+        // ---------------- Simulador (para conhecer o app sem ninguém por perto)
+        EoCard {
+            SectionTitle(stringResource(R.string.sim_title), Icons.Outlined.Groups)
+            EoSwitchRow(stringResource(R.string.dev_sim), stringResource(R.string.dev_sim_hint), Places.sim) { Places.toggleSim(it) }
         }
 
         UpdateCard()
@@ -167,7 +174,6 @@ private fun DevTools() {
     rev.let { }
     EoCard {
         SectionTitle(stringResource(R.string.dev_title), Icons.Outlined.BugReport)
-        EoSwitchRow(stringResource(R.string.dev_sim), stringResource(R.string.dev_sim_hint), Places.sim) { Places.toggleSim(it) }
         if (Session.state.value.blockedToday) EoGhostButton(stringResource(R.string.dev_unblock), { Session.clearBlock() }, Modifier.fillMaxWidth())
         val crash = Prefs.getString("last_crash", "")
         if (crash.isNotEmpty()) {

@@ -101,6 +101,7 @@ object SimBots {
         // quem está dentro de um lugar do simulador fica aberto: dentro e fora
         bots.filter { it.p.place.isNotEmpty() }.forEach { it.engine.enterPlace() }
         bots.filter { it.p.place.isEmpty() }.forEach { it.engine.sendPresence() }
+        crewStart()
         main.postDelayed(loop, 1000)
     }
 
@@ -108,6 +109,7 @@ object SimBots {
         if (!active) return
         active = false
         main.removeCallbacks(loop)
+        Session.simCrewEnd()
         val ps = bots.map { it.engine.me.pseudo }.toSet()
         val e = Session.simEngine()
         if (e != null) {
@@ -143,7 +145,67 @@ object SimBots {
                 try { act(b, now) } catch (_: Exception) { }
             }
             inviteMe(now)
+            try { crewTick(now) } catch (_: Exception) { }
             main.postDelayed(this, 1000)
+        }
+    }
+
+    // ---------------------------------------------------------------- galera do simulador
+
+    /** Id fixo da galera de teste: nunca é salva nem vai para a internet (o que ela manda volta só para cá). */
+    const val CREW_ID = MeshHub.SIM_CREW
+    val crew = Crew(CREW_ID, "51".repeat(16), "Galera do simulador", 0L)
+
+    private class Mate(val bot: Int, var status: CrewStatus, var place: String, val single: Boolean)
+    // Rafael já está lá, Marina está a caminho, Gustavo ainda está longe; com o tempo todos chegam.
+    private val mates = listOf(Mate(1, CrewStatus.NO_LUGAR, "Balada Neon", true), Mate(4, CrewStatus.INDO, "", true), Mate(13, CrewStatus.LONGE, "", false))
+    private var crewAt = 0L
+    private var crewBeat = 0L
+    private var pointSaid = false
+    private var answerPointAt = 0L
+
+    private fun crewStart() {
+        mates[0].status = CrewStatus.NO_LUGAR; mates[0].place = "Balada Neon"
+        mates[1].status = CrewStatus.INDO; mates[1].place = ""
+        mates[2].status = CrewStatus.LONGE; mates[2].place = ""
+        crewAt = System.currentTimeMillis(); crewBeat = 0L; pointSaid = false; answerPointAt = 0L
+        Session.simCrewStart(crew)
+    }
+
+    private fun mateJson(m: Mate, thumb: Boolean): JSONObject {
+        val b = bots[m.bot]
+        val j = JSONObject().put("k", "pr").put("mid", "5ec0%08x".format(m.bot)).put("p", b.engine.me.pseudo).put("nk", b.p.name)
+            .put("pk", b.engine.publicKey).put("st", m.status.code).put("pl", m.place).put("sg", if (m.single) 1 else 0)
+        if (thumb) j.put("th", java.util.Base64.getEncoder().encodeToString(avatar(b.p, b.id, 0, 96)))
+        return j
+    }
+
+    private fun crewTick(now: Long) {
+        val t = now - crewAt
+        if (t > 25_000 && mates[1].status == CrewStatus.INDO) { mates[1].status = CrewStatus.NO_LUGAR; mates[1].place = "Balada Neon"; crewBeat = 0L }
+        if (t > 45_000 && mates[2].status == CrewStatus.LONGE) { mates[2].status = CrewStatus.INDO; crewBeat = 0L }
+        if (t > 90_000 && mates[2].status == CrewStatus.INDO) { mates[2].status = CrewStatus.NO_LUGAR; mates[2].place = "Balada Neon"; crewBeat = 0L }
+        if (t > 12_000 && !pointSaid) {
+            pointSaid = true
+            Session.simCrewIn(JSONObject().put("k", "pt").put("t", "Na entrada, do lado do caixa").put("pl", "Balada Neon").put("by", bots[mates[0].bot].p.name).put("at", now))
+        }
+        if (answerPointAt in 1..now) {        // alguém respondeu ao ponto que você marcou: Gustavo (ou quem estiver longe) sai a caminho
+            answerPointAt = 0L
+            mates.firstOrNull { it.status == CrewStatus.LONGE }?.let { it.status = CrewStatus.INDO; crewBeat = 0L }
+        }
+        if (now - crewBeat > 20_000) {
+            val first = crewBeat == 0L && t < 3_000
+            crewBeat = now
+            for (m in mates) Session.simCrewIn(mateJson(m, thumb = first || rnd.nextInt(6) == 0))
+        }
+    }
+
+    /** O que eu mando para a galera de teste (minha presença, ponto, saída) chega aqui em vez de ir para a internet. */
+    fun fromCrew(j: JSONObject) {
+        if (!active) return
+        when (j.optString("k")) {
+            "pt" -> if (j.optString("t").isNotBlank()) answerPointAt = System.currentTimeMillis() + 4_000
+            "pr" -> if (crewBeat != 0L && System.currentTimeMillis() - crewBeat > 5_000) crewBeat = 1L   // vê alguém novo: respondem logo
         }
     }
 

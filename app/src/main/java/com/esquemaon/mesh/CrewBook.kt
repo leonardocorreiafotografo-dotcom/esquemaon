@@ -63,6 +63,9 @@ class CrewBook(private val clock: Clock, private val wire: CrewWire, private val
         states.remove(id); onChange()
     }
 
+    /** Esquece uma galera sem avisar ninguém (a de teste do simulador). */
+    fun forget(id: String) { if (states.remove(id) != null) onChange() }
+
     /** Pessoas da galera (sem mim), primeiro quem está no lugar, depois a caminho, depois o resto. */
     fun mates(id: String): List<CrewMate> =
         states[id]?.mates?.values?.sortedWith(compareByDescending<CrewMate> { it.status.code }.thenBy { it.nick.lowercase() }).orEmpty()

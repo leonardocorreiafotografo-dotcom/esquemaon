@@ -361,7 +361,7 @@
     <string name="msg_intro_sent">Pedido enviado. Seu amigo decide.</string>
     <string name="msg_intro_fail">Não deu para pedir agora. A pessoa precisa estar no seu radar.</string>
     <string name="msg_intro_ok">Autorizado. O esquema foi enviado.</string>
-    <string name="msg_sim_on">Simulador ligado. Fique Visível para ver as fotos e mandar esquema.</string>
+    <string name="msg_sim_on">Simulador ligado. Fique Visível para ver as fotos e mandar esquema; a galera de teste está na aba Galera.</string>
     <string name="msg_dev_on">Ferramentas de teste liberadas em Eu › Ajustes.</string>
     <string name="msg_photo_fail">Não consegui usar essa foto. Tente de novo.</string>
     <string name="msg_need_camera">Sem câmera não dá para tirar a foto do dia.</string>
@@ -447,8 +447,11 @@
 
     <!-- ferramentas de teste (DEBUG ou 7 toques na versão) -->
     <string name="dev_title">Ferramentas de teste</string>
-    <string name="dev_sim">Simulador de aglomeração</string>
-    <string name="dev_sim_hint">Lugares e 14 pessoas fictícias, só neste celular. Uma faixa vermelha avisa enquanto estiver ligado.</string>
+    <string name="dev_sim">Ligar o simulador</string>
+    <string name="dev_sim_hint">Lugares, 14 pessoas e uma galera de mentira, só neste celular. Dá para mandar esquema, conversar, marcar ponto com a galera e entrar nos lugares. Uma faixa vermelha avisa enquanto estiver ligado.</string>
+    <string name="sim_title">Simulador</string>
+    <string name="radar_try_sim">Ver como funciona (simulador)</string>
+    <string name="sim_crew">Galera do simulador</string>
     <string name="dev_unblock">Liberar o radar antes das 06:00</string>
     <string name="dev_crash">Último erro do app</string>
     <string name="dev_clear">Limpar erro</string>

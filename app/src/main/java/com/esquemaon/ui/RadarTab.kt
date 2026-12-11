@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Close
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -127,10 +129,10 @@ fun RadarTab(s: Snap) {
             if (mode == 1) CityMap(s)
             else {
                 NearbyMap(s, onOpen = { p -> if (p.seesPhoto) open = p.pseudo else Session.say(R.string.msg_need_visible) }, onSelf = { Session.openTab(3) })
-                if (s.people.isEmpty()) Text(
-                    stringResource(if (s.place != null) R.string.radar_empty_place else R.string.radar_empty),
-                    color = Eo.Text2, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp, start = 32.dp, end = 32.dp),
-                )
+                if (s.people.isEmpty()) Column(Modifier.align(Alignment.TopCenter).padding(top = 64.dp, start = 32.dp, end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(if (s.place != null) R.string.radar_empty_place else R.string.radar_empty), color = Eo.Text2, fontSize = 14.sp, textAlign = TextAlign.Center)
+                    if (!Places.sim) EoGhostButton(stringResource(R.string.radar_try_sim), { Places.toggleSim(true) }, Modifier.padding(top = 10.dp), icon = Icons.Outlined.Groups)
+                }
             }
         }
         if (mode == 0) ActionStrip(s)

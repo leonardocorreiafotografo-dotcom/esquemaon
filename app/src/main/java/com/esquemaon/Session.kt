@@ -228,7 +228,7 @@ object Session {
         e.onEvent = { k -> onEngineEvent(e, k) }
         e.blur = { Places.blurred() }
         e.viewR = viewR; e.myPos = { Places.loc ?: if (Places.sim) SimBots.center() else null }
-        val cb = CrewBook(Clock { System.currentTimeMillis() }, MeshHub) { c -> crewSelf(e, c) }
+        val cb = CrewBook(Clock { System.currentTimeMillis() }, { c, j -> if (c.id == SimBots.CREW_ID) SimBots.fromCrew(j) else MeshHub.sendCrew(c, j) }) { c -> crewSelf(e, c) }
         cb.load(loadCrews())
         cb.onChange = { e.setFriends(cb.friends()); changed() }
         cb.onPoint = { c, p -> say(R.string.msg_crew_point, c.name, p.text); Notify.show(app, "pt") }
@@ -372,9 +372,10 @@ object Session {
 
     private fun saveCrews() {
         val a = JSONArray()
-        crews?.crews()?.forEach { a.put(JSONObject().put("c", CrewCode.encode(it)).put("t", it.createdAt)) }
+        val real = crews?.crews().orEmpty().filter { it.id != SimBots.CREW_ID }
+        real.forEach { a.put(JSONObject().put("c", CrewCode.encode(it)).put("t", it.createdAt)) }
         Prefs.putString("crews", a.toString())
-        crews?.let { MeshHub.setCrews(it.crews()) }
+        if (crews != null) MeshHub.setCrews(real)
     }
 
     fun createCrew(name: String): Crew? {
@@ -419,6 +420,10 @@ object Session {
 
     /** Engine em uso, só para o simulador de teste (as telas não usam). */
     internal fun simEngine(): Engine? = engine
+    /** Galera de teste do simulador: só na memória, nunca salva, nunca na internet. */
+    internal fun simCrewStart(c: Crew) { val cb = crews ?: return; if (cb.crews().none { it.id == c.id }) { cb.load(cb.crews() + c); changed() } }
+    internal fun simCrewIn(j: JSONObject) { crews?.handle(SimBots.CREW_ID, j) }
+    internal fun simCrewEnd() { val cb = crews ?: return; if (cb.crews().any { it.id == SimBots.CREW_ID }) { cb.forget(SimBots.CREW_ID); changed() } }
 
     fun stopAll() {
         MeshHub.stop(); Places.unwatch(app); NightService.stop(app)
