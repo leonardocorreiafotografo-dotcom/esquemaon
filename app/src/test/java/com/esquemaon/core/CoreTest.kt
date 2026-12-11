@@ -40,9 +40,9 @@ class FiltersTest {
         assertEquals(-30.0, parsed[0].a, 1e-9); assertEquals(0.0, Geo.parse("""[{"id":"a2","lat":0,"lng":0}]""")[0].a, 1e-9)
     }
 
-    @Test fun alcanceTemTresNiveis() {
-        assertEquals(listOf(50, 100, 200), Reach.LEVELS)
-        assertEquals(100, Reach.DEF)
+    @Test fun alcanceTemDoisNiveis() {
+        assertEquals(listOf(50, 100), Reach.LEVELS)
+        assertEquals(100, Reach.DEF); assertEquals(100, Reach.MAX)      // o radar do servidor vai até 100 m
     }
 
     @Test fun casalSoApareceParaQuemMarcouCasais() {

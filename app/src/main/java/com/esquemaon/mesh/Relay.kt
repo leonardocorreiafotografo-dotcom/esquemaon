@@ -15,12 +15,15 @@ class Relay(
     private val base: String, private val pseudo: String, private val token: String,
     initialTopics: List<String>, private val onUp: () -> Unit = {}, private val onPacket: (ByteArray) -> Unit,
 ) {
-    /** Canais que este aparelho ouve: células da região, lugar e galeras (sempre resumos de mão única). */
+    /** Canais que este aparelho ouve: lugar e galeras (sempre resumos de mão única). */
     @Volatile private var topics: List<String> = initialTopics
     /** Canais da conexão aberta agora e quando ela abriu. */
     @Volatile private var live: List<String> = emptyList()
     @Volatile private var since = 0L
     @Volatile var connected = false
+        private set
+    /** O servidor ainda não tem canais (versão antiga): galera e canal do lugar esperam a atualização da VPS. */
+    @Volatile var topicsMissing = false
         private set
     @Volatile private var running = false
     private var reader: Thread? = null
@@ -71,8 +74,8 @@ class Relay(
     }
 
     /**
-     * Troca os canais: reconecta o fluxo para o servidor entregar os canais novos. Mudança de célula ([urgent] falso)
-     * espera a conexão ter pelo menos 15 s, para o GPS oscilando na borda não ficar reconectando.
+     * Troca os canais: reconecta o fluxo para o servidor entregar os canais novos. Sem [urgent], espera a conexão ter
+     * pelo menos 15 s, para não ficar reconectando.
      */
     fun setTopics(t: List<String>, urgent: Boolean = false) {
         topics = t
@@ -81,7 +84,7 @@ class Relay(
         try { conn?.disconnect() } catch (_: Exception) { }
     }
 
-    /** Envia um pacote para todos que ouvem o canal [topic] agora (célula, lugar ou galera). */
+    /** Envia um pacote para todos que ouvem o canal [topic] agora (lugar ou galera). */
     fun sendTopic(topic: String, bytes: ByteArray, onFail: () -> Unit) = post("$base/v1/crew?g=$topic&p=$pseudo&t=$token", bytes, onFail)   // /v1/crew = mesmo endpoint de /v1/topic
 
     /** Envia a [to]. Se falhar, chama [onFail] (o Hub guarda e tenta de novo). */
@@ -96,7 +99,9 @@ class Relay(
                     c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 8000; c.readTimeout = 8000
                     c.setFixedLengthStreamingMode(bytes.size)
                     c.outputStream.use { it.write(bytes) }
-                    ok = c.responseCode in 200..299
+                    val code = c.responseCode
+                    ok = code in 200..299
+                    if (url.contains("/v1/crew?")) { if (code == 404) topicsMissing = true else if (ok) topicsMissing = false }
                     c.disconnect()
                 } catch (e: Exception) { NetLog.log("repasse envio: ${e.message}") }
                 if (!ok) onFail()

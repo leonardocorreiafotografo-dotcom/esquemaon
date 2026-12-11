@@ -43,7 +43,7 @@ class Peer(val pseudo: String, var card: CardInfo, var phrase: String, var pk: S
     var visIn = false              // aparece com foto para quem está dentro do mesmo lugar (mensagem do grupo de dentro)
     var visOut = true              // aparece com foto para quem está fora (grupo de fora); falso = ponto sem foto
     val vis: Boolean get() = visOut
-    var viewR = Reach.MAX          // alcance de visão que a pessoa escolheu (50, 100 ou 200 m)
+    var viewR = Reach.MAX          // alcance de visão que a pessoa escolheu (50 ou 100 m)
     var lat = Double.NaN           // posição BORRADA que a pessoa mandou (nunca o ponto exato); NaN = não mandou
     var lng = Double.NaN
 }
@@ -61,8 +61,8 @@ class Engine(
     companion object {
         const val CHUNK = 12_000
         const val PRESENT_MS = 90_000L
-        /** Até onde aparecem pontos de quem está além do meu alcance (cabe nas 9 células ouvidas). */
-        const val FAR_M = 350.0
+        /** Até onde aparecem pontos de quem está além do meu alcance (o radar do servidor vai até 100 m). */
+        const val FAR_M = 100.0
         const val PROXIMITY_MS = 3 * 60_000L
         private val rnd = SecureRandom()
         fun newId(): String = ByteArray(6).also { rnd.nextBytes(it) }.joinToString("") { "%02x".format(it) }
@@ -91,7 +91,7 @@ class Engine(
         }
     /** Apareço para alguém (discreto ou visível)? Invisível só escuta. */
     val visible: Boolean get() = presence != Presence.INVISIVEL
-    /** Meu alcance de visão fora de um lugar, em metros (50, 100 ou 200). */
+    /** Meu alcance de visão fora de um lugar, em metros (50 ou 100). */
     var viewR = Reach.MAX
     /** Minha posição de verdade (só para medir distância aqui no aparelho; nunca sai). */
     var myPos: (() -> Pair<Double, Double>?)? = null

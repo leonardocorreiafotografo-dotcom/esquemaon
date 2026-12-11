@@ -105,23 +105,35 @@ object Places {
     }
 
     private var listener: LocationListener? = null
+    private var watchFast: Boolean? = null
 
-    /** GPS contínuo enquanto o app está ligado: uma leitura a cada ~10 s ou 5 m. É a base do radar de quem está perto. */
+    /**
+     * GPS contínuo enquanto o app está ligado: é a base do radar de quem está perto. Com o app na tela ([fast]), uma
+     * leitura a cada 2 s ou 3 m; fora da tela, a cada 20 s ou 10 m (poupa bateria).
+     */
     @SuppressLint("MissingPermission")
-    fun watch(c: Context) {
-        if (listener != null || !hasPerm(c)) return
+    fun watch(c: Context, fast: Boolean = true) {
+        if (!hasPerm(c) || (listener != null && watchFast == fast)) return
+        unwatch(c)
         val lm = c.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
-        val l = LocationListener { x -> use(x); Session.changed() }
-        listener = l
+        val l = LocationListener { x ->
+            val before = loc
+            use(x)
+            // só redesenha se andou de verdade (evita trabalho a cada leitura parada)
+            val now = loc
+            if (before == null || now == null || Geo.km(before.first, before.second, now.first, now.second) * 1000 > 2) Session.changed()
+        }
+        listener = l; watchFast = fast
+        val (ms, m) = if (fast) 2_000L to 3f else 20_000L to 10f
         for (prov in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
-            try { if (lm.isProviderEnabled(prov)) lm.requestLocationUpdates(prov, 10_000L, 5f, l, Looper.getMainLooper()) } catch (_: Exception) { }
+            try { if (lm.isProviderEnabled(prov)) lm.requestLocationUpdates(prov, ms, m, l, Looper.getMainLooper()) } catch (_: Exception) { }
         }
         locate(c)
     }
 
     fun unwatch(c: Context) {
         val l = listener ?: return
-        listener = null
+        listener = null; watchFast = null
         try { (c.getSystemService(Context.LOCATION_SERVICE) as? LocationManager)?.removeUpdates(l) } catch (_: Exception) { }
     }
 

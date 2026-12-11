@@ -53,7 +53,10 @@ data class MateUi(
 data class CrewUi(val crew: Crew, val mates: List<MateUi>, val point: MeetPoint?)
 
 /** Conexão: internet com o servidor, permissão de localização e se o GPS tem leitura boa agora. */
-data class NetUi(val online: Boolean = false, val locPerm: Boolean = false, val gpsOk: Boolean = false)
+data class NetUi(val online: Boolean = false, val locPerm: Boolean = false, val gpsOk: Boolean = false, val crewOk: Boolean = true)
+
+/** Alguém perto que o radar do servidor achou mas não mandou perfil (ex.: PWA do iPhone): só um ponto, em metros de mim. */
+data class DotUi(val id: String, val east: Double, val north: Double)
 
 /** O que falta para poder aparecer (Discreto ou Visível). */
 data class ReadyUi(val adult: Boolean, val nick: Boolean, val photo: Boolean, val interests: Boolean) {
@@ -74,6 +77,7 @@ data class Snap(
     val net: NetUi = NetUi(),
     val people: List<PeerUi> = emptyList(),
     val far: List<PeerUi> = emptyList(),
+    val dots: List<DotUi> = emptyList(),
     val loose100: Int = 0,
     val inbox: List<InUi> = emptyList(),
     val sent: List<OutUi> = emptyList(),

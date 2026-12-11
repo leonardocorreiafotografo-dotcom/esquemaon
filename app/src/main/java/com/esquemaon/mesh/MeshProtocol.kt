@@ -15,14 +15,14 @@ import javax.crypto.spec.SecretKeySpec
  */
 object Mesh {
     /**
-     * Canal aberto do radar: todo mundo com o app perto (mesma região do GPS) se vê, sem QR. Por definição esta chave NÃO
+     * Canal aberto do radar: todo mundo com o app perto (até 100 m, pelo GPS) se vê, sem QR. Por definição esta chave NÃO
      * é segredo (qualquer cópia do app a calcula): ela muda a cada noite, para que um tráfego gravado hoje não sirva
      * para ler o de amanhã. O que é privado (interesse, conversa, fotos grandes) vai em
      * envelope de ponta a ponta (E2E), e o que é do lugar ou da galera vai com a chave do QR.
      */
     fun radarKey(day: Long): String = "EO-RADAR|v2|$day"
 
-    /** Grupos: fora (radar aberto da região) e dentro (lugar do QR, só quem entrou). */
+    /** Grupos: fora (radar aberto de quem está perto) e dentro (lugar do QR, só quem entrou). */
     const val G_OUT = 0
     const val G_IN = 1
 
@@ -134,36 +134,11 @@ class MeshCrypto(qrKey: String) {
     } catch (_: Exception) { null }
 }
 
-/**
- * Canais do radar por GPS. O mapa é dividido em células de ~890 m × ~790 m; cada aparelho fala só na sua célula e ouve o
- * bloco de 2×2 células mais próximo de onde está, o que cobre pelo menos ~395 m em toda direção (alcance máximo + pontos).
- * São só 4 canais: junto com o lugar e até 4 galeras, cabem com folga no limite de 16 canais do servidor.
- * O canal é um resumo (com o dia) do número da célula: o servidor sabe em que região cada um está, nunca o ponto, e a
- * posição que vai dentro do pacote já sai borrada.
- */
-object Cells {
-    const val STEP = 0.008                       // graus
-
-    fun index(lat: Double, lng: Double): Pair<Long, Long> = Math.floor(lat / STEP).toLong() to Math.floor(lng / STEP).toLong()
-
-    fun topic(day: Long, ix: Long, iy: Long): String = hex16("EO-CELL|v1|$day|$ix|$iy")
-
-    /** Canal onde eu falo (minha célula). */
-    fun mine(day: Long, lat: Double, lng: Double): String = index(lat, lng).let { (x, y) -> topic(day, x, y) }
-
-    /** Canais que eu ouço: o bloco 2×2 em volta de mim (sempre inclui a minha célula, que vem primeiro). */
-    fun around(day: Long, lat: Double, lng: Double): List<String> {
-        val x0 = Math.floor(lat / STEP - 0.5).toLong(); val y0 = Math.floor(lng / STEP - 0.5).toLong()
-        val all = listOf(x0 to y0, x0 + 1 to y0, x0 to y0 + 1, x0 + 1 to y0 + 1).map { (x, y) -> topic(day, x, y) }
-        val me = mine(day, lat, lng)
-        return listOf(me) + all.filter { it != me }
-    }
-
-    /** Canal do lugar: resumo da chave do QR (o servidor não chega na chave). */
-    fun place(key: String): String = hex16("EO-PLACE|v1|$key")
-
-    private fun hex16(s: String): String =
-        MessageDigest.getInstance("SHA-256").digest(s.toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
+/** Canais do servidor (sempre resumos de mão única: o servidor nunca vê a chave). */
+object Topics {
+    /** Canal do lugar: resumo da chave do QR. */
+    fun place(key: String): String =
+        MessageDigest.getInstance("SHA-256").digest("EO-PLACE|v1|$key".toByteArray(Charsets.UTF_8)).take(8).joinToString("") { "%02x".format(it) }
 }
 
 /** Pacotes já vistos (o mesmo pode chegar por dois canais): evita tratar duas vezes. */

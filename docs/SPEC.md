@@ -8,7 +8,7 @@ Como funciona: **GPS** para saber quem está perto (posição sempre borrada) e 
 
 | Aba | Pilar | O que tem |
 |---|---|---|
-| **Radar** | Radar & Locais | Seletor de presença; **Perto** (quem está a até 50/100/200 m, pela posição aproximada do GPS) e **Mapa** (lugares com lotação, quem está indo, criar ponto, entrar). Ler QR do lugar. Ficha da pessoa: mandar esquema, apresentar alguém da galera, denunciar/bloquear. |
+| **Radar** | Radar & Locais | Seletor de presença; **Perto** (quem está a até 50 ou 100 m, pela posição aproximada do GPS, atualizado a cada 3 s) e **Mapa** (lugares com lotação, quem está indo, criar ponto, entrar). Ler QR do lugar. Ficha da pessoa: mandar esquema, apresentar alguém da galera, denunciar/bloquear. |
 | **Galera** | Grupos & Casais | Galeras fechadas por convite (QR `EOG1:` ou código): quem está junto, longe, a caminho ou no lugar; ponto de encontro (vale o mais recente); meu par quando o perfil é Casal. Até 4 galeras. |
 | **Esquemas** | Esquemas & Conexões | Encontro em andamento (conversa), pedidos de apresentação, recebidos, enviados e conexões feitas. |
 | **Eu** | — | Perfil da noite (o que falta para aparecer, fotos, sobre você, Individual/Casal) e Segurança e ajustes. |

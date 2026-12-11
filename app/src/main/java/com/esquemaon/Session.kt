@@ -56,7 +56,9 @@ object Session {
     private var filter = GridFilter()
     private var lastIncoming = 0
     private var pending = false
+    /** App na tela: radar a cada 3 s e GPS rápido; fora da tela, a cada 20 s (poupa bateria). */
     @Volatile var foreground = false
+        set(v) { val was = field; field = v; if (was != v && ::app.isInitialized && engine != null) main.post { Places.watch(app, fast = v) } }
 
     fun init(c: Context) {
         if (::app.isInitialized) return
@@ -84,7 +86,7 @@ object Session {
         val pr = profile.copy()
         val photoOk = ctxOk && ProfileStore.photoOk(app, pr)
         val ready = ReadyUi(pr.adult, pr.nick.isNotBlank(), photoOk, pr.interests.isNotEmpty())
-        val mesh = NetUi(online = MeshHub.relayOnline(), locPerm = ctxOk && Places.hasPerm(app), gpsOk = Places.gpsGood())
+        val mesh = NetUi(online = MeshHub.relayOnline(), locPerm = ctxOk && Places.hasPerm(app), gpsOk = Places.gpsGood(), crewOk = MeshHub.topicsOk())
         val base = Snap(
             started = e != null, presence = e?.presence ?: presenceSaved(), ready = ready, blockedToday = offToday(),
             profile = pr, myThumb = if (ctxOk) ProfileStore.thumb(app) else null, place = place, hosting = e?.hosting,
@@ -100,6 +102,7 @@ object Session {
         _state.value = base.copy(
             people = visibleList.map { peerUi(e, it, friendIds) },
             far = e.far().map { peerUi(e, it, friendIds) },
+            dots = MeshHub.nearby.values.filter { it.id !in e.peers && it.id !in e.hidden }.map { DotUi(it.id, it.east, it.north) },
             loose100 = e.looseWithin(100.0),
             inbox = e.inbox.visible().map { InUi(it.id, ui(e.peers[it.from]), it.receivedAt, it.waitMs, it.viaNick.ifBlank { it.viaFriend?.let { v -> e.known(v)?.nick } } , it.introFicha, it.mode) },
             sent = e.sender.list().filter { it.state == OutState.ENVIADO || it.state == OutState.ACEITO }.map {
@@ -233,6 +236,9 @@ object Session {
         engine = e; crews = cb
         if (Places.sim) SimBots.start()
         MeshHub.where = { Places.loc }
+        MeshHub.accuracy = { Places.acc }
+        MeshHub.fast = { foreground }
+        MeshHub.onNear = { changed() }
         MeshHub.start(place?.key, e, cb)
         enableLocation()
         val saved = presenceSaved()
@@ -247,7 +253,7 @@ object Session {
      */
     fun enableLocation() {
         if (engine == null || !Places.hasPerm(app)) return
-        Places.watch(app)
+        Places.watch(app, fast = foreground)
         NightService.start(app)
         MeshHub.refreshRadar()
         changed()

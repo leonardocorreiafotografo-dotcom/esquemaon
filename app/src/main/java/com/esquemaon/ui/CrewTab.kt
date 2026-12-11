@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -63,6 +66,9 @@ fun CrewTab(s: Snap) {
             IconButton(onClick = { scan.launch(scanOptions(ctx.getString(R.string.scan_crew))) }) { Icon(Icons.Outlined.QrCodeScanner, stringResource(R.string.crew_join_qr), tint = Eo.Text2) }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!s.net.crewOk) item {
+                Text(stringResource(R.string.crew_server_soon), color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Eo.Card).padding(12.dp))
+            }
             item { MyStatus(s) }
             if (s.profile.isCouple) item { CoupleCard(s) }
             if (s.crews.isEmpty()) item {

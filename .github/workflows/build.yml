@@ -4,15 +4,8 @@ on:
     paths-ignore:
       - 'site/**'
   workflow_dispatch:
-  # Publicação automática: a cada 3 h confere se há versão nova ainda não publicada e se o servidor já aceita
-  # o app novo; se sim, publica. Se não há nada a publicar, termina em segundos.
-  schedule:
-    - cron: '17 */3 * * *'
 permissions:
   contents: write
-env:
-  REPO_RAW: https://github.com/${{ github.repository }}/releases/download/latest
-  SERVER: https://srv2189090.hstgr.cloud
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,45 +13,27 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0          # a chave antiga (já pública) é lida do histórico, nunca volta para o código
-      - name: Precisa publicar?
-        id: need
-        run: |
-          LOCAL=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
-          PUB=$(curl -fsSL "$REPO_RAW/version.json" 2>/dev/null | grep -oP '"code":\s*\K[0-9]+' || echo 0)
-          echo "Versão no código: $LOCAL · publicada: $PUB"
-          echo "newer=$([ "$LOCAL" -gt "$PUB" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          if [ "${{ github.event_name }}" = "schedule" ] && [ "$LOCAL" -le "$PUB" ]; then
-            echo "Nada novo para publicar."; echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/setup-java@v5
-        if: steps.need.outputs.skip != 'true'
         with:
           distribution: temurin
           java-version: 17
       - name: Preparar Android SDK
-        if: steps.need.outputs.skip != 'true'
         run: |
           SDKM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
           yes | $SDKM --licenses > /dev/null || true
           $SDKM "platforms;android-34" "build-tools;34.0.0" > /dev/null
           echo "sdk.dir=$ANDROID_HOME" > local.properties
       - uses: gradle/actions/setup-gradle@v4
-        if: steps.need.outputs.skip != 'true'
         with:
           gradle-version: "8.14.3"
       - name: Testes do servidor
-        if: steps.need.outputs.skip != 'true'
         run: cd server && node test.js && node test-places.js && node test-radar.js
       - name: Testes automáticos (JVM)
-        if: steps.need.outputs.skip != 'true'
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
       # Assinatura: os Secrets, se existirem. Sem eles, no main, a chave antiga (a mesma dos APKs já instalados,
       # já pública no histórico do Git: commit 96ba9dc). Nos outros branches, só o APK de debug.
       - name: Preparar assinatura de release
         id: sign
-        if: steps.need.outputs.skip != 'true'
         env:
           KS_B64: ${{ secrets.ESQUEMAON_KEYSTORE_B64 }}
           SP: ${{ secrets.ESQUEMAON_STORE_PASSWORD }}
@@ -79,10 +54,9 @@ jobs:
             echo "release=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Compilar APK de debug
-        if: steps.need.outputs.skip != 'true'
         run: gradle --no-daemon --stacktrace :app:assembleDebug
       - name: Compilar APK de release
-        if: steps.need.outputs.skip != 'true' && steps.sign.outputs.release == 'true'
+        if: steps.sign.outputs.release == 'true'
         env:
           ESQUEMAON_STORE_FILE: ${{ runner.temp }}/release.jks
         run: gradle --no-daemon --stacktrace :app:assembleRelease
@@ -90,7 +64,6 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
       - name: Renomear
-        if: steps.need.outputs.skip != 'true'
         run: |
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk out/EsquemaOn-debug.apk
@@ -101,25 +74,11 @@ jobs:
           NAME=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           echo "{\"code\":$CODE,\"name\":\"$NAME\"}" > out/version.json
       - uses: actions/upload-artifact@v4
-        if: steps.need.outputs.skip != 'true'
         with:
           name: EsquemaOn-apk
           path: out/*.apk
-      # O app novo depende do servidor novo (canais do radar e da galera). Só publica quando a VPS já foi atualizada:
-      # o servidor antigo responde 404 em /v1/topic; o novo responde 403 (sem registro) para este teste.
-      - name: Servidor pronto para esta versão?
-        id: srv
-        if: steps.need.outputs.skip != 'true' && github.ref == 'refs/heads/main'
-        run: |
-          CODE=$(curl -s -o /dev/null -w '%{http_code}' -m 15 -X POST "$SERVER/v1/topic?g=0123456789abcdef&p=00000000&t=0000000000000000" || echo 000)
-          echo "Servidor respondeu $CODE"
-          if [ "$CODE" = "403" ] || [ "$CODE" = "400" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::O servidor da VPS ainda não foi atualizado (resposta $CODE). O APK não foi publicado; o CI tenta de novo a cada 3 h. Na VPS: curl -fsSL https://raw.githubusercontent.com/${{ github.repository }}/main/server/update.sh | sudo bash"
-          fi
-      - name: Publicar APK em Release (main, assinado, servidor pronto, versão nova)
-        if: steps.need.outputs.skip != 'true' && github.ref == 'refs/heads/main' && steps.sign.outputs.release == 'true' && steps.srv.outputs.ready == 'true' && steps.need.outputs.newer == 'true'
+      - name: Publicar APK em Release (só no main, assinado)
+        if: github.ref == 'refs/heads/main' && steps.sign.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

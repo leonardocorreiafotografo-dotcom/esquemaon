@@ -278,7 +278,7 @@ internal fun NearbyMap(s: Snap, onOpen: (PeerUi) -> Unit, onSelf: () -> Unit) {
     val density = LocalDensity.current.density
     val measurer = rememberTextMeasurer()
     val hereLabel = stringResource(R.string.you_are_here)
-    val vr = s.viewR                                              // 50, 100 ou 200 m: o que eu escolhi enxergar
+    val vr = s.viewR                                              // 50 ou 100 m: o que eu escolhi enxergar
     var zoom by remember { mutableStateOf(18.3) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     var selected by remember { mutableStateOf<String?>(null) }
@@ -532,11 +532,19 @@ internal fun NearbyMap(s: Snap, onOpen: (PeerUi) -> Unit, onSelf: () -> Unit) {
             }
         }
 
-        // gente solta além do meu raio (até 300 m): só pontinhos, que se mexem como os balões
+        // gente solta além do meu raio (até 100 m): só pontinhos, que se mexem como os balões
         if (!inMode) for (p in s.far.sortedBy { it.pseudo }) key("far${p.pseudo}") {
             val (e, n) = posOf(p)
             val ae by animateFloatAsState(e.toFloat(), tween(3500), label = "fe")
             val an by animateFloatAsState(n.toFloat(), tween(3500), label = "fn")
+            val o = at(ae.toDouble(), an.toDouble())
+            Box(Modifier.offset { IntOffset((o.x - 4.dp.toPx()).roundToInt(), (o.y - 4.dp.toPx()).roundToInt()) }.size(8.dp).clip(CircleShape).background(PubColor))
+        }
+
+        // quem o radar do servidor achou perto mas não mandou perfil (ex.: PWA do iPhone): só um ponto
+        if (!inMode) for (d in s.dots) key("dot${d.id}") {
+            val ae by animateFloatAsState(d.east.toFloat(), tween(2500), label = "de")
+            val an by animateFloatAsState(d.north.toFloat(), tween(2500), label = "dn")
             val o = at(ae.toDouble(), an.toDouble())
             Box(Modifier.offset { IntOffset((o.x - 4.dp.toPx()).roundToInt(), (o.y - 4.dp.toPx()).roundToInt()) }.size(8.dp).clip(CircleShape).background(PubColor))
         }
@@ -558,7 +566,7 @@ internal fun NearbyMap(s: Snap, onOpen: (PeerUi) -> Unit, onSelf: () -> Unit) {
             }
         }
 
-        // alcance rápido: 50, 100 ou 200 m, sem sair do radar
+        // alcance rápido: 50 ou 100 m, sem sair do radar
         Row(Modifier.align(Alignment.TopStart).padding(8.dp).clip(RoundedCornerShape(20.dp)).background(Eo.Card).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
             Reach.LEVELS.forEach { m ->
                 val on = vr == m
@@ -600,5 +608,5 @@ private fun Double.pow(x: Double) = Math.pow(this, x)
 
 /** Zoom máximo: não há limite prático; o mapa de fundo só tem detalhe até o 19 e depois fica ampliado, mas o resto continua nítido. */
 internal const val MAX_ZOOM = 26.0
-internal const val MIN_ZOOM = 16.3     // cabe o alcance de 200 m
+internal const val MIN_ZOOM = 17.0     // cabe o alcance de 100 m
 

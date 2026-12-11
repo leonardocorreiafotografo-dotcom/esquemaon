@@ -58,27 +58,14 @@ class MeshTest {
         assertTrue(s.plausible(p))
     }
 
-    @Test fun celulasDoGpsQuemEstaPertoOuveOCanalDoOutro() {
-        val day = 20_000L
-        val a = -27.5954 to -48.5480
-        val ouco = Cells.around(day, a.first, a.second)
-        assertEquals(4, ouco.size); assertEquals(4, ouco.toSet().size)     // 4 canais: sobra espaço para lugar e galeras
-        assertEquals(Cells.mine(day, a.first, a.second), ouco[0])
-        // em qualquer lugar do mapa, quem está a até 350 m (qualquer direção) fala num canal que eu ouço
-        val rnd = java.util.Random(3)
-        repeat(3000) {
-            val me = (-33.0 + rnd.nextDouble() * 30) to (-73.0 + rnd.nextDouble() * 40)
-            val ang = rnd.nextDouble() * 2 * Math.PI; val d = rnd.nextDouble() * 350.0
-            val other = Geo.move(me.first, me.second, d * Math.cos(ang), d * Math.sin(ang))
-            assertTrue(Cells.mine(day, other.first, other.second) in Cells.around(day, me.first, me.second))
-        }
-        // a 3 km: não ouço
-        val longe = Geo.move(a.first, a.second, 3000.0, 0.0)
-        assertFalse(Cells.mine(day, longe.first, longe.second) in ouco)
-        // o canal muda a cada noite e o do lugar não revela a chave
-        assertTrue(Cells.mine(day + 1, a.first, a.second) != ouco[0])
-        assertEquals(16, Cells.place("chave-do-qr").length); assertFalse(Cells.place("chave-do-qr").contains("chave"))
-        assertTrue(Cells.place("a") != Cells.place("b"))
+    @Test fun radarDoServidorLeQuemEstaPertoECanalDoLugarNaoRevelaAChave() {
+        val l = NearRadar.parse("""[{"id":"0a1b2c3d","e":12.5,"n":-40,"in":0,"ph":0},{"id":"MAU","e":1,"n":1},{"id":"ffffffff","e":-80.2,"n":3.1,"nick":"Ana","ph":1}]""")
+        assertEquals(listOf("0a1b2c3d", "ffffffff"), l.map { it.id })       // apelido inválido fica de fora
+        assertEquals(12.5, l[0].east, 1e-9); assertEquals(-40.0, l[0].north, 1e-9)
+        assertTrue(NearRadar.parse("lixo").isEmpty())
+        assertEquals(40, NearRadar.parse((1..60).joinToString(",", "[", "]") { """{"id":"%08x","e":0,"n":0}""".format(it) }).size)
+        assertEquals(16, Topics.place("chave-do-qr").length); assertFalse(Topics.place("chave-do-qr").contains("chave"))
+        assertTrue(Topics.place("a") != Topics.place("b"))
     }
 
     @Test fun corAbreNosDoisEEsquemaFeitoEncerraParaOsDois() {

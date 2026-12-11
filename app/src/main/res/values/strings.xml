@@ -414,7 +414,7 @@
     <string name="set_gps_noperm">Localização: sem permissão. Sem ela você não aparece no radar de fora.</string>
     <string name="set_gps_ok">GPS: leitura boa. Sua posição vai borrada para quem está perto.</string>
     <string name="set_gps_weak">GPS: sem leitura boa agora (precisão pior que 60 m).</string>
-    <string name="set_how_it_connects">Como o app se conecta: tudo pela internet, com o servidor %1$s (repassa mensagens cifradas, galeras e contagens anônimas dos lugares). Quem está perto sai do GPS: sua posição vai borrada (até 20 m) e o servidor só sabe a região (~400 m). Mapa do OpenStreetMap; atualizações do GitHub.</string>
+    <string name="set_how_it_connects">Como o app se conecta: tudo pela internet, com o servidor %1$s. O radar do servidor usa sua posição do GPS só para dizer quem está a até 100 m (sem nome nem foto). Perfil, fotos, esquemas e conversa vão direto entre os celulares, cifrados. Mapa do OpenStreetMap; atualizações do GitHub.</string>
     <string name="set_battery">Liberar otimização de bateria</string>
     <string name="set_battery_ok">Otimização de bateria já liberada</string>
     <string name="set_privacy">Avisos e dados</string>
@@ -469,7 +469,7 @@
     <string name="onb_adults">Só para maiores de 18. Não é não: dá para denunciar e bloquear a qualquer momento.</string>
     <string name="onb_conn_title">Como o app se conecta</string>
     <string name="onb_gps_t">GPS</string>
-    <string name="onb_gps_d">Mostra quem está perto de você (até 50, 100 ou 200 m) e o mapa dos lugares. Sua posição vai sempre borrada, nunca o ponto exato.</string>
+    <string name="onb_gps_d">Mostra quem está a até 50 ou 100 m de você e o mapa dos lugares. Sua posição vai sempre borrada, nunca o ponto exato.</string>
     <string name="onb_net_t">Internet</string>
     <string name="onb_net_d">Leva esquemas, conversas, fotos e a galera, cifrados de ponta a ponta. Sem internet, o app fica parado.</string>
     <string name="onb_conn_privacy">O servidor (%1$s) só repassa mensagens cifradas e conta pessoas por lugar, sem nome nem foto.</string>
@@ -497,4 +497,5 @@
     <string name="n_pt_d">Alguém da galera marcou onde vocês se encontram.</string>
     <string name="svc_channel">Conexão ativa</string>
     <string name="svc_text">Radar e mensagens ligados. Toque para abrir.</string>
+    <string name="crew_server_soon">A galera online chega na próxima atualização do servidor. Por enquanto, combine pelo chat do esquema ou pelo seu app de mensagens.</string>
 </resources>
