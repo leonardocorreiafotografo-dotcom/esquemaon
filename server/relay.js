@@ -25,7 +25,10 @@
  *   POST /v1/radar/unlike?p&t&to  tira o interesse (e desfaz o esquema)
  *   POST /v1/radar/act?p&t&to&a=going|come|here|bye   recado entre quem deu esquema
  *   POST /v1/radar/block?p&t&to   bloqueia: um some para o outro
- *   GET  /v1/radar/mine?p&t       meus interesses e meus esquemas da noite
+ *   GET  /v1/radar/mine?p&t       meus interesses, os do meu par (casal), meus esquemas e cp (0 sozinho, 1 casal
+ *                                 esperando o par, 2 casal completo)
+ *        Casal: cada um entra pelo próprio celular com sg.w='c', g, rl e a mesma ck; vira um perfil só (duas fotos)
+ *        quando os dois estão ON, e o interesse do casal só vale com o sim dos dois.
  *   GET  /app/             o PWA (instalável): index.html, manifest, sw.js
  *   GET  /health
  * Lugares, ondas e pedidos ficam em STATE_DIRECTORY/places.json (nunca pessoas nem mensagens).
@@ -41,7 +44,11 @@ const { panels: makePanels } = require('./panels.js');
 
 const places = createPlaces({ dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null, adminKey: process.env.ADMIN_KEY || null });
 // Esquema (versão por link): o aviso vai pelo mesmo fluxo de eventos, como JSON em base64 (o app Android ignora).
-const esquema = createEsquema({ notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')) });
+// Casal: cada um no próprio celular; o radar sabe quem forma cada casal (groups).
+const esquema = createEsquema({
+  notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')),
+  groups: { entityId: (p) => radar.entityId(p), members: (e) => radar.members(e) },
+});
 const radar = createRadar({ rel: esquema });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
 const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
@@ -214,13 +221,14 @@ const server = http.createServer((req, res) => {
       return l ? json(res, 200, l) : bad(res, 400, 'parametros');
     }
     if (req.method === 'POST' && u.pathname === '/v1/radar/off') { res.writeHead(radar.off(p)); return res.end(); }
-    if (req.method === 'GET' && u.pathname === '/v1/radar/mine') return json(res, 200, esquema.mine(p));
+    if (req.method === 'GET' && u.pathname === '/v1/radar/mine') return json(res, 200, { ...esquema.mine(p), cp: radar.coupleState(p), me: radar.entityId(p) });
     if (req.method === 'POST' && ['/v1/radar/like', '/v1/radar/unlike', '/v1/radar/act', '/v1/radar/block'].includes(u.pathname)) {
       const to = u.searchParams.get('to') || '';
       if (!PSEUDO.test(to)) return bad(res, 400, 'parametros');
       if (u.pathname === '/v1/radar/like') {
-        const r = esquema.like(p, to, radar.sees(p, to));
-        return r.code === 200 ? json(res, 200, { match: r.match }) : bad(res, r.code, 'nao');
+        const e = radar.entityId(p);
+        const r = esquema.like(p, to, !!e && radar.sees(p, to));
+        return r.code === 200 ? json(res, 200, { match: r.match, par: r.par }) : bad(res, r.code, 'nao');
       }
       if (u.pathname === '/v1/radar/unlike') { esquema.unlike(p, to); res.writeHead(204); return res.end(); }
       if (u.pathname === '/v1/radar/act') { res.writeHead(esquema.act(p, to, u.searchParams.get('a'))); return res.end(); }

@@ -25,22 +25,40 @@ function meters(aLat, aLng, bLat, bLng) {
 const move = (lat, lng, north, east) => [lat + north / 111320, lng + east / (111320 * Math.cos((lat * Math.PI) / 180))];
 const offset = (aLat, aLng, bLat, bLng) => [((bLng - aLng) * 111320 * Math.cos(((aLat + bLat) / 2) * Math.PI / 180)), (bLat - aLat) * 111320];
 
-// Perfil da versão por link ("sinal"): quem eu sou, o que topo, quem quero conhecer, e como me reconhecer hoje.
+// Perfil da versão por link ("sinal"). Pessoa: quem sou (w), idade, o que topo, quem quero conhecer (sk; 'c' = aceito
+// casal, e aí cr = com quem do casal me relaciono). Casal: cada um entra pelo PRÓPRIO celular com w='c', o próprio gênero
+// (g) e com quem se relaciona (rl), e a mesma chave do casal (ck, resumo de um segredo que só os dois têm). O casal só
+// existe no radar quando os dois estão ON; aí vira um perfil só, com as duas fotos.
 const WHO = new Set(['h', 'm', 'c', 'o']);
+const GEN = new Set(['h', 'm', 'o']);
 const WANTS = new Set(['cv', 'dc', 'fc', 'sr', 'am', 'cs']);   // conversar, dançar, ficar, algo sério, amizade, conhecer casal
+const setOf = (v, ok, n) => [...new Set((Array.isArray(v) ? v : []).map(String).filter((x) => ok.has(x)))].slice(0, n);
 function profile(o) {
   if (o == null) return null;
   if (typeof o !== 'object') return undefined;
   const w = String(o.w || ''); const a = Math.floor(Number(o.a));
   if (!WHO.has(w) || !(a >= 18 && a <= 99)) return undefined;
-  const tp = [...new Set((Array.isArray(o.tp) ? o.tp : []).map(String).filter((x) => WANTS.has(x)))].slice(0, 6);
-  const sk = [...new Set((Array.isArray(o.sk) ? o.sk : []).map(String).filter((x) => WHO.has(x)))].slice(0, 4);
+  const tp = setOf(o.tp, WANTS, 6);
+  const sk = setOf(o.sk, WHO, 4);
   if (!sk.length) return undefined;
   const rc = String(o.rc || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 40);
-  return { w, a, tp, sk, rc };
+  if (w === 'c') {
+    const g = String(o.g || ''); const rl = setOf(o.rl, GEN, 3); const ck = String(o.ck || '');
+    if (!GEN.has(g) || !rl.length || !/^[0-9a-f]{16}$/.test(ck)) return undefined;
+    return { w, a, tp, sk, rc, g, rl, ck };
+  }
+  const cr = setOf(o.cr, GEN, 3);
+  if (sk.includes('c') && !cr.length) return undefined;           // aceita casal: diga com quem do casal se relaciona
+  return { w, a, tp, sk, rc, cr };
 }
-/** Os dois combinam: cada um é o que o outro quer conhecer. */
-const fits = (x, y) => x.sk.includes(y.w) && y.sk.includes(x.w);
+const typ = (x) => (x.kind === 'c' ? 'c' : x.g);
+/** Com quem cada um se relaciona, olhando para [other]: no casal, cada um por si; a pessoa sozinha, diante de um casal, usa cr. */
+const rels = (x, other) => (x.kind === 'c' ? x.mb : [{ g: x.g, rl: other.kind === 'c' ? x.cr : x.rl }]);
+/** Combinam: cada lado é o tipo que o outro procura, e existe pelo menos um par (um de cada lado) em que os dois se querem. */
+function fits(A, B) {
+  if (!A.sk.includes(typ(B)) || !B.sk.includes(typ(A))) return false;
+  return rels(A, B).some((ma) => rels(B, A).some((mb) => ma.rl.includes(mb.g) && mb.rl.includes(ma.g)));
+}
 
 function createRadar(opts = {}) {
   const now = opts.now || (() => Date.now());
@@ -85,18 +103,78 @@ function createRadar(opts = {}) {
   }
 
   /** Quem está a até 100 m de ([lat],[lng]). Só quem está ON recebe nome e foto. */
+  // ----- versão por link: "entidades" (uma pessoa, ou um casal com os dois ON)
+  const fresh = (e, t) => e && t - e.at <= TTL_MS;
+  function entities(t) {
+    const out = []; const cps = new Map();
+    for (const [q, e] of ppl) {
+      if (!fresh(e, t) || !e.sg) continue;
+      if (e.sg.w !== 'c') { out.push({ id: q, kind: 's', g: e.sg.w, a: e.sg.a, sk: e.sg.sk, tp: e.sg.tp, rl: e.sg.sk.filter((x) => GEN.has(x)), cr: e.sg.cr, lead: e, ents: [[q, e]] }); continue; }
+      let l = cps.get(e.sg.ck); if (!l) { l = []; cps.set(e.sg.ck, l); } l.push([q, e]);
+    }
+    for (const l of cps.values()) {
+      if (l.length !== 2) continue;                                        // só com os dois (e nunca com um terceiro)
+      l.sort((x, y) => (x[0] < y[0] ? -1 : 1));
+      const [a, b] = l.map((x) => x[1]);
+      const sk = a.sg.sk.filter((x) => b.sg.sk.includes(x));              // o casal procura o que os dois aceitam
+      if (!sk.length) continue;
+      const tp = a.sg.tp.filter((x) => b.sg.tp.includes(x));
+      out.push({ id: l[0][0], kind: 'c', sk, tp: tp.length ? tp : [...new Set([...a.sg.tp, ...b.sg.tp])], mb: [{ g: a.sg.g, rl: a.sg.rl, a: a.sg.a }, { g: b.sg.g, rl: b.sg.rl, a: b.sg.a }], lead: a, ents: l });
+    }
+    return out;
+  }
+  function entityOf(p, t, all) { return (all || entities(t)).find((x) => x.ents.some(([q]) => q === p)) || null; }
+  /** O id que representa [p] agora: ele mesmo, ou o casal (quando os dois estão ON). null = casal esperando o par. */
+  function entityId(p) {
+    const t = now(); const e = ppl.get(p); if (!fresh(e, t) || !e.sg) return p;
+    if (e.sg.w !== 'c') return p;
+    const x = entityOf(p, t); return x ? x.id : null;
+  }
+  /** Quem recebe os avisos de [eid]: a pessoa, ou os dois do casal. */
+  function members(eid) {
+    const t = now(); const e = ppl.get(eid);
+    if (fresh(e, t) && e.sg && e.sg.w === 'c') { const x = entityOf(eid, t); if (x) return x.ents.map(([q]) => q); }
+    return [eid];
+  }
+  /** 0 = não sou casal, 1 = casal esperando o par entrar, 2 = casal completo. */
+  function coupleState(p) { const t = now(); const e = ppl.get(p); if (!fresh(e, t) || !e.sg || e.sg.w !== 'c') return 0; return entityOf(p, t) ? 2 : 1; }
+
+  function nearSg(p, lat, lng, t) {
+    const all = entities(t); const V = entityOf(p, t, all); if (!V) return [];
+    const out = [];
+    for (const E of all) {
+      if (E === V || rel.blocked(V.id, E.id)) continue;
+      const L = E.lead; if (meters(lat, lng, L.lat, L.lng) > VIEW_M) continue;
+      if (!fits(V, E)) continue;
+      const esq = rel.matched(V.id, E.id);
+      const [bl, bo] = esq ? [L.lat, L.lng] : blurred(L, t); const [ex, ny] = offset(lat, lng, bl, bo);
+      const o = { id: E.id, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: L.pl ? 1 : 0, ph: 1, w: typ(E), tp: E.tp, sk: E.sk };
+      if (E.kind === 'c') {
+        let [[, a], [, b]] = E.ents; let mb = E.mb;
+        if (b.sg.g === 'm' && a.sg.g !== 'm') { [a, b] = [b, a]; mb = [mb[1], mb[0]]; }      // ela primeiro
+        o.nick = a.nick + ' & ' + b.nick; o.th = a.thumb; o.th2 = b.thumb; o.mb = mb;
+        if (esq) o.rc = [a.sg.rc, b.sg.rc].filter(Boolean).join(' / ');
+      } else {
+        o.nick = L.nick; o.th = L.thumb; o.a = E.a; if (E.sk.includes('c')) o.cr = E.cr;
+        if (esq) o.rc = L.sg.rc;
+      }
+      if (esq) o.m = 1;
+      out.push(o);
+    }
+    return out;
+  }
+
   function near(p, lat, lng) {
     if (!okLat(lat) || !okLng(lng)) return null;
     const t = now(); const me = ppl.get(p); const out = [];
+    if (fresh(me, t) && me.sg) return nearSg(p, lat, lng, t);
     for (const [q, e] of ppl) {
       if (t - e.at > TTL_MS) { ppl.delete(q); continue; }
       if (q === p) continue;
       if (rel.blocked(p, q)) continue;
       const mine = me && t - me.at <= TTL_MS ? me : null;
-      // versão por link: só aparece quem combina dos dois lados; quem não tem perfil de sinal não vê nem é visto por quem tem
-      if (mine && mine.sg && !(e.sg && fits(mine.sg, e.sg))) continue;
-      if (e.sg && !(mine && mine.sg)) continue;
-      const esq = !!(mine && rel.matched(p, q));
+      if (e.sg) continue;                                                  // quem usa o sinal (versão por link) não aparece para o app antigo
+      const esq = false;
       const same = !!(mine && e.pl && mine.pl === e.pl);                   // os dois dentro do mesmo lugar: todos se veem
       // fora de um lugar, só dentro do menor alcance entre os dois (quem não está ON vê pontos a até 50 m)
       const lim = same ? VIEW_M : Math.min(mine ? mine.r : 50, e.r);
@@ -106,8 +184,6 @@ function createRadar(opts = {}) {
       // deu esquema: os dois se veem no ponto exato; para todo o resto, o ponto borrado
       const [bl, bo] = esq ? [e.lat, e.lng] : blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
       const o = { id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0 };
-      if (esq) o.m = 1;
-      if (e.sg && mine && mine.sg) { o.w = e.sg.w; o.a = e.sg.a; o.tp = e.sg.tp; o.sk = e.sg.sk; if (esq) o.rc = e.sg.rc; }   // a roupa, só depois do esquema
       // quem vê é visto: foto e nome só entre quem aparece com foto (ou está no mesmo lugar)
       if (same || (mine && mine.vis && e.vis)) { o.nick = e.nick; o.th = e.thumb; o.ph = 1; } else o.ph = 0;
       out.push(o);
@@ -118,10 +194,10 @@ function createRadar(opts = {}) {
   function count() { return ppl.size; }
   /** Está no radar agora (para só aceitar interesse em quem existe e combina). */
   function sees(p, q) {
-    const t = now(); const a = ppl.get(p), b = ppl.get(q);
-    return !!(a && b && t - a.at <= TTL_MS && t - b.at <= TTL_MS && a.sg && b.sg && fits(a.sg, b.sg) && meters(a.lat, a.lng, b.lat, b.lng) <= 2 * VIEW_M);
+    const t = now(); const all = entities(t); const V = entityOf(p, t, all); const E = all.find((x) => x.id === q);
+    return !!(V && E && V !== E && fits(V, E) && meters(V.lead.lat, V.lead.lng, E.lead.lat, E.lead.lng) <= 2 * VIEW_M);
   }
-  return { on, off, near, tick, count, sees, _ppl: ppl, _blurred: blurred };
+  return { on, off, near, tick, count, sees, entityId, members, coupleState, _ppl: ppl, _blurred: blurred };
 }
 
 module.exports = { createRadar, VIEW_M, HOP_M, FIXED_M };

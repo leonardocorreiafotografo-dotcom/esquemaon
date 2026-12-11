@@ -53,6 +53,9 @@
   .sheet.open{display:flex}
   .sheet .in{width:100%;max-width:440px;background:#160f25;border-radius:22px 22px 0 0;padding:20px 18px calc(24px + env(safe-area-inset-bottom));border-top:1px solid var(--line);max-height:94vh;overflow-y:auto}
   .sheet .in.match{background:radial-gradient(circle at 50% 0,#5b2a8c,#160f25 70%)}
+  .duo{position:relative;width:76px;height:60px;flex:none} .duo img{position:absolute;width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid var(--card);background:#2a2142}
+  .duo img:first-child{left:0;top:0} .duo img:last-child{left:24px;top:8px}
+  .bigduo{display:flex;gap:8px;justify-content:center} .bigduo img{width:46%;max-width:170px;aspect-ratio:1;border-radius:20px;object-fit:cover;background:#2a2142}
   .bigph{width:180px;height:180px;border-radius:24px;object-fit:cover;display:block;margin:0 auto 10px;background:#2a2142}
   .color{width:76px;height:76px;border-radius:50%;margin:12px auto}
   @keyframes glow{0%,100%{box-shadow:0 0 10px currentColor}50%{box-shadow:0 0 40px currentColor}} .color{animation:glow 1.6s infinite}
@@ -95,6 +98,12 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
 const WHO = { h: 'Homem', m: 'Mulher', c: 'Casal', o: 'Outro' };
 const WHO_SEEK = { m: 'Mulher', h: 'Homem', c: 'Casal', o: 'Outro' };
+const GEN = { m: 'Ela', h: 'Ele', o: 'Outro' };                      // quem sou dentro do casal
+const REL = { m: 'Mulher', h: 'Homem', o: 'Outro' };                  // com quem fico
+const CR = { m: 'Com ela (mulher)', h: 'Com ele (homem)', o: 'Outro(a)' };   // sozinho(a), aceitando casal: com quem do casal
+const C_SEEK = { m: 'Meninas', h: 'Meninos', c: 'Outro casal', o: 'Outro' };   // casal sai com
+const lower = (l) => l.map((x) => x.toLowerCase()).join(' e ');
+const g2 = (g) => ({ m: 'Ela', h: 'Ele', o: 'Outro' }[g] || '');
 const WANTS = { cv: 'Conversar', dc: 'Dançar', fc: 'Ficar', sr: 'Algo sério', am: 'Amizade', cs: 'Conhecer casal' };
 const COLORS = ['#ffd166', '#ff6b8b', '#3cc8ff', '#ff8cf0', '#7aa2ff', '#ff9f43'];
 const ICE = {
@@ -112,16 +121,32 @@ let nightId = store.get('night', null);
 if (!nightId || nightId.day !== night()) { nightId = { day: night(), p: hex(4) }; store.set('night', nightId); store.set('tonight', null); }   // apelido interno novo a cada noite
 const P = nightId.p, T = dev.t;
 const prof = store.get('prof', null);
+const invite = (location.hash.match(/casal=([0-9a-f]{32})/) || [])[1] || '';
+if (invite) history.replaceState(null, '', location.pathname);
+if (invite && prof && prof.who !== 'c') { prof.who = 'c'; prof.tp = []; prof.sk = []; }
 const tonight = store.get('tonight', null);
 
 const S = {
-  step: !prof ? 'cad' : !tonight || !tonight.photo ? 'photo' : !tonight.signal ? 'signal' : 'app',
-  prof: prof || { nick: '', age: '', who: '', tp: [], sk: [], ok: false },
+  step: !prof || invite ? 'cad' : !tonight || !tonight.photo ? 'photo' : !tonight.signal ? 'signal' : 'app',
+  prof: Object.assign({ nick: '', age: '', who: invite ? 'c' : '', tp: [], sk: [], cr: [], g: '', rl: [], cs: '' }, prof || {}),
   tonight: tonight || { photo: '', rc: '', signal: '' },
   tab: 'here', mode: store.get('mode', 'list'),
   loc: null, acc: 1e9, locErr: '', people: new Map(), likes: new Set(), matches: new Set(), seen: new Set(),
-  lastOn: 0, onAt: null, online: true, onErr: '', unread: 0, sheetFor: null, sheetMatch: false,
+  lastOn: 0, onAt: null, ck: '', cp: 0, eid: null, par: new Set(), invite, online: true, onErr: '', unread: 0, sheetFor: null, sheetMatch: false,
 };
+
+// ---------------------------------------------------------------- casal: chave = resumo de um segredo que só os dois têm
+async function coupleKey(cs) {
+  if (!cs) return '';
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('EO-CASAL|' + cs));
+  return Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+}
+const inviteLink = () => location.origin + location.pathname + '#casal=' + S.prof.cs;
+async function shareInvite() {
+  const url = inviteLink(); const text = 'Vamos aparecer como casal no EsquemaOn? Abre este link no seu celular e tira sua foto: ' + url;
+  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn · casal', text, url }); return; } } catch (_) { return; }
+  location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+}
 
 // ---------------------------------------------------------------- rede
 const q = (extra = '') => `p=${P}&t=${T}${extra}`;
@@ -153,7 +178,7 @@ async function beOn() {
   const pf = S.prof, tn = S.tonight;
   const r = await api('POST', '/v1/radar/on', {
     x: S.loc[0], y: S.loc[1], acc: S.acc, nick: pf.nick, thumb: tn.photo, adult: true, r: 100, vis: true,
-    sg: { w: pf.who, a: +pf.age, tp: pf.tp, sk: pf.sk, rc: tn.rc },
+    sg: pf.who === 'c' ? { w: 'c', a: +pf.age, tp: pf.tp, sk: pf.sk, rc: tn.rc, g: pf.g, rl: pf.rl, ck: S.ck } : { w: pf.who, a: +pf.age, tp: pf.tp, sk: pf.sk, rc: tn.rc, cr: pf.sk.includes('c') ? pf.cr : [] },
   });
   if (r && r.status === 204) { S.lastOn = Date.now(); S.onAt = S.loc; S.onErr = ''; }
   else if (r && r.status === 422) S.onErr = 'GPS fraco: vá para um lugar mais aberto ou espere uns segundos.';
@@ -167,6 +192,7 @@ async function tick() {
     if (S.acc > 60) { S.onErr = 'GPS fraco (' + Math.round(S.acc) + ' m). Espere uns segundos ou vá para um lugar mais aberto.'; return; }
     const now = Date.now();
     if (!S.lastOn || now - S.lastOn > 30_000 || (S.onAt && meters(S.onAt, S.loc) > 8)) await beOn();
+    if (S.prof.who === 'c' && (!S.mineAt || now - S.mineAt > 9000)) { S.mineAt = now; await loadMine(); }
     const r = await api('GET', `/v1/radar/near?x=${S.loc[0]}&y=${S.loc[1]}`);
     if (r && r.ok) {
       const list = (await r.json()).filter((o) => o.w && o.th);
@@ -190,9 +216,11 @@ function listen() {
     if (!o || typeof o.k !== 'string' || !/^[0-9a-f]{8}$/.test(o.id || '')) return;
     const p = S.people.get(o.id); const nick = p ? p.nick : 'Seu esquema';
     if (o.k === 'esq') { S.matches.add(o.id); S.likes.add(o.id); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(o.id); render(); }
+    if (o.k === 'par') { S.par.add(o.id); vibrate(60); toast('Seu par curtiu ' + nick + '. Veja e marque também, se topar: o esquema do casal só vale com o sim dos dois.'); render(); }
     if (o.k === 'fim') { S.matches.delete(o.id); toast(nick + ' encerrou o esquema. Tudo bem, a noite continua.'); render(); }
     if (o.k === 'act') {
       vibrate(120);
+      if (o.par) { toast('Seu par avisou ' + nick + ': ' + ({ going: 'está indo até lá', come: 'pediu para virem até vocês', here: 'chegou' }[o.a] || 'mandou um recado') + '.'); return; }
       toast({ going: nick + ' está indo até você 💜', come: nick + ' pediu: vem você. Está ' + (p && p.m ? 'a ~' + dist(p) + ' m' : 'perto') + '.', here: nick + ' diz: cheguei!' }[o.a] || nick + ' mandou um recado.');
     }
   };
@@ -200,7 +228,7 @@ function listen() {
 }
 async function loadMine() {
   const r = await api('GET', '/v1/radar/mine');
-  if (r && r.ok) { const o = await r.json(); S.likes = new Set(o.likes); S.matches = new Set(o.matches); render(); }
+  if (r && r.ok) { const o = await r.json(); S.likes = new Set(o.likes); S.matches = new Set(o.matches); S.par = new Set(o.par || []); S.cp = o.cp || 0; S.eid = o.me || null; if (S.step === 'app' && !$('#sheet').classList.contains('open')) render(); }
 }
 
 // ---------------------------------------------------------------- câmera (só ao vivo, nunca galeria)
@@ -227,6 +255,16 @@ function chips(map, sel, key, multi = true) {
   return '<div class="chips">' + Object.entries(map).map(([k, t]) => `<button class="chip ${(multi ? sel.includes(k) : sel === k) ? 'sel' : ''}" data-k="${key}" data-v="${k}" data-multi="${multi ? 1 : 0}">${t}</button>`).join('') + '</div>';
 }
 function wantsFor(who) { return who === 'c' ? { cs: WANTS.cs, cv: WANTS.cv, dc: WANTS.dc, fc: WANTS.fc } : { cv: WANTS.cv, dc: WANTS.dc, fc: WANTS.fc, sr: WANTS.sr, am: WANTS.am }; }
+function photos(p, cls) { return p.th2 ? `<span class="duo ${cls || ''}"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></span>` : `<img class="ph ${cls || ''}" src="${esc(p.th)}" alt="">`; }
+function about(p) {
+  if (p.w === 'c') {
+    const mb = p.mb || [];
+    return mb.map((m) => `${g2(m.g)} ${m.a} · fica com ${lower(m.rl.map((x) => REL[x]))}`).join('<br>') + `<br>Sai com: ${lower((p.sk || []).map((k) => C_SEEK[k]))}`;
+  }
+  let t = `${WHO[p.w]}, ${p.a}`;
+  if (p.cr && p.cr.length) t += ` · aceita casal (fica ${p.cr.map((x) => ({ m: 'com ela', h: 'com ele', o: 'com outro(a)' }[x])).join(' e ')})`;
+  return t;
+}
 function tags(p) { const mine = new Set(S.prof.tp); return (p.tp || []).map((k) => `<span class="tag ${mine.has(k) ? 'same' : ''}">${esc(WANTS[k] || k)}</span>`).join(''); }
 
 function render() {
@@ -240,9 +278,16 @@ function render() {
     <div class="card"><label class="l">Como quer ser chamado(a)</label><input type="text" id="nick" maxlength="20" value="${esc(pf.nick)}" placeholder="Apelido" autocomplete="nickname">
     <label class="l">Idade</label><input type="number" id="age" inputmode="numeric" min="18" max="99" value="${esc(pf.age)}" placeholder="18+">
     <label class="l">Eu sou</label>${chips(WHO, pf.who, 'who', false)}
+    ${pf.who === 'c' ? `<div class="tip">💑 Cada um entra pelo <b>próprio celular</b>, com a própria foto. No radar, vocês viram um perfil só, com as duas fotos, e só aparecem quando os dois estão no app.</div>
+    <label class="l">Quem é você no casal</label>${chips(GEN, pf.g, 'g', false)}
+    <label class="l">Você fica com</label>${chips(REL, pf.rl, 'rl')}
+    <label class="l">O casal topa</label>${chips(wantsFor('c'), pf.tp, 'tp')}
+    <label class="l">O casal sai com</label>${chips(C_SEEK, pf.sk, 'sk')}
+    <p class="mini">Vale o que os dois escolherem: se um marcar "Meninas" e o outro não, o casal não aparece para meninas.</p>` : `
     <label class="l">Topo</label>${chips(wantsFor(pf.who), pf.tp, 'tp')}
     <label class="l">Quero conhecer</label>${chips(WHO_SEEK, pf.sk, 'sk')}
-    ${pf.who === 'c' ? `<label class="check"><input type="checkbox" id="cok" ${pf.ok ? 'checked' : ''}> Nós dois concordamos em aparecer como casal, e o esquema só vale com o sim de nós dois.</label>` : ''}
+    ${pf.sk.includes('c') ? `<label class="l">Num casal, eu fico</label>${chips(CR, pf.cr, 'cr')}<p class="mini">Você só aparece para casais em que alguém fica com você, e que saem com ${pf.who === 'm' ? 'meninas' : pf.who === 'h' ? 'meninos' : 'alguém como você'}.</p>` : ''}`}
+    ${pf.who === 'c' && S.invite ? '<div class="tip">💌 Você abriu o convite do seu par. Ao continuar, vocês formam o casal.</div>' : ''}
     <label class="check"><input type="checkbox" id="adult" ${pf.age >= 18 ? 'checked' : ''}> Tenho 18 anos ou mais e vou respeitar quem disser não.</label></div>
     <button class="btn" id="goCad">Continuar</button>`;
   }
@@ -271,6 +316,7 @@ function statusLine() {
   if (!S.loc) return '<div class="warn">📍 Procurando sua localização…</div>';
   if (!S.online) return '<div class="warn">Sem internet agora. Tentando de novo…</div>';
   if (S.onErr) return `<div class="warn">${esc(S.onErr)}</div>`;
+  if (S.prof.who === 'c' && S.cp === 1) return '<div class="warn">💑 Esperando seu par entrar. O casal só aparece quando os dois estão no app, cada um com a sua foto. <button class="chip" id="invite2" style="margin-top:8px">Mandar o link para meu par</button></div>';
   return '';
 }
 
@@ -281,7 +327,7 @@ function radarSvg(list) {
   g += '<text x="0" y="-166" text-anchor="middle" font-size="11" fill="#a99fc0">N</text>';
   for (const p of list) {
     const ex = !!p.m; const x = Math.max(-R, Math.min(R, p.e * sc)), y = Math.max(-R, Math.min(R, -p.n * sc));
-    const col = ex ? pairColor(P, p.id) : '#b06cff';
+    const col = ex ? pairColor(S.eid || P, p.id) : '#b06cff';
     if (ex) g += `<line x1="0" y1="0" x2="${x}" y2="${y}" stroke="${col}" stroke-width="2" stroke-dasharray="4 4" opacity=".7"/><circle class="pulse" cx="${x}" cy="${y}" r="9" fill="${col}"/>`;
     else g += `<circle cx="${x}" cy="${y}" r="16" fill="${col}" opacity=".13"/>`;
     g += `<g class="rd" data-p="${p.id}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${ex ? 10 : 8}" fill="${col}" stroke="#0d0a14" stroke-width="2"/>${ex ? `<text class="lbl" x="${x + 13}" y="${y + 4}">${esc(p.nick)} 💜</text>` : ''}<circle cx="${x}" cy="${y}" r="20" fill="transparent"/></g>`;
@@ -302,18 +348,19 @@ function renderApp(v) {
     const empty = !list.length ? `<div class="card center"><p class="sub" style="margin:0">Ninguém aberto e que combina com você por perto agora. A lista se atualiza sozinha a cada 3 s.</p><a class="btn ghost" href="demo.html">Ver como funciona (demonstração)</a></div>` : '';
     if (S.mode === 'radar') { v.innerHTML = statusLine() + seg + nearBox + radarSvg(list) + (list.length ? '' : empty); return; }
     v.innerHTML = statusLine() + `<div class="stat"><div><b style="color:var(--acc)">${list.length}</b><small>combinam com você aqui</small></div><div><b>${S.matches.size}</b><small>esquemas</small></div></div>` + seg + nearBox + empty +
-      list.sort((a, b) => (b.m || 0) - (a.m || 0) || dist(a) - dist(b)).map((p) => `<div class="person" data-p="${p.id}"><img class="ph" src="${esc(p.th)}" alt=""><div class="info"><b>${esc(p.nick)}</b> <span class="meta">· ${WHO[p.w] || ''}${p.w === 'c' ? '' : ', ' + p.a}</span><div>${tags(p)}</div></div><div class="heart">${S.matches.has(p.id) ? '💜' : S.likes.has(p.id) ? '🤍' : '♡'}</div></div>`).join('');
+      list.sort((a, b) => (b.m || 0) - (a.m || 0) || dist(a) - dist(b)).map((p) => `<div class="person" data-p="${p.id}">${photos(p)}<div class="info"><b>${esc(p.nick)}</b><div class="meta">${about(p)}</div><div>${tags(p)}${S.par.has(p.id) && !S.likes.has(p.id) ? '<span class="tag open">seu par curtiu</span>' : ''}</div></div><div class="heart">${S.matches.has(p.id) ? '💜' : S.likes.has(p.id) ? '🤍' : '♡'}</div></div>`).join('');
   }
   if (S.tab === 'esq') {
     S.unread = 0;
     const m = [...S.matches]; const w = [...S.likes].filter((id) => !S.matches.has(id));
-    const row = (id, sub) => { const p = S.people.get(id); return `<div class="person" data-${S.matches.has(id) ? 'm' : 'p'}="${id}">${p ? `<img class="ph" src="${esc(p.th)}" alt="">` : '<div class="ph"></div>'}<div class="info"><b>${p ? esc(p.nick) : 'Saiu do radar'}</b><div class="meta">${sub(p)}</div></div></div>`; };
+    const row = (id, sub) => { const p = S.people.get(id); return `<div class="person" data-${S.matches.has(id) ? 'm' : 'p'}="${id}">${p ? photos(p) : '<div class="ph"></div>'}<div class="info"><b>${p ? esc(p.nick) : 'Saiu do radar'}</b><div class="meta">${sub(p)}</div></div></div>`; };
     v.innerHTML = `<h2>Deu esquema 💜</h2>${m.length ? m.map((id) => row(id, (p) => p ? 'a ~' + dist(p) + ' m' + (p.rc ? ' · ' + esc(p.rc) : '') : 'fora do alcance agora')).join('') : '<p class="sub">Ainda nenhum. Marque interesse em quem você curtir: só aparece aqui se for dos dois.</p>'}
     <h2>Esperando (só você sabe)</h2>${w.length ? w.map((id) => row(id, (p) => 'Se ' + (p ? pr(p, 'ela', 'ele', 'eles') : 'a pessoa') + ' também marcar, vira esquema. Se não, ninguém fica sabendo.')).join('') : '<p class="sub">Nada esperando.</p>'}`;
   }
   if (S.tab === 'me') {
     const pf = S.prof; const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); const inst = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-    v.innerHTML = `<h2>Eu</h2><div class="card center"><img class="bigph" style="width:110px;height:110px;border-radius:50%" src="${esc(tn.photo)}" alt=""><b>${esc(pf.nick)}</b><div class="mini">${WHO[pf.who]}${pf.who === 'c' ? '' : ', ' + esc(pf.age)} · ${pf.tp.map((k) => WANTS[k]).join(', ') || '—'}</div><div class="mini">Quero conhecer: ${pf.sk.map((k) => WHO_SEEK[k]).join(', ')}</div></div>
+    v.innerHTML = `<h2>Eu</h2><div class="card center"><img class="bigph" style="width:110px;height:110px;border-radius:50%" src="${esc(tn.photo)}" alt=""><b>${esc(pf.nick)}</b><div class="mini">${pf.who === 'c' ? 'Casal · ' + g2(pf.g) + ', ' + esc(pf.age) + ' · fica com ' + lower(pf.rl.map((x) => REL[x])) : WHO[pf.who] + ', ' + esc(pf.age)} · ${pf.tp.map((k) => WANTS[k]).join(', ') || '—'}</div><div class="mini">${pf.who === 'c' ? 'O casal sai com: ' + lower(pf.sk.map((k) => C_SEEK[k])) : 'Quero conhecer: ' + pf.sk.map((k) => WHO_SEEK[k]).join(', ')}</div></div>
+    ${pf.who === 'c' ? `<div class="card"><b>💑 Casal</b><div class="mini">${S.cp === 2 ? 'Seu par está no app: vocês aparecem como um perfil só.' : 'Seu par ainda não entrou hoje. O casal só aparece quando os dois estão no app.'}</div><button class="btn" id="invite">Mandar o link para meu par</button></div>` : ''}
     <div class="card"><b>Meu sinal agora</b><div class="mini">${tn.signal === 'w' ? '⚪ Só com meus amigos' : '💜 Aberto(a) a conhecer'}</div><button class="btn ghost" id="chg">Mudar sinal</button><button class="btn ghost" id="newPhoto">Tirar outra foto</button><button class="btn ghost" id="editCad">Mudar cadastro</button></div>
     ${inst ? '' : `<div class="card"><b>Deixe na tela de início</b><div class="mini">${ios ? 'No Safari: toque em Compartilhar (□↑) › Adicionar à Tela de Início. Assim você recebe os avisos e não perde seu cadastro.' : 'Toque no menu do navegador (⋮) › Adicionar à tela inicial. Abre direto, como um app.'}</div>${S.installEvt ? '<button class="btn" id="install">Adicionar agora</button>' : ''}</div>`}
     <div class="card"><b>Segurança</b><div class="mini">Ninguém vê sua distância exata antes do esquema · bloquear e denunciar em 1 toque · interesse é em segredo · tudo da noite some em 12 h.</div></div>
@@ -327,16 +374,17 @@ function drawPerson() {
   const id = S.sheetFor; const p = S.people.get(id); const box = $('#sheetIn'); box.className = 'in';
   if (!p) { box.innerHTML = '<p class="sub center">Essa pessoa saiu do radar.</p><button class="btn ghost" id="close">Fechar</button>'; $('#close').onclick = closeSheet; return; }
   const liked = S.likes.has(id), m = S.matches.has(id);
-  box.innerHTML = `<img class="bigph" src="${esc(p.th)}" alt=""><div class="center"><h2 style="margin:4px 0">${esc(p.nick)}</h2><div class="mini">${WHO[p.w]}${p.w === 'c' ? '' : ', ' + p.a} · quer conhecer ${(p.sk || []).map((k) => WHO_SEEK[k].toLowerCase()).join(' ou ')}</div><div style="margin:8px 0">${tags(p)}</div></div>
-  <div class="tip">💜 Marque interesse em segredo. Se ${pr(p, 'ela', 'ele', 'eles')} também marcar você, deu esquema e os dois ficam sabendo. Se não, nada acontece e ninguém fica sabendo.</div>
+  box.innerHTML = `${p.th2 ? `<div class="bigduo"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></div>` : `<img class="bigph" src="${esc(p.th)}" alt="">`}<div class="center"><h2 style="margin:4px 0">${esc(p.nick)}</h2><div class="mini">${about(p)}</div><div style="margin:8px 0">${tags(p)}</div></div>
+  <div class="tip">💜 Marque interesse em segredo. Se ${pr(p, 'ela', 'ele', 'eles')} também ${p.w === 'c' ? 'marcarem (os dois)' : 'marcar'} você, deu esquema e todos ficam sabendo. Se não, nada acontece e ninguém fica sabendo.</div>
+  ${S.prof.who === 'c' ? `<div class="tip">💑 ${S.par.has(id) ? '<b>Seu par já curtiu.</b> Se você marcar também, vale como interesse do casal.' : 'No casal, o interesse só vale quando <b>os dois</b> marcam (cada um no seu celular).'}</div>` : ''}
   ${m ? '<button class="btn green" id="seeMatch">Deu esquema! Ver como chegar</button>' : liked ? '<button class="btn ghost" id="unlike">Interesse marcado (em segredo) · desmarcar</button>' : '<button class="btn" id="like">💜 Marcar interesse (em segredo)</button>'}
   <div class="row"><button class="btn ghost" id="block">Bloquear</button><button class="btn ghost" id="report">Denunciar</button></div>
   <button class="btn ghost" id="close">Fechar</button>`;
   const L = $('#like'); if (L) L.onclick = async () => {
     L.disabled = true; const r = await api('POST', '/v1/radar/like?to=' + id);
-    if (r && r.ok) { const o = await r.json(); S.likes.add(id); if (o.match) { S.matches.add(id); showMatch(id); render(); return; } toast('Interesse marcado. Só você sabe. Se for dos dois, avisamos.'); }
+    if (r && r.ok) { const o = await r.json(); S.likes.add(id); if (o.match) { S.matches.add(id); showMatch(id); render(); return; } toast(o.par === false ? 'Interesse marcado. Falta seu par marcar também: o esquema do casal só vale com o sim dos dois.' : 'Interesse marcado. Só você sabe. Se for dos dois, avisamos.'); }
     else if (r && r.status === 429) toast('Você já marcou muita gente hoje. Dê uma chance para quem você marcou.');
-    else if (r && r.status === 400) toast('Essa pessoa saiu do radar.');
+    else if (r && r.status === 400) toast(S.prof.who === 'c' && S.cp !== 2 ? 'Seu par ainda não entrou: o casal só aparece com os dois.' : 'Essa pessoa saiu do radar.');
     else toast('Não deu agora. Tente de novo.');
     drawPerson(); render();
   };
@@ -359,10 +407,10 @@ function showMatch(id) {
   S.sheetFor = id; S.sheetMatch = true; drawMatch(); $('#sheet').classList.add('open');
 }
 function drawMatch() {
-  const id = S.sheetFor; const p = S.people.get(id); const col = pairColor(P, id); const box = $('#sheetIn'); box.className = 'in match';
+  const id = S.sheetFor; const p = S.people.get(id); const col = pairColor(S.eid || P, id); const box = $('#sheetIn'); box.className = 'in match';
   const ice = (p && (p.tp || []).map((k) => ICE[k]).find(Boolean) || ICE.cv).map((t) => esc(t.replace('{me}', S.prof.nick)));
   box.innerHTML = `<div class="center"><div style="font-size:15px;color:#e5d2ff">Deu esquema 💜</div>
-  ${p ? `<img class="bigph" style="width:120px;height:120px;border-radius:50%;margin-top:10px" src="${esc(p.th)}" alt="">` : ''}
+  ${p ? (p.th2 ? `<div class="bigduo" style="margin-top:10px"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></div>` : `<img class="bigph" style="width:120px;height:120px;border-radius:50%;margin-top:10px" src="${esc(p.th)}" alt="">`) : ''}
   <h1>Você e ${p ? esc(p.nick) : 'seu esquema'}</h1><p class="sub" style="margin:4px 0">Os dois querem. ${p ? pr(p, 'Ela sabe', 'Ele sabe', 'Eles sabem') : 'A pessoa sabe'} que vocês podem se encontrar.</p>
   <div class="color" style="background:${col};color:${col}"></div><div class="mini">A cor de vocês: os dois veem a mesma. Mostre a tela para se reconhecerem.</div></div>
   ${p ? `<div class="tip">📍 <b>Onde:</b> a ~${dist(p)} m${p.rc ? ' · ' + esc(p.rc) : ''}. No radar, o ponto pisca nesta cor.</div>` : '<div class="tip">📍 Saiu do alcance do radar por agora.</div>'}
@@ -382,15 +430,15 @@ function refreshSheet() { if (!S.sheetFor) return; if (S.sheetMatch) { const d =
 function closeSheet() { $('#sheet').classList.remove('open'); S.sheetFor = null; S.sheetMatch = false; render(); }
 
 // ---------------------------------------------------------------- botões
-function readCad() { const n = $('#nick'), a = $('#age'); if (n) S.prof.nick = n.value.trim(); if (a) S.prof.age = a.value; const c = $('#cok'); if (c) S.prof.ok = c.checked; }
+function readCad() { const n = $('#nick'), a = $('#age'); if (n) S.prof.nick = n.value.trim(); if (a) S.prof.age = a.value; }
 function bind() {
   document.querySelectorAll('.chip[data-k]').forEach((b) => b.onclick = () => {
     readCad(); const k = b.dataset.k, val = b.dataset.v;
     if (b.dataset.multi === "1") { const a = S.prof[k]; const i = a.indexOf(val); i >= 0 ? a.splice(i, 1) : a.push(val); }
-    else { S.prof[k] = val; if (k === 'who') S.prof.tp = []; }
+    else { S.prof[k] = val; if (k === 'who') { S.prof.tp = []; S.prof.sk = []; } }
     render();
   });
-  const gc = $('#goCad'); if (gc) gc.onclick = () => {
+  const gc = $('#goCad'); if (gc) gc.onclick = async () => {
     readCad(); const pf = S.prof;
     if (!pf.nick) return toast('Escolha um apelido.');
     if (!(+pf.age >= 18 && +pf.age <= 99)) return toast('Só para maiores de 18.');
@@ -398,8 +446,13 @@ function bind() {
     if (!pf.who) return toast('Escolha: homem, mulher, casal ou outro.');
     if (!pf.tp.length) return toast('Escolha pelo menos uma coisa que você topa.');
     if (!pf.sk.length) return toast('Escolha quem você quer conhecer.');
-    if (pf.who === 'c' && !pf.ok) return toast('O casal só aparece com o sim dos dois.');
-    store.set('prof', pf); S.step = S.tonight.photo ? (S.tonight.signal ? 'app' : 'signal') : 'photo'; render(); if (S.step === 'app') go(); if (S.step === 'photo') openCam();
+    if (pf.who === 'c') {
+      if (!pf.g) return toast('Diga quem é você no casal.');
+      if (!pf.rl.length) return toast('Diga com quem você fica.');
+      if (S.invite) pf.cs = S.invite; else if (!pf.cs) pf.cs = hex(16);
+    } else if (pf.sk.includes('c') && !pf.cr.length) return toast('Diga com quem do casal você fica.');
+    S.invite = '';
+    store.set('prof', pf); S.ck = await coupleKey(pf.who === 'c' ? pf.cs : ''); S.lastOn = 0; S.step = S.tonight.photo ? (S.tonight.signal ? 'app' : 'signal') : 'photo'; render(); if (S.step === 'app') go(); if (S.step === 'photo') openCam();
   };
   const oc = $('#openCam'); if (oc) oc.onclick = openCam;
   const sn = $('#snap'); if (sn) sn.onclick = snap;
@@ -415,6 +468,8 @@ function bind() {
   };
   const ch = $('#chg'); if (ch) ch.onclick = () => { S.step = 'signal'; render(); };
   const np = $('#newPhoto'); if (np) np.onclick = () => { S.tonight.photo = ''; S.step = 'photo'; render(); openCam(); };
+  const iv = $('#invite'); if (iv) iv.onclick = shareInvite;
+  const iv2 = $('#invite2'); if (iv2) iv2.onclick = shareInvite;
   const lv = $('#leave'); if (lv) lv.onclick = async () => { await api('POST', '/v1/radar/off'); S.tonight.signal = 'w'; store.set('tonight', S.tonight); S.people.clear(); toast('Você saiu do radar.'); render(); };
   const ins = $('#install'); if (ins) ins.onclick = async () => { const e = S.installEvt; S.installEvt = null; if (e) { e.prompt(); await e.userChoice; } render(); };
   const ml = $('#mList'); if (ml) ml.onclick = () => { S.mode = 'list'; store.set('mode', 'list'); render(); };
@@ -429,7 +484,7 @@ $('#sheet').onclick = (e) => { if (e.target.id === 'sheet') closeSheet(); };
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; });
 
 let started = false;
-function go() { if (started) return; started = true; startGps(); listen(); loadMine(); tick(); }
+async function go() { if (started) return; started = true; S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); loadMine(); tick(); }
 render();
 if (S.step === 'app') go();
 if (S.step === 'photo') setTimeout(() => { if ($('#openCam')) openCam(); }, 300);

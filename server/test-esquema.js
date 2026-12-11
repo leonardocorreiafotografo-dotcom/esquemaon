@@ -5,88 +5,178 @@ const { createEsquema, MAX_LIKES } = require('./esquema.js');
 
 let T = 5_000_000;
 const sent = [];
-const esq = createEsquema({ now: () => T, notify: (to, o) => sent.push({ to, ...o }) });
-const r = createRadar({ now: () => T, rel: esq });
+let r = null;
+const esq = createEsquema({ now: () => T, notify: (to, o) => sent.push({ to, ...o }), groups: { entityId: (p) => r.entityId(p), members: (e) => r.members(e) } });
+r = createRadar({ now: () => T, rel: esq });
 const JPG = 'data:image/jpeg;base64,' + Buffer.from('foto').toString('base64');
+const JPG2 = 'data:image/jpeg;base64,' + Buffer.from('foto2').toString('base64');
 const LAT = -27.5954, LNG = -48.548;
 const mv = (n, e) => [LAT + n / 111320, LNG + e / (111320 * Math.cos(LAT * Math.PI / 180))];
-const put = (p, n, e, sg) => { const [x, y] = mv(n, e); return r.on(p, { x, y, acc: 10, nick: p.slice(0, 3), thumb: JPG, adult: true, r: 100, sg }); };
+const put = (p, n, e, sg, nick, th) => { const [x, y] = mv(n, e); return r.on(p, { x, y, acc: 10, nick: nick || p.slice(0, 3), thumb: th || JPG, adult: true, r: 100, sg }); };
 const near = (p, n = 0, e = 0) => r.near(p, ...mv(n, e));
 const ids = (l) => l.map((o) => o.id).sort();
+const like = (p, q) => esq.like(p, q, !!r.entityId(p) && r.sees(p, q));
+const msgs = () => sent.map((m) => m.to + ':' + m.k + ':' + m.id).sort();
 
+// ================================================================ pessoas sozinhas
 const LEO = { w: 'h', a: 35, tp: ['cv'], sk: ['m'], rc: 'camisa azul' };
 const CAMILA = { w: 'm', a: 27, tp: ['cv', 'dc'], sk: ['h'], rc: 'vestido vermelho' };
 const BIA = { w: 'm', a: 24, tp: ['dc'], sk: ['m'] };                  // só quer conhecer mulheres: não combina com Leo
-const CASAL = { w: 'c', a: 34, tp: ['cs'], sk: ['c', 'm'] };
 
-// perfil inválido
 assert.strictEqual(put('aaaaaaaa', 0, 0, { w: 'x', a: 30, sk: ['m'] }), 400);
 assert.strictEqual(put('aaaaaaaa', 0, 0, { w: 'h', a: 17, sk: ['m'] }), 400);
 assert.strictEqual(put('aaaaaaaa', 0, 0, { w: 'h', a: 30, sk: [] }), 400);
+assert.strictEqual(put('aaaaaaaa', 0, 0, { w: 'm', a: 30, sk: ['h', 'c'] }), 400);   // aceita casal sem dizer com quem do casal
 
 assert.strictEqual(put('1eo00000', 0, 0, LEO), 204);
 assert.strictEqual(put('ca000000', 20, 15, CAMILA), 204);
 assert.strictEqual(put('b1a00000', -20, 10, BIA), 204);
-assert.strictEqual(put('cc000000', 10, -30, CASAL), 204);
 assert.strictEqual(r.on('d0000000', { x: mv(5, 5)[0], y: mv(5, 5)[1], acc: 10, nick: 'App', thumb: JPG, adult: true, r: 100 }), 204);   // app antigo, sem perfil
 
-// 1) só aparece quem combina dos dois lados, com o perfil; quem não tem perfil não aparece para quem tem
 assert.deepStrictEqual(ids(near('1eo00000')), ['ca000000']);
 const c = near('1eo00000')[0];
-assert.strictEqual(c.w, 'm'); assert.strictEqual(c.a, 27); assert.deepStrictEqual(c.tp, ['cv', 'dc']); assert.strictEqual(c.rc, undefined);   // como reconhecer: só depois do esquema
-assert.ok(!c.m);
-assert.deepStrictEqual(ids(near('b1a00000', -20, 10)), []);             // Bia não vê Leo nem Camila
+assert.strictEqual(c.w, 'm'); assert.strictEqual(c.a, 27); assert.deepStrictEqual(c.tp, ['cv', 'dc']);
+assert.strictEqual(c.rc, undefined); assert.ok(!c.m);                    // como reconhecer: só depois do esquema
+assert.deepStrictEqual(ids(near('b1a00000', -20, 10)), []);
 assert.ok(!near('d0000000', 5, 5).some((o) => o.id === '1eo00000'));    // app antigo não vê quem usa o sinal
 
-// 2) interesse em segredo: não avisa ninguém
-assert.deepStrictEqual(esq.like('1eo00000', 'ca000000', r.sees('1eo00000', 'ca000000')), { code: 200, match: false });
+// interesse em segredo
+assert.deepStrictEqual(like('1eo00000', 'ca000000'), { code: 200, match: false, par: true });
 assert.strictEqual(sent.length, 0);
-assert.deepStrictEqual(esq.mine('ca000000'), { likes: [], matches: [] });   // Camila não fica sabendo
-// não dá para marcar quem não combina
-assert.strictEqual(esq.like('1eo00000', 'b1a00000', r.sees('1eo00000', 'b1a00000')).code, 400);
+assert.deepStrictEqual(esq.mine('ca000000'), { likes: [], par: [], matches: [] });
+assert.strictEqual(like('1eo00000', 'b1a00000').code, 400);             // não dá para marcar quem não combina
 
-// 3) ponto borrado antes do esquema
+// ponto borrado antes do esquema
 const real = { e: 15, n: 20 };
 let blur = 0; for (let i = 0; i < 10; i++) { T += 5_000; put('1eo00000', 0, 0, LEO); put('ca000000', 20, 15, CAMILA); const o = near('1eo00000')[0]; blur = Math.max(blur, Math.hypot(o.e - real.e, o.n - real.n)); }
 assert.ok(blur > 1, 'antes do esquema precisa ser aproximado');
 
-// 4) dos dois: deu esquema, os dois são avisados, e o ponto fica exato só entre os dois
-assert.deepStrictEqual(esq.like('ca000000', '1eo00000', r.sees('ca000000', '1eo00000')), { code: 200, match: true });
-assert.deepStrictEqual(sent.map((m) => m.to + ':' + m.k + ':' + m.id).sort(), ['1eo00000:esq:ca000000', 'ca000000:esq:1eo00000']);
+// dos dois: deu esquema, ponto exato só entre os dois
+assert.deepStrictEqual(like('ca000000', '1eo00000'), { code: 200, match: true, par: true });
+assert.deepStrictEqual(msgs(), ['1eo00000:esq:ca000000', 'ca000000:esq:1eo00000']);
 const ex = near('1eo00000')[0];
-assert.strictEqual(ex.m, 1); assert.strictEqual(ex.rc, 'vestido vermelho'); assert.ok(Math.hypot(ex.e - real.e, ex.n - real.n) < 0.5, 'exato depois do esquema');
-assert.deepStrictEqual(esq.mine('1eo00000'), { likes: ['ca000000'], matches: ['ca000000'] });
-// outro homem continua vendo a Camila no ponto aproximado
+assert.strictEqual(ex.m, 1); assert.strictEqual(ex.rc, 'vestido vermelho'); assert.ok(Math.hypot(ex.e - real.e, ex.n - real.n) < 0.5);
 assert.strictEqual(put('a0000000', 10, -30, { w: 'h', a: 40, tp: ['cv'], sk: ['m'] }), 204);
-const cc = near('a0000000', 10, -30).find((o) => o.id === 'ca000000'); assert.ok(cc && !cc.m);
-assert.ok(!near('cc000000', 10, -30).some((o) => o.id === 'ca000000'));   // casal que busca casal ou mulher, e ela só homem: não se veem
+const cc = near('a0000000', 10, -30).find((o) => o.id === 'ca000000'); assert.ok(cc && !cc.m);   // para os outros, continua aproximado
 
-// 5) recados só entre quem deu esquema
+// recados
 sent.length = 0;
 assert.strictEqual(esq.act('1eo00000', 'ca000000', 'going'), 204);
 assert.deepStrictEqual(sent, [{ to: 'ca000000', k: 'act', id: '1eo00000', a: 'going' }]);
-assert.strictEqual(esq.act('1eo00000', 'cc000000', 'going'), 403);
+assert.strictEqual(esq.act('1eo00000', 'a0000000', 'going'), 403);
 assert.strictEqual(esq.act('1eo00000', 'ca000000', 'xss'), 400);
 
-// 6) desistir: acaba o esquema, avisa o outro, volta o ponto aproximado
+// desistir e bloquear
 sent.length = 0;
 assert.strictEqual(esq.act('ca000000', '1eo00000', 'bye'), 204);
 assert.deepStrictEqual(sent, [{ to: '1eo00000', k: 'fim', id: 'ca000000' }]);
 assert.ok(!near('1eo00000')[0].m);
-
-// 7) bloquear: um some para o outro e não dá mais para marcar
 assert.strictEqual(esq.block('ca000000', '1eo00000'), 204);
-assert.deepStrictEqual(ids(near('1eo00000')), []);
+assert.ok(!near('1eo00000').some((o) => o.id === 'ca000000'));
 assert.ok(!near('ca000000', 20, 15).some((o) => o.id === '1eo00000'));
-assert.strictEqual(esq.like('1eo00000', 'ca000000', true).code, 409);
+assert.strictEqual(like('1eo00000', 'ca000000').code, 409);
+['1eo00000', 'ca000000', 'b1a00000', 'a0000000', 'd0000000'].forEach((p) => r.off(p));
 
-// 8) limite de interesses por noite
+// ================================================================ casal: cada um no próprio celular, vira um perfil só
+T += 60_000; sent.length = 0;
+const CK = '0123456789abcdef';
+// "casal só com meninas": ela fica com mulher e homem, ele fica com mulher
+const ELA = { w: 'c', a: 34, tp: ['cs', 'cv', 'fc'], sk: ['m', 'c'], g: 'm', rl: ['m', 'h'], ck: CK, rc: 'vestido preto' };
+const ELE = { w: 'c', a: 36, tp: ['cs', 'fc'], sk: ['m'], g: 'h', rl: ['m'], ck: CK, rc: 'camisa branca' };
+assert.strictEqual(put('e1a00000', 0, 0, { ...ELA, ck: 'xyz' }), 400);
+assert.strictEqual(put('e1a00000', 0, 0, { ...ELA, rl: [] }), 400);
+
+// mulher que aceita casal e se relaciona com ele; mulher que aceita casal e quer ela; mulher que não aceita casal;
+// homem que aceita casal (o casal só sai com meninas); outro casal
+const JOANA = { w: 'm', a: 29, tp: ['fc'], sk: ['h', 'c'], cr: ['h'] };
+const ANA = { w: 'm', a: 31, tp: ['fc'], sk: ['c'], cr: ['m'] };
+const LU = { w: 'm', a: 26, tp: ['cv'], sk: ['h'] };
+const RAFA = { w: 'h', a: 33, tp: ['fc'], sk: ['m', 'c'], cr: ['m'] };
+const CK2 = 'fedcba9876543210';
+const OUTRA = { w: 'c', a: 30, tp: ['cs'], sk: ['c'], g: 'm', rl: ['m'], ck: CK2 };
+const OUTRO = { w: 'c', a: 32, tp: ['cs'], sk: ['c'], g: 'h', rl: ['m'], ck: CK2 };
+
+assert.strictEqual(put('e1a00000', 0, 0, ELA, 'Lu', JPG), 204);
+assert.strictEqual(put('10a00000', 10, 10, JOANA, 'Joana'), 204);
+assert.strictEqual(put('a1a00000', -10, 10, ANA, 'Ana'), 204);
+assert.strictEqual(put('1u000000', 10, -10, LU, 'Lu2'), 204);
+assert.strictEqual(put('9afa0000', -10, -10, RAFA, 'Rafa'), 204);
+
+// só um do casal entrou: o casal não aparece para ninguém e ele não vê ninguém
+assert.strictEqual(r.coupleState('e1a00000'), 1);
+assert.deepStrictEqual(near('e1a00000'), []);
+assert.ok(!near('10a00000', 10, 10).some((o) => o.w === 'c'));
+assert.strictEqual(r.entityId('e1a00000'), null);
+assert.strictEqual(like('e1a00000', '10a00000').code, 400);
+
+// o par entrou: um perfil só, com as duas fotos
+assert.strictEqual(put('e1e00000', 2, 1, ELE, 'Dani', JPG2), 204);
+assert.strictEqual(r.coupleState('e1e00000'), 2);
+const C = r.entityId('e1a00000'); assert.strictEqual(C, r.entityId('e1e00000')); assert.strictEqual(C, 'e1a00000');
+assert.deepStrictEqual(r.members(C).sort(), ['e1a00000', 'e1e00000']);
+const seen = near('10a00000', 10, 10).find((o) => o.w === 'c');
+assert.ok(seen && seen.id === C); assert.strictEqual(seen.nick, 'Lu & Dani'); assert.strictEqual(seen.th, JPG); assert.strictEqual(seen.th2, JPG2);
+assert.deepStrictEqual(seen.mb.map((m) => m.g + ':' + m.rl.join('')), ['m:mh', 'h:m']);
+assert.deepStrictEqual(seen.sk, ['m']);                                   // o casal procura só o que os dois aceitam
+assert.deepStrictEqual(seen.tp, ['cs', 'fc']);
+assert.strictEqual(seen.rc, undefined);
+assert.strictEqual(near('10a00000', 10, 10).filter((o) => o.w === 'c').length, 1);   // aparece uma vez só
+
+// quem vê o casal
+const sees = (p, n, e) => near(p, n, e).some((o) => o.id === C);
+assert.ok(sees('10a00000', 10, 10), 'Joana: aceita casal e fica com ele (que fica com mulher)');
+assert.ok(sees('a1a00000', -10, 10), 'Ana: aceita casal e fica com ela (que fica com mulher)');
+assert.ok(!sees('1u000000', 10, -10), 'Lu2 não aceita casal');
+assert.ok(!sees('9afa0000', -10, -10), 'Rafa: o casal só sai com meninas');
+// e o casal vê Joana e Ana (os dois celulares veem a mesma lista)
+assert.deepStrictEqual(ids(near('e1a00000')), ['10a00000', 'a1a00000']);
+assert.deepStrictEqual(ids(near('e1e00000', 2, 1)), ['10a00000', 'a1a00000']);
+const jo = near('e1a00000').find((o) => o.id === '10a00000'); assert.deepStrictEqual(jo.cr, ['h']);   // o casal sabe com quem dela ela quer
+// "ela do casal só fica com homem": Ana (quer ela) some
+assert.strictEqual(put('e1a00000', 0, 0, { ...ELA, rl: ['h'] }, 'Lu'), 204);
+assert.ok(!sees('a1a00000', -10, 10)); assert.ok(sees('10a00000', 10, 10));
+assert.strictEqual(put('e1a00000', 0, 0, ELA, 'Lu'), 204);
+
+// casal com casal: os dois casais aceitam casal; ela (deste) fica com mulher, ela (do outro) fica com mulher
+assert.strictEqual(put('0a000000', 30, 0, OUTRA, 'Bel'), 204); assert.strictEqual(put('0b000000', 31, 0, OUTRO, 'Caio'), 204);
+assert.ok(!near('0a000000', 30, 0).some((o) => o.id === C), 'este casal procura só meninas (ele não aceita casal)');
+assert.strictEqual(put('e1e00000', 2, 1, { ...ELE, sk: ['m', 'c'] }, 'Dani', JPG2), 204);
+assert.ok(near('0a000000', 30, 0).some((o) => o.id === C), 'agora os dois aceitam casal');
+assert.ok(near('e1a00000').some((o) => o.id === r.entityId('0a000000')));
+
+// esquema do casal: só vale com o sim dos dois
+sent.length = 0;
+assert.deepStrictEqual(like('10a00000', C), { code: 200, match: false, par: true });   // Joana marca o casal: ninguém sabe
+assert.deepStrictEqual(sent, []);
+assert.deepStrictEqual(like('e1a00000', '10a00000'), { code: 200, match: false, par: false });   // ela marca: falta ele
+assert.deepStrictEqual(msgs(), ['e1e00000:par:10a00000']);            // ele fica sabendo que o par curtiu
+assert.deepStrictEqual(esq.mine('e1e00000').par, ['10a00000']);
+sent.length = 0;
+assert.deepStrictEqual(like('e1e00000', '10a00000'), { code: 200, match: true, par: true });     // ele também: deu esquema
+assert.deepStrictEqual(msgs(), ['10a00000:esq:' + C, 'e1a00000:esq:10a00000', 'e1e00000:esq:10a00000']);
+assert.strictEqual(near('10a00000', 10, 10).find((o) => o.id === C).m, 1);
+assert.strictEqual(near('10a00000', 10, 10).find((o) => o.id === C).rc, 'vestido preto / camisa branca');
+assert.strictEqual(near('e1e00000', 2, 1).find((o) => o.id === '10a00000').m, 1);
+assert.deepStrictEqual(esq.mine('e1e00000').matches, ['10a00000']);
+// recado da Joana chega aos dois; recado dele chega a ela e ao par
+sent.length = 0;
+assert.strictEqual(esq.act('10a00000', C, 'come'), 204);
+assert.deepStrictEqual(msgs(), ['e1a00000:act:10a00000', 'e1e00000:act:10a00000']);
+sent.length = 0;
+assert.strictEqual(esq.act('e1e00000', '10a00000', 'going'), 204);
+assert.deepStrictEqual(msgs(), ['10a00000:act:' + C, 'e1a00000:act:10a00000']);
+// um terceiro com a mesma chave do casal: o casal some (nunca vira trio por engano)
+assert.strictEqual(put('e1f00000', 1, 1, { ...ELE, g: 'm' }, 'X'), 204);
+assert.ok(!sees('10a00000', 10, 10));
+r.off('e1f00000');
+assert.ok(sees('10a00000', 10, 10));
+
+// ================================================================ limite e prazo
+['10a00000', 'a1a00000', '1u000000', '9afa0000', 'e1a00000', 'e1e00000', '0a000000', '0b000000'].forEach((p) => r.off(p));
 for (let i = 0; i < MAX_LIKES; i++) esq.like('f0000000', (0x10000000 + i).toString(16), true);
 assert.strictEqual(esq.like('f0000000', 'ffffffff', true).code, 429);
 T += 13 * 3600_000; esq.tick();
 assert.strictEqual(esq.like('f0000000', 'ffffffff', true).code, 200);     // noite nova
+assert.deepStrictEqual(esq.mine('1eo00000'), { likes: [], par: [], matches: [] });
 
-// 9) tudo some com o tempo
-assert.deepStrictEqual(esq.mine('1eo00000'), { likes: [], matches: [] });
-
-console.log('esquema: todos os testes passaram');
+console.log('esquema e casal: todos os testes passaram');

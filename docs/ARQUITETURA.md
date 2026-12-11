@@ -113,8 +113,14 @@ terem visto a foto um do outro e dito sim**.
   Se for dos dois, o servidor avisa os dois pelo `/v1/stream` (JSON em base64). Recados só entre quem deu esquema
   (indo, vem você, cheguei, desisti). Bloquear some um para o outro. Tudo na memória, vale 12 h.
 - `demo.html`: demonstração com pessoas fictícias, sempre marcada como tal.
-- Ainda não: confirmação do casal pelos dois celulares, galera e "amigo apresenta" na versão por link, conta com chave
-  de acesso (rosto/digital) para não perder o cadastro.
+- **Casal**: cada um entra pelo próprio celular, com a própria foto, e diz quem é (ela/ele), com quem fica (`rl`) e
+  com quem o casal sai (meninas, meninos, outro casal). Um cria o casal e manda o link (`#casal=<segredo>`); o servidor
+  só vê o resumo (`ck`). Com os dois ON, viram um perfil só (duas fotos, "Lu & Dani"); com um só, o casal não aparece.
+  Vale o que os dois aceitam (interseção). Quem está sozinho só vê casal se aceitar casal e disser com quem do casal
+  fica (`cr`); só aparece se houver um par, um de cada lado, que se queira dos dois lados. O interesse do casal só vale
+  quando os dois marcam; quando um marca, o outro recebe "seu par curtiu". Um terceiro com a mesma chave desfaz o casal.
+- Ainda não: galera e "amigo apresenta" na versão por link, conta com chave de acesso (rosto/digital) para não perder o
+  cadastro.
 
 ## 8. Build e assinatura
 

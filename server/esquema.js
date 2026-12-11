@@ -3,9 +3,13 @@
  * Esquema da versão por link: interesse em SEGREDO, decidido aqui no servidor.
  *  - Marcar interesse em alguém não avisa essa pessoa. Ninguém consegue ler os interesses de ninguém (nem um app
  *    modificado), porque eles nunca saem daqui.
- *  - Quando os dois marcaram um ao outro, "deu esquema": os dois são avisados na hora e passam a se ver com a
- *    posição precisa (só entre os dois). Se um desiste ou bloqueia, acaba, e volta o ponto aproximado.
+ *  - Quando os dois lados marcaram um ao outro, "deu esquema": todos são avisados na hora e passam a se ver com a
+ *    posição precisa (só entre eles). Se um desiste ou bloqueia, acaba, e volta o ponto aproximado.
+ *  - Casal: o interesse do casal só vale quando OS DOIS marcaram (cada um no próprio celular). Quando um marca, o par
+ *    recebe "seu par curtiu" para ver e decidir também.
  *  - Tudo só na memória e com prazo de uma noite (12 h). Nada vai para o disco.
+ * Os ids aqui são de "entidade": uma pessoa (o apelido da noite) ou um casal (o apelido de um dos dois). [groups] diz
+ * quem é quem: entityId(apelido) e members(entidade).
  */
 
 const TTL_MS = 12 * 3600_000;
@@ -15,64 +19,81 @@ const ACTS = new Set(['going', 'come', 'here', 'bye']);
 function createEsquema(opts = {}) {
   const now = opts.now || (() => Date.now());
   const notify = opts.notify || (() => {});
-  const likes = new Map();       // eu -> Map(pessoa -> quando)
-  const matches = new Map();     // "a|b" (ordenado) -> { at }
-  const blocks = new Map();      // eu -> Map(pessoa -> quando)  (vale 24 h; o apelido da noite muda todo dia)
-  const count = new Map();       // eu -> { n, at } interesses na noite
+  const groups = opts.groups || { entityId: (p) => p, members: (e) => [e] };
+  const likes = new Map();       // apelido -> Map(entidade -> quando)
+  const matches = new Map();     // "a|b" (entidades, ordenado) -> { at }
+  const blocks = new Map();      // apelido -> Map(entidade -> quando)  (vale 24 h; o apelido da noite muda todo dia)
+  const count = new Map();       // apelido -> { n, at } interesses na noite
 
   const key = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
   const fresh = (at) => now() - at < TTL_MS;
+  const ent = (p) => groups.entityId(p);
+  const mem = (e) => groups.members(e);
+  const tell = (list, o, except) => { for (const m of list) if (m !== except) notify(m, o); };
 
-  function blocked(a, b) { const x = blocks.get(a)?.get(b), y = blocks.get(b)?.get(a); return !!((x && now() - x < 2 * TTL_MS) || (y && now() - y < 2 * TTL_MS)); }
+  function liked(p, e) { const at = likes.get(p)?.get(e); return !!(at && fresh(at)); }
+  /** A entidade [a] (todos os seus membros) marcou [b]. */
+  function wants(a, b) { const m = mem(a); return m.length > 0 && m.every((p) => liked(p, b)); }
   function matched(a, b) { const m = matches.get(key(a, b)); return !!(m && fresh(m.at)); }
-  function liked(a, b) { const at = likes.get(a)?.get(b); return !!(at && fresh(at)); }
+  function blockedBy(p, e) { const at = blocks.get(p)?.get(e); return !!(at && now() - at < 2 * TTL_MS); }
+  function blocked(a, b) { return mem(a).some((p) => blockedBy(p, b)) || mem(b).some((p) => blockedBy(p, a)); }
 
-  /** Marca interesse. 200 {match:true|false}; 409 já bloqueado; 429 passou do limite da noite. */
+  /** Marca interesse. 200 {match, par}; 400 não dá (saiu ou não combina); 409 bloqueado; 429 passou do limite. */
   function like(p, q, ok = true) {
-    if (p === q || !ok) return { code: 400 };
-    if (blocked(p, q)) return { code: 409 };
+    const e = ent(p);
+    if (!e || e === q || !ok) return { code: 400 };
+    if (blocked(e, q)) return { code: 409 };
     let c = count.get(p); if (!c || !fresh(c.at)) { c = { n: 0, at: now() }; count.set(p, c); }
     let m = likes.get(p); if (!m) { m = new Map(); likes.set(p, m); }
     if (!m.has(q)) { if (c.n >= MAX_LIKES) return { code: 429 }; c.n++; }
     m.set(q, now());
-    if (liked(q, p) && !matched(p, q)) {
-      matches.set(key(p, q), { at: now() });
-      notify(q, { k: 'esq', id: p }); notify(p, { k: 'esq', id: q });
-      return { code: 200, match: true };
+    if (matched(e, q)) return { code: 200, match: true, par: true };
+    const par = wants(e, q);
+    if (!par) tell(mem(e), { k: 'par', id: q }, p);                       // casal: falta o par; ele fica sabendo
+    if (par && wants(q, e)) {
+      matches.set(key(e, q), { at: now() });
+      tell(mem(q), { k: 'esq', id: e }); tell(mem(e), { k: 'esq', id: q });
+      return { code: 200, match: true, par: true };
     }
-    return { code: 200, match: matched(p, q) };
+    return { code: 200, match: false, par };
   }
 
   /** Tira o interesse (e desfaz o esquema, se havia). */
-  function unlike(p, q) {
-    likes.get(p)?.delete(q);
-    end(p, q);
+  function unlike(p, q) { likes.get(p)?.delete(q); const e = ent(p); if (e) end(e, q, p); }
+  function end(e, q, by) {
+    if (!matches.delete(key(e, q))) return;
+    tell(mem(q), { k: 'fim', id: e }); tell(mem(e), { k: 'fim', id: q }, by);
   }
-  function end(p, q) { if (matches.delete(key(p, q))) notify(q, { k: 'fim', id: p }); }
 
-  /** Recado entre quem deu esquema: "estou indo", "vem você", "cheguei", "desisti". */
+  /** Recado entre quem deu esquema: "estou indo", "vem você", "cheguei", "desisti". O par (no casal) também fica sabendo. */
   function act(p, q, a) {
     if (!ACTS.has(a)) return 400;
-    if (!matched(p, q)) return 403;
-    if (a === 'bye') { likes.get(p)?.delete(q); end(p, q); return 204; }
-    notify(q, { k: 'act', id: p, a });
+    const e = ent(p);
+    if (!e || !matched(e, q)) return 403;
+    if (a === 'bye') { for (const x of mem(e)) likes.get(x)?.delete(q); end(e, q, p); return 204; }
+    tell(mem(q), { k: 'act', id: e, a });
+    tell(mem(e), { k: 'act', id: q, a, par: 1 }, p);
     return 204;
   }
 
   function block(p, q) {
-    if (p === q) return 400;
+    const e = ent(p) || p;
+    if (e === q) return 400;
     let s = blocks.get(p); if (!s) { s = new Map(); blocks.set(p, s); }
     s.set(q, now());
-    likes.get(p)?.delete(q); likes.get(q)?.delete(p);
-    if (matches.delete(key(p, q))) notify(q, { k: 'fim', id: p });
+    for (const x of mem(e)) likes.get(x)?.delete(q);
+    for (const x of mem(q)) likes.get(x)?.delete(e);
+    if (matches.delete(key(e, q))) tell(mem(q), { k: 'fim', id: e });
     return 204;
   }
 
-  /** O que eu tenho agora: em quem marquei interesse e com quem deu esquema (para reabrir a página). */
+  /** O que eu tenho agora: quem eu marquei, quem meu par marcou (casal) e com quem deu esquema. */
   function mine(p) {
+    const e = ent(p) || p;
     const l = []; for (const [q, at] of likes.get(p) || []) if (fresh(at)) l.push(q);
-    const m = []; for (const [k, v] of matches) if (fresh(v.at)) { const [a, b] = k.split('|'); if (a === p) m.push(b); else if (b === p) m.push(a); }
-    return { likes: l, matches: m };
+    const par = []; for (const x of mem(e)) if (x !== p) for (const [q, at] of likes.get(x) || []) if (fresh(at) && !par.includes(q)) par.push(q);
+    const m = []; for (const [k, v] of matches) if (fresh(v.at)) { const [a, b] = k.split('|'); if (a === e) m.push(b); else if (b === e) m.push(a); }
+    return { likes: l, par, matches: m };
   }
 
   function tick() {
