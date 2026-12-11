@@ -4,6 +4,7 @@ local.properties
 .idea/
 *.iml
 keystore.properties
-*.jks.release
-esquemaon-release.jks
+*.jks
+*.keystore
 __pycache__/
+.kotlin/

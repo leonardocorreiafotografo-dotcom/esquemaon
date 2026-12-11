@@ -2,77 +2,184 @@ package com.esquemaon
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.annotation.StringRes
 import com.esquemaon.core.*
+import com.esquemaon.mesh.CrewBook
+import com.esquemaon.mesh.CrewSelf
 import com.esquemaon.mesh.E2E
 import com.esquemaon.mesh.Engine
 import com.esquemaon.mesh.Me
-import com.esquemaon.mesh.Mesh
 import com.esquemaon.mesh.MeshHub
+import com.esquemaon.mesh.MeshState
+import com.esquemaon.mesh.Peer
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
 import java.security.SecureRandom
 
 /**
- * Estado do app. O radar abre ligado, só escutando (pontos sem foto). Depois do cadastro e do botão ON a pessoa
- * passa a aparecer com foto. O lugar é opcional: um ponto maior no radar; entrar troca para o grupo fechado dele.
+ * Controlador do app. Guarda o Engine (radar e esquemas), o CrewBook (galeras) e o lugar, e publica para as telas um
+ * retrato imutável ([Snap]) num StateFlow. As telas nunca leem o Engine direto: só o retrato, e agem pelas funções daqui.
+ *
+ * O núcleo (internet/servidor de repasse) liga ao abrir o app; o Bluetooth entra quando a permissão é dada.
  */
 object Session {
     lateinit var app: Context
-    var profile by mutableStateOf(Profile())
-    var place by mutableStateOf<Place?>(null)
-    var started by mutableStateOf(false)
-    var on by mutableStateOf(false)
-    var goTab by mutableIntStateOf(-1)
-    var engine: Engine? = null
-    var tick by mutableIntStateOf(0)
+        private set
+    private val main = Handler(Looper.getMainLooper())
+
+    private val _state = MutableStateFlow(Snap())
+    val state: StateFlow<Snap> = _state.asStateFlow()
+
+    /** Avisos curtos (barra embaixo da tela) no lugar dos Toasts. */
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    /** Aba que uma notificação ou ação pediu para abrir (0 Radar, 1 Galera, 2 Esquemas, 3 Eu). */
+    private val _goTab = MutableSharedFlow<Int>(replay = 1, extraBufferCapacity = 4)
+    val goTab: SharedFlow<Int> = _goTab.asSharedFlow()
+
+    var profile = Profile()
+        private set
+    private var engine: Engine? = null
+    private var crews: CrewBook? = null
+    private var place: Place? = null
+    private var filter = GridFilter()
     private var lastIncoming = 0
-
-    fun init(c: Context) { app = c.applicationContext; profile = ProfileStore.load() }
-
-    fun save() { ProfileStore.save(profile) }
-    fun photoOk() = ProfileStore.photoOk(app, profile)
-
-    /** Só liga com 18+, apelido, foto do dia e "me interesso por" preenchido. */
-    /** "Não deu certo": quem passou por isso fica fora do radar até as 06:00. */
-    fun offToday() = Prefs.getLong("off_day", -1) == ProfileStore.today()
-    fun blockToday() { Prefs.putLong("off_day", ProfileStore.today()); goOff() }
-    /** Libera o radar de novo antes das 06:00 (útil nos testes). */
-    fun clearBlock() { Prefs.putLong("off_day", -1); tick++ }
+    private var pending = false
     @Volatile var foreground = false
 
-    /** Quem pode me ver. -1 = ainda não escolheu (a tela "Quem pode te ver?" aparece antes do primeiro ON). */
-    var visMode: Int
-        get() {
-            val v = Prefs.getInt("vis2", -2)
-            if (v != -2) return v
-            val old = Prefs.getInt("vis_mode", -1)                          // versões 0.11/0.12: só "todo mundo perto" vira Visível
-            return if (old < 0) -1 else if (old == 2) Vis.VISIVEL.code else Vis.PONTO.code
-        }
-        set(v) { Prefs.putInt("vis2", v); engine?.visMode = if (v < 0) Vis.PONTO.code else v; engine?.sendPresence(); tick++ }
-    val visChosen get() = visMode >= 0
-    val vis get() = Vis.of(visMode) ?: Vis.PONTO
-    /** Alcance de visão fora de um lugar: 50 m (padrão) ou 100 m (limite). */
-    var viewR: Int
-        get() = Prefs.getInt("view_r", Vis.R_DEF).coerceIn(Vis.R_MIN, Vis.R_MAX)
-        set(v) { Prefs.putInt("view_r", v.coerceIn(Vis.R_MIN, Vis.R_MAX)); engine?.viewR = viewR; engine?.sendPresence(); tick++ }
+    fun init(c: Context) {
+        if (::app.isInitialized) return
+        app = c.applicationContext
+        profile = ProfileStore.load()
+        publish()
+    }
 
-    fun canGoOn() = !offToday() && Gate.canEnter(if (photoOk()) ProfileStore.today() else -1, ProfileStore.today(), profile.interests, profile.adult) && profile.nick.isNotBlank()
+    fun openTab(i: Int) { _goTab.tryEmit(i) }
+
+    fun say(@StringRes id: Int, vararg args: Any) { _notices.tryEmit(app.getString(id, *args)) }
+
+    // ------------------------------------------------------------------ retrato
+
+    /** Pede um retrato novo; várias mudanças seguidas viram um só (no próximo quadro da thread principal). */
+    fun changed() {
+        if (pending) return
+        pending = true
+        main.post { pending = false; publish() }
+    }
+
+    private fun publish() {
+        val e = engine
+        val ctxOk = ::app.isInitialized
+        val pr = profile.copy()
+        val photoOk = ctxOk && ProfileStore.photoOk(app, pr)
+        val ready = ReadyUi(pr.adult, pr.nick.isNotBlank(), photoOk, pr.interests.isNotEmpty())
+        val mesh = MeshUi(MeshHub.bleOn(), MeshState.meshOnline.value, MeshState.meshError.value, MeshState.meshNeighbors.intValue, MeshHub.relayOnline())
+        val base = Snap(
+            started = e != null, presence = e?.presence ?: presenceSaved(), ready = ready, blockedToday = offToday(),
+            profile = pr, myThumb = if (ctxOk) ProfileStore.thumb(app) else null, place = place, hosting = e?.hosting,
+            viewR = viewR, filter = filter, mesh = mesh, connections = connections(), myStatus = myStatus,
+        )
+        if (e == null) { _state.value = base; return }
+        val friendIds = crews?.friends()?.map { it.pseudo }?.toSet().orEmpty()
+        fun ui(p: Peer?): PeerUi? = p?.let { peerUi(e, it, friendIds) }
+        val now = System.currentTimeMillis()
+        val visibleList = if (e.presence != Presence.INVISIVEL) e.grid(filter) else e.present()
+        val r = e.role
+        val st = crews
+        _state.value = base.copy(
+            people = visibleList.map { peerUi(e, it, friendIds) },
+            far = e.far(300.0).map { peerUi(e, it, friendIds) },
+            loose100 = e.looseWithin(100.0),
+            inbox = e.inbox.visible().map { InUi(it.id, ui(e.peers[it.from]), it.receivedAt, it.waitMs, it.viaNick.ifBlank { it.viaFriend?.let { v -> e.known(v)?.nick } } , it.introFicha, it.mode) },
+            sent = e.sender.list().filter { it.state == OutState.ENVIADO || it.state == OutState.ACEITO }.map {
+                OutUi(it.id, ui(e.peers[it.target]), it.state, it.sentAt, it.waitMs, it.acceptedAt, it.viaFriend != null, e.peers[it.acceptedBy.ifEmpty { it.target }]?.nick.orEmpty())
+            },
+            intros = e.intros.pending().map { IntroUi(it.id, e.known(it.friend)?.nick.orEmpty(), ui(e.peers[it.target]), it.ficha) },
+            accepted = e.inbox.accepted?.let { InUi(it.id, ui(e.peers[it.from]), it.receivedAt, it.waitMs, null, it.introFicha, it.mode) },
+            notice = when {
+                now - e.expiredNotice < 6_000L -> Fichas.EXPIRADO
+                e.coupleNotice?.let { now - it.second < 8_000L } == true -> e.coupleNotice?.first
+                else -> null
+            },
+            role = r?.let { rs ->
+                RoleUi(
+                    rs.id, ui(e.peers[rs.peer]), rs.iAccepted, rs.stage, rs.zone,
+                    rs.msgs.map { MsgUi(it.mid, it.mine, it.kind, it.text, it.ts, it.status) }, rs.colorOpen, rs.startedAt,
+                    rs.iAccepted && rs.canSend(MsgKind.ASK), rs.allowed(MsgKind.TEXT, "x", rs.iAccepted),
+                    MeetColor.index(e.me.pseudo, rs.peer, ProfileStore.today() * 31 + rs.id.hashCode()),
+                )
+            },
+            crews = st?.crews().orEmpty().map { c ->
+                val near = e.present().map { it.pseudo }.toSet()
+                CrewUi(c, st!!.mates(c.id).map { m ->
+                    MateUi(m.pseudo + c.id, m.pseudo, m.nick, m.thumb, m.status, m.place, st.fresh(m), m.pseudo in near, m.single)
+                }, st.state(c.id)?.point?.takeIf { it.text.isNotBlank() })
+            },
+            partner = if (pr.isCouple) e.present().firstOrNull { it.coupleId.isNotEmpty() && it.coupleId == e.me.coupleId }?.let { peerUi(e, it, friendIds) } else null,
+            active = e.sender.activeCount(), sentTonight = e.sender.sentTonight, canSend = e.sender.canSend(),
+        )
+    }
+
+    private fun peerUi(e: Engine, p: Peer, friends: Set<String>) = PeerUi(
+        p.pseudo, p.nick, p.thumb, p.photos.filter { it.isNotEmpty() }, p.card.kind, p.card.gender, p.card.age, p.card.intent, p.phrase,
+        p.coupleId, p.member, e.isInside(p), e.isInside(p) || p.inside, p.vis, e.seesPhoto(p), e.canReach(p), p.lat, p.lng, p.dv, p.pseudo in friends,
+    )
+
+    // ------------------------------------------------------------------ presença (um seletor só)
+
+    /** "Não deu certo": fica fora do radar até as 06:00. */
+    fun offToday() = Prefs.getLong("off_day", -1) == ProfileStore.today()
+
+    /** A escolha vale só para esta noite: numa noite nova o app começa Invisível. */
+    private fun presenceSaved(): Presence =
+        if (Prefs.getLong("presence_day", -1) == ProfileStore.today()) Presence.of(Prefs.getInt("presence", 0)) ?: Presence.INVISIVEL else Presence.INVISIVEL
+
+    fun canAppear() = !offToday() && Gate.canEnter(if (ProfileStore.photoOk(app, profile)) ProfileStore.today() else -1, ProfileStore.today(), profile.interests, profile.adult) && profile.nick.isNotBlank()
+
+    /** Muda a presença. Discreto e Visível pedem perfil pronto (18+, apelido, foto de hoje e "me interesso por"). */
+    fun setPresence(p: Presence): Boolean {
+        val e = engine ?: return false
+        if (p != Presence.INVISIVEL && !canAppear()) { say(if (offToday()) R.string.msg_off_today else R.string.msg_profile_first); return false }
+        Prefs.putInt("presence", p.code); Prefs.putLong("presence_day", ProfileStore.today())
+        if (p != Presence.INVISIVEL) fillMe(e, profile)
+        e.presence = p
+        if (p == Presence.INVISIVEL) Places.leave() else Places.beat()
+        crews?.announce()
+        changed()
+        return true
+    }
+
+    /** Alcance de visão fora de um lugar: 25, 50 (padrão) ou 100 m. */
+    val viewR: Int get() = Prefs.getInt("view_r", Reach.DEF).coerceIn(Reach.MIN, Reach.MAX)
+    fun setViewR(v: Int) { Prefs.putInt("view_r", v.coerceIn(Reach.MIN, Reach.MAX)); engine?.viewR = viewR; engine?.sendPresence(); changed() }
+
+    fun setFilter(f: GridFilter) { filter = f; changed() }
+
+    fun blockToday() { Prefs.putLong("off_day", ProfileStore.today()); setPresence(Presence.INVISIVEL) }
+    fun clearBlock() { Prefs.putLong("off_day", -1); changed() }
+
+    // ------------------------------------------------------------------ início
 
     /** Apelido interno e chaves fixos durante a noite (mesmo reabrindo o app): sem bolinhas fantasmas. */
     private fun nightIdentity(): Triple<String, java.security.KeyPair, String> {
         val day = ProfileStore.today()
-        var install = Prefs.getString("install", "")
-        if (install.isEmpty()) { install = ByteArray(12).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }; Prefs.putString("install", install) }
-        // marca do aparelho: usa o ANDROID_ID (sobrevive a desinstalar e instalar de novo) misturado com o dia
+        val install = installId()
         val aid = try { android.provider.Settings.Secure.getString(app.contentResolver, android.provider.Settings.Secure.ANDROID_ID) } catch (_: Exception) { null }
-        val dv = java.security.MessageDigest.getInstance("SHA-256").digest("EODV|${if (aid.isNullOrBlank()) install else aid}|$day".toByteArray()).take(6).joinToString("") { "%02x".format(it) }
+        val dv = Crew.sha("EODV|${if (aid.isNullOrBlank()) install else aid}|$day").take(12)
         if (Prefs.getLong("night_day", -1) == day) {
             val pub = E2E.pubFromString(Prefs.getString("night_pub", ""))
-            val priv = E2E.privFromBytes(java.util.Base64.getDecoder().decode(Prefs.getString("night_priv", "")))
+            val priv = try { E2E.privFromBytes(java.util.Base64.getDecoder().decode(Prefs.getString("night_priv", ""))) } catch (_: Exception) { null }
             val ps = Prefs.getString("night_pseudo", "")
             if (pub != null && priv != null && ps.isNotEmpty()) return Triple(ps, java.security.KeyPair(pub, priv), dv)
         }
@@ -82,6 +189,12 @@ object Session {
         Prefs.putString("night_pub", E2E.pubToString(kp.public))
         Prefs.putString("night_priv", java.util.Base64.getEncoder().encodeToString(E2E.privToBytes(kp.private)))
         return Triple(ps, kp, dv)
+    }
+
+    private fun installId(): String {
+        var install = Prefs.getString("install", "")
+        if (install.isEmpty()) { install = Crew.hex(12); Prefs.putString("install", install) }
+        return install
     }
 
     private fun fillMe(e: Engine, pr: Profile) {
@@ -95,90 +208,209 @@ object Session {
         m.member = pr.member
     }
 
-    /** Abre o radar (escutando). Chamado quando as permissões do Bluetooth estão ok. */
-    fun startRadar() {
-        if (started) return
+    /** Liga o núcleo: internet (repasse, galeras, lugares) já; o Bluetooth quando [ble] (permissão dada). */
+    fun start(ble: Boolean) {
+        if (engine != null) { if (ble) enableBle(); return }
         val (ps, kp, dv) = nightIdentity()
         val me = Me(ps, Kind.INDIVIDUAL, Gender.OUTRO, AgeBand.A18_25, Intent.CONVERSAR, "", emptySet(), ByteArray(0), emptyList(), dv = dv)
         val e = Engine(me, kp, Clock { System.currentTimeMillis() }, SimWire)
-        e.onChange = { tick++; checkIncoming() }
+        fillMe(e, profile)
+        e.onChange = { changed(); checkIncoming() }
         val day = ProfileStore.today()
-        if (Prefs.getLong("hidden_day", -1) == day) e.hidden.addAll(Prefs.getString("hidden_list", "").split(",").filter { it.isNotEmpty() })
-        if (Prefs.getLong("hidden_day", -1) == day) e.hiddenDv.addAll(Prefs.getString("hidden_dv", "").split(",").filter { it.isNotEmpty() })
-        e.onHide = { Prefs.putLong("hidden_day", day); Prefs.putString("hidden_list", e.hidden.joinToString(",")); Prefs.putString("hidden_dv", e.hiddenDv.joinToString(",")) }
-        e.onEvent = { k ->
-            if (k == "done") { goOff(); say("Esquema feito! Você voltou invisível (radar OFF). Quando quiser, aperte Ficar ON de novo.") }
-            else if (k == "nok") { android.widget.Toast.makeText(app, "Encontro encerrado. Vocês não se veem mais esta noite; o radar segue com os outros.", android.widget.Toast.LENGTH_LONG).show(); refreshRadar() }
-            else { Notify.show(app, k); if (k == "go") goTab = 0 }
+        if (Prefs.getLong("hidden_day", -1) == day) {
+            e.hidden.addAll(Prefs.getString("hidden_list", "").split(",").filter { it.isNotEmpty() })
+            e.hiddenDv.addAll(Prefs.getString("hidden_dv", "").split(",").filter { it.isNotEmpty() })
         }
+        e.onHide = { Prefs.putLong("hidden_day", day); Prefs.putString("hidden_list", e.hidden.joinToString(",")); Prefs.putString("hidden_dv", e.hiddenDv.joinToString(",")) }
+        e.onEvent = { k -> onEngineEvent(e, k) }
         e.blur = { Places.blurred() }
-        engine = e; started = true
+        e.viewR = viewR; e.myPos = { Places.loc }
+        val cb = CrewBook(Clock { System.currentTimeMillis() }, MeshHub) { c -> crewSelf(e, c) }
+        cb.load(loadCrews())
+        cb.onChange = { e.setFriends(cb.friends()); changed() }
+        cb.onPoint = { c, p -> say(R.string.msg_crew_point, c.name, p.text); Notify.show(app, "pt") }
+        e.setFriends(cb.friends())
+        engine = e; crews = cb
         if (Places.sim) SimBots.start()
-        MeshService.start(app)
-        MeshHub.start(app, place?.key, e)
-        e.visMode = vis.code; e.viewR = viewR; e.myPos = { Places.loc }
-        place?.let { e.enterPlace(Prefs.getBool("show_outside", false)) }
+        MeshHub.start(app, place?.key, e, cb, ble)
+        if (ble) MeshService.start(app)
+        val saved = presenceSaved()
+        if (saved != Presence.INVISIVEL && canAppear()) e.presence = saved
+        place?.let { e.enterPlace() }
+        changed()
     }
 
-    fun goOn(): Boolean {
-        if (!started || !canGoOn()) return false
-        val e = engine ?: return false
-        fillMe(e, profile); e.visMode = vis.code; e.viewR = viewR; e.visible = true; on = true
-        e.sendPresence(); tick++
-        Places.beat()
-        return true
+    fun enableBle() { MeshHub.enableBle(); MeshService.start(app); changed() }
+
+    private fun onEngineEvent(e: Engine, k: String) {
+        when (k) {
+            "done" -> {
+                e.lastEnded?.let { (_, nick) -> addConnection(nick) }
+                setPresence(Presence.INVISIVEL)
+                say(R.string.msg_done)
+            }
+            "nok" -> { say(R.string.msg_nok); refreshRadar() }
+            else -> { Notify.show(app, k); if (k == "go") openTab(2) }
+        }
     }
 
-    /** Some do radar dos outros (para de anunciar). Os interesses em andamento continuam. */
-    fun goOff() { Places.leave(); on = false; engine?.visible = false; tick++ }
+    /** Depois de mudar o perfil, atualiza o que os outros veem. */
+    fun editProfile(f: Profile.() -> Unit) {
+        profile.f(); ProfileStore.save(profile)
+        engine?.let { e -> fillMe(e, profile); if (e.visible) e.sendPresence() }
+        changed()
+    }
 
-    /** Depois de mudar o perfil com ON ligado, atualiza o que os outros veem. */
-    fun refreshMe() { val e = engine ?: return; if (on) { fillMe(e, profile); e.sendPresence() } }
+    fun photosChanged() { engine?.let { e -> fillMe(e, profile); if (e.visible) e.sendPresence() }; crews?.announce(withThumb = true); changed() }
 
-    /** Atualiza as pessoas por perto sem sair do radar nem mexer no ON/OFF. */
-    fun refreshRadar() { val e = engine ?: return; MeshHub.refreshRadar(); e.refreshPeers(); tick++ }
+    fun refreshRadar() { val e = engine ?: return; MeshHub.refreshRadar(); e.refreshPeers(); changed() }
 
-    /** Entrar no lugar. [showOutside]: também aparecer para quem está do lado de fora (falso = só quem está dentro vê). */
-    fun joinPlace(p: Place, showOutside: Boolean) {
+    // ------------------------------------------------------------------ lugar
+
+    fun currentPlace(): Place? = place
+
+    fun joinPlace(p: Place) {
         val e = engine ?: return
-        Prefs.putBool("show_outside", showOutside)
-        val fora = showOutside
-        place = p; MeshHub.setPlace(p.key); e.visMode = vis.code; e.enterPlace(fora); tick++
-        say("Você entrou em ${p.name.ifBlank { "lugar" }}. " + when {
-            fora -> "Quem está fora também vê sua foto."
-            else -> "Dentro todos se veem. Quem está fora vê você só como um ponto."
-        })
-        if (on) Places.beat()
+        place = p; MeshHub.setPlace(p.key); e.enterPlace()
+        say(if (e.presence == Presence.INVISIVEL) R.string.msg_in_place_invisible else R.string.msg_in_place, p.name.ifBlank { app.getString(R.string.place_generic) })
+        if (e.visible) Places.beat()
+        crews?.announce()
+        changed()
     }
 
-    /** Aviso curto na tela: toda ação mostra o que aconteceu. */
-    fun say(msg: String) { android.widget.Toast.makeText(app, msg, android.widget.Toast.LENGTH_LONG).show() }
-
-    /** Foto oculta dentro do lugar: ninguém me vê com foto, e eu também não vejo fotos nem abro perfis. */
-    fun setPhotoHidden(hide: Boolean) {
-        engine?.setPhotoHidden(hide); tick++
-        say(if (hide) "Foto oculta para todos. Você também não vê fotos nem abre perfis enquanto estiver oculto." else "Foto visível de novo: quem pode te ver volta a ver sua foto.")
-    }
-
-    fun setShowOutside(show: Boolean) {
-        Prefs.putBool("show_outside", show); engine?.setShowOutside(show); tick++
-        say(if (show) "Agora quem está do lado de fora também vê você, e você vê quem está fora." else "Agora só quem está dentro vê você.")
-    }
-
-    fun leavePlace() {
+    fun leavePlace(quiet: Boolean = false) {
         val e = engine ?: return
         Places.leave()
-        val nome = place?.name?.ifBlank { "lugar" }
-        place = null; MeshHub.setPlace(null); e.leavePlace(); tick++
-        say("Você saiu de ${nome ?: "lugar"}.")
+        val nome = place?.name?.ifBlank { null } ?: app.getString(R.string.place_generic)
+        place = null; MeshHub.setPlace(null); e.leavePlace()
+        if (!quiet) say(R.string.msg_left_place, nome)
+        crews?.announce()
+        changed()
     }
 
     /** A casa anuncia o lugar no radar (aparece como ponto maior para quem está perto). */
-    fun host(p: Place?) { engine?.hosting = p; engine?.sendPresence(); tick++; if (p != null) Places.register(p) }
+    fun host(p: Place?) { engine?.hosting = p; engine?.sendPresence(); changed(); if (p != null) Places.register(p) }
+
+    // ------------------------------------------------------------------ esquemas (o Engine faz; aqui só repassa)
+
+    fun peer(pseudo: String): Peer? = engine?.known(pseudo)
+    fun members(pseudo: String): List<PeerUi> {
+        val e = engine ?: return emptyList(); val p = e.peers[pseudo] ?: return emptyList()
+        val f = crews?.friends()?.map { it.pseudo }?.toSet().orEmpty()
+        return e.members(p).map { peerUi(e, it, f) }
+    }
+    fun askPhotos(pseudo: String) { val e = engine ?: return; e.peers[pseudo]?.let { e.askPhotos(it, true) } }
+
+    fun sendInterest(pseudo: String, waitMin: Int, mode: Int): Boolean {
+        val e = engine ?: return false; val p = e.peers[pseudo] ?: return false
+        val ok = e.sendInterest(p, waitMin, mode = mode)
+        say(if (ok) R.string.msg_interest_sent else R.string.msg_interest_fail)
+        return ok
+    }
+    fun accept(id: String) { val ok = engine?.accept(id) == true; say(if (ok) R.string.msg_accepted else R.string.msg_gone) }
+    fun decline(id: String) { engine?.decline(id) }
+    fun block(pseudo: String) { engine?.blockPeer(pseudo); say(R.string.msg_blocked) }
+    fun report(pseudo: String, dv: String, reason: String) { Places.report(pseudo, dv, reason); engine?.blockPeer(pseudo); say(R.string.msg_reported) }
+    fun wantToMeet(id: String) { engine?.wantToMeet(id) }
+    fun changeWait(id: String, m: Int) { engine?.changeWait(id, m); changed() }
+    fun cancelInterest(id: String) { engine?.cancelInterest(id); changed() }
+
+    /** Apresentar: peço ao [friend] (da minha galera) autorização para apresentá-lo a [target]. */
+    fun proposeIntro(friend: String, target: String, ficha: Int) {
+        val e = engine ?: return
+        val f = e.known(friend); val t = e.peers[target]
+        val ok = f != null && t != null && e.proposeIntro(f, t, ficha)
+        say(if (ok) R.string.msg_intro_sent else R.string.msg_intro_fail)
+    }
+    fun authorizeIntro(id: String) { val ok = engine?.authorizeIntro(id, 10) == true; say(if (ok) R.string.msg_intro_ok else R.string.msg_gone) }
+    fun declineIntro(id: String) { engine?.intros?.decline(id); changed() }
+    /** Amigos da galera que posso apresentar a alguém (individuais, com chave). */
+    fun introFriends(target: String): List<com.esquemaon.mesh.Friend> = crews?.friends().orEmpty().filter { it.single && it.pseudo != target }
+
+    // conversa do encontro
+    fun sendMsg(kind: MsgKind, text: String = ""): Boolean = engine?.sendMsg(kind, text) == true
+    fun markRead() { engine?.markRead() }
+    fun setZone(z: Int) { engine?.updateRole(zone = z) }
+    fun setColor(open: Boolean) { engine?.setColor(open) }
+    fun finishRole() { engine?.finishRole() }
+    fun giveUp() { engine?.giveUp() }
+    fun myIntent(): Intent = profile.intent
+
+    // ------------------------------------------------------------------ galeras
+
+    private var myStatus: CrewStatus = CrewStatus.of(Prefs.getInt("crew_status", 0))
+
+    private fun crewSelf(e: Engine, c: Crew) = CrewSelf(
+        mid = Crew.sha("EOG-MID|${installId()}|${c.id}").take(12), pseudo = e.me.pseudo, nick = profile.nick, pk = e.publicKey,
+        thumb = ProfileStore.thumb(app), status = if (place != null) CrewStatus.NO_LUGAR else myStatus,
+        place = place?.name.orEmpty(), single = !profile.isCouple,
+    )
+
+    fun setMyStatus(s: CrewStatus) { myStatus = s; Prefs.putInt("crew_status", s.code); crews?.announce(); changed() }
+
+    private fun loadCrews(): List<Crew> = try {
+        val a = JSONArray(Prefs.getString("crews", "[]"))
+        (0 until a.length()).mapNotNull { i -> val j = a.getJSONObject(i); CrewCode.decode(j.optString("c"), j.optLong("t")) }
+    } catch (_: Exception) { emptyList() }
+
+    private fun saveCrews() {
+        val a = JSONArray()
+        crews?.crews()?.forEach { a.put(JSONObject().put("c", CrewCode.encode(it)).put("t", it.createdAt)) }
+        Prefs.putString("crews", a.toString())
+        crews?.let { MeshHub.setCrews(it.crews()) }
+    }
+
+    fun createCrew(name: String): Crew? {
+        val cb = crews ?: return null
+        val c = cb.create(name) ?: run { say(R.string.msg_crew_limit, Rules.CREW_MAX); return null }
+        saveCrews(); cb.announce(c.id, withThumb = true); changed()
+        return c
+    }
+
+    /** Entrar pelo convite (QR ou texto colado). */
+    fun joinCrew(code: String): Boolean {
+        val cb = crews ?: return false
+        val c = CrewCode.decode(code, System.currentTimeMillis()) ?: run { say(R.string.msg_crew_bad_code); return false }
+        if (cb.crews().any { it.id == c.id }) { say(R.string.msg_crew_already, c.name); return false }
+        if (!cb.join(c)) { say(R.string.msg_crew_limit, Rules.CREW_MAX); return false }
+        saveCrews(); say(R.string.msg_crew_joined, c.name); changed()
+        return true
+    }
+
+    fun leaveCrew(id: String) { crews?.leave(id); saveCrews(); changed() }
+    fun setCrewPoint(id: String, text: String) { crews?.setPoint(id, text, place?.name.orEmpty()); changed() }
+
+    // ------------------------------------------------------------------ conexões (esquemas que deram certo)
+
+    private fun connections(): List<Connection> = try {
+        val a = JSONArray(Prefs.getString("connections", "[]"))
+        (0 until a.length()).map { i -> val j = a.getJSONObject(i); Connection(j.optString("n"), j.optString("p"), j.optLong("d"), j.optLong("t")) }.sortedByDescending { it.at }
+    } catch (_: Exception) { emptyList() }
+
+    private fun addConnection(nick: String) {
+        val list = connections().take(99) + Connection(nick.ifBlank { "?" }, place?.name.orEmpty(), ProfileStore.today(), System.currentTimeMillis())
+        val a = JSONArray(); list.forEach { a.put(JSONObject().put("n", it.nick).put("p", it.place).put("d", it.day).put("t", it.at)) }
+        Prefs.putString("connections", a.toString()); changed()
+    }
+
+    fun forgetConnection(c: Connection) {
+        val a = JSONArray(); connections().filter { it != c }.forEach { a.put(JSONObject().put("n", it.nick).put("p", it.place).put("d", it.day).put("t", it.at)) }
+        Prefs.putString("connections", a.toString()); changed()
+    }
+
+    // ------------------------------------------------------------------ simulador (só em DEBUG ou com o modo de teste)
+
+    /** Engine em uso, só para o simulador de teste (as telas não usam). */
+    internal fun simEngine(): Engine? = engine
 
     fun stopAll() {
         MeshHub.stop(); MeshService.stop(app)
-        engine = null; place = null; started = false; on = false; tick++
+        engine = null; crews = null; place = null
+        changed()
+    }
+
+    fun wipe() {
+        stopAll(); Prefs.clearAll(); ProfileStore.clearPhotos(app, profile); profile = Profile(); changed()
     }
 
     private fun checkIncoming() {

@@ -166,6 +166,19 @@ const find = (l, id) => l.find((x) => x.id === id);
   assert.strictEqual(pl2.stats(id).agora, 0);
   const raw = fs.readFileSync(path.join(dir, 'places.json'), 'utf8');
   assert.ok(!raw.includes(P(1)) && !raw.includes(ok.code));                 // nem apelidos nem o código em texto
+  assert.ok(!raw.includes(pl.adminKey()));                                     // a chave do painel não fica no places.json
+  const kf = path.join(dir, 'admin.key');
+  assert.strictEqual(fs.readFileSync(kf, 'utf8').trim(), pl.adminKey());      // fica num arquivo próprio
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(kf).mode & 0o777, 0o600);
+  // chave antiga dentro do places.json (versões anteriores) migra para o arquivo e some do json
+  const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'eo-'));
+  fs.writeFileSync(path.join(dir2, 'places.json'), JSON.stringify({ places: [], adminKey: 'chave-antiga-1234567890' }));
+  const pl3 = fresh(dir2);
+  assert.strictEqual(pl3.adminKey(), 'chave-antiga-1234567890');
+  assert.ok(!fs.readFileSync(path.join(dir2, 'places.json'), 'utf8').includes('chave-antiga'));
+  // ADMIN_KEY (variável de ambiente) tem prioridade
+  const pl4 = createPlaces({ now, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'eo-')), quiet: true, adminKey: 'definida-pelo-ambiente-123' });
+  assert.ok(pl4.isAdmin('definida-pelo-ambiente-123'));
 }
 
 console.log('lugares: todos os testes passaram');

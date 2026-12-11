@@ -6,8 +6,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// Assinatura de release: variáveis de ambiente (GitHub Secrets) ou keystore.properties (fora do Git).
-// Sem nada disso, usa a chave de desenvolvimento do repositório para o build continuar funcionando.
+// Assinatura de release: SÓ por variáveis de ambiente (GitHub Secrets) ou keystore.properties (fora do Git).
+// Sem as quatro credenciais, qualquer tarefa de release falha com uma mensagem clara: não existe mais chave
+// de desenvolvimento no repositório nem release assinado com ela. O debug usa a chave de debug padrão do Android
+// (~/.android/debug.keystore), gerada em cada máquina.
 val ksProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -28,17 +30,11 @@ android {
         applicationId = "com.esquemaon"
         minSdk = 26          // Android 8.0
         targetSdk = 34
-        versionCode = 52
-        versionName = "0.20.3"
+        versionCode = 53
+        versionName = "0.21.0"
     }
 
     signingConfigs {
-        create("dev") {
-            storeFile = file("esquemaon.jks")
-            storePassword = "esquemaon"
-            keyAlias = "esquemaon"
-            keyPassword = "esquemaon"
-        }
         if (hasRelease) {
             create("release") {
                 storeFile = file(relStoreFile!!)
@@ -50,14 +46,11 @@ android {
     }
 
     buildTypes {
-        debug {
-            signingConfig = signingConfigs.getByName("dev")
-        }
         release {
             isMinifyEnabled = false
             isShrinkResources = false
             isDebuggable = false
-            signingConfig = signingConfigs.getByName(if (hasRelease) "release" else "dev")
+            signingConfig = if (hasRelease) signingConfigs.getByName("release") else null
         }
     }
 
@@ -92,6 +85,15 @@ android {
     }
 }
 
+// Release sem credenciais: falha cedo, antes de compilar, em vez de gerar um APK sem assinatura ou com chave errada.
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any { t -> t.project == project && (t.name.contains("Release") && (t.name.startsWith("assemble") || t.name.startsWith("bundle") || t.name.startsWith("package"))) }
+    if (wantsRelease && !hasRelease) throw GradleException(
+        "Release sem credenciais de assinatura. Defina ESQUEMAON_STORE_FILE, ESQUEMAON_STORE_PASSWORD, " +
+            "ESQUEMAON_KEY_ALIAS e ESQUEMAON_KEY_PASSWORD (ou keystore.properties fora do Git)."
+    )
+}
+
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
     implementation(composeBom)
@@ -101,6 +103,9 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.core:core-ktx:1.13.1")
+    // Estado reativo para as telas (ViewModel + StateFlow coletado pelo Compose)
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
 
     // QR Code: geração (core) + leitura pela câmera (embedded)
     implementation("com.google.zxing:core:3.5.3")

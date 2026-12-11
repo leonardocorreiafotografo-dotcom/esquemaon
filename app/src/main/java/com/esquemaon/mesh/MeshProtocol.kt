@@ -13,8 +13,13 @@ import javax.crypto.spec.SecretKeySpec
  * cabeçalho aberto de 19 bytes (quem repassa lê só isto) + corpo AES-256-GCM com a chave do lugar (QR da noite).
  */
 object Mesh {
-    /** Canal aberto do radar: todo mundo com o app perto se vê, sem QR. */
-    const val RADAR_KEY = "EO-RADAR-ABERTO-v1"
+    /**
+     * Canal aberto do radar: todo mundo com o app perto se vê, sem QR. Por definição esta chave NÃO é segredo (qualquer
+     * cópia do app a calcula): ela só separa o EsquemaOn de outros apps de Bluetooth e muda a cada noite, para que um
+     * tráfego gravado hoje não sirva para ler o de amanhã. O que é privado (interesse, conversa, fotos grandes) vai em
+     * envelope de ponta a ponta (E2E), e o que é do lugar ou da galera vai com a chave do QR.
+     */
+    fun radarKey(day: Long): String = "EO-RADAR|v2|$day"
 
     /** Grupos da malha: fora (radar aberto, todo mundo) e dentro (lugar do QR, só quem entrou). */
     const val G_OUT = 0
@@ -31,6 +36,7 @@ object Mesh {
     const val T_FOTOS = 34
     const val T_PLACE = 36     // lugar que se anuncia no radar (nome, pontos, chave)
     const val T_DM = 35        // tudo que é privado: interesse, aceite, rolê, casal, amigo (envelope de ponta a ponta)
+    const val T_CREW = 40      // galera: presença, ponto de encontro (cifrado com a chave da galera)
 
     const val F_EPHEMERAL = 1
     const val KEEP_MS = 20 * 60_000L

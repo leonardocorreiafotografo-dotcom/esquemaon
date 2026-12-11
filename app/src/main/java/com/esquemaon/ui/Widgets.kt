@@ -1,4 +1,6 @@
-package com.esquemaon
+package com.esquemaon.ui
+
+import com.esquemaon.*
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image

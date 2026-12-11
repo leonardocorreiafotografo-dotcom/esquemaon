@@ -4,9 +4,9 @@ const assert = require('assert');
 process.env.PORT = '0';
 const { server } = require('./relay.js');
 
-function req(port, method, path, body) {
+function req(port, method, path, body, headers) {
   return new Promise((ok, no) => {
-    const r = http.request({ port, method, path, host: '127.0.0.1' }, (res) => { const cs = []; res.on('data', (c) => cs.push(c)); res.on('end', () => { res.body = Buffer.concat(cs); ok(res); }); });
+    const r = http.request({ port, method, path, host: '127.0.0.1', headers: headers || {} }, (res) => { const cs = []; res.on('data', (c) => cs.push(c)); res.on('end', () => { res.body = Buffer.concat(cs); ok(res); }); });
     r.on('error', no); if (body) r.write(body); r.end();
   });
 }
@@ -78,18 +78,38 @@ server.listen(0, '127.0.0.1', async () => {
   r = await req(port, 'POST', `/v1/spot?p=cccccccc&t=${tokC}&lat=-27.40&lng=-48.40&x=-27.40&y=-48.40&n=X`); assert.strictEqual(r.statusCode, 409);
   r = await req(port, 'GET', `/v1/wave?id=${id}`); assert.strictEqual(r.statusCode, 200); assert.ok(Array.isArray(JSON.parse(r.body.toString()).w));
   r = await req(port, 'POST', `/v1/claim?p=cccccccc&t=${tokC}&id=${id}&who=Z%C3%A9&c=48999990000`); assert.strictEqual(r.statusCode, 204);
-  r = await req(port, 'GET', `/v1/admin/claims?k=errada-errada`); assert.strictEqual(r.statusCode, 403);
+  r = await req(port, 'GET', `/v1/admin/claims`, null, { 'x-admin-key': 'errada-errada' }); assert.strictEqual(r.statusCode, 403);
   const { places } = require('./relay.js');
   r = await req(port, 'POST', `/v1/report?p=cccccccc&t=${tokC}&w=zzz&dv=abc&why=assedio&id=${id}`); assert.strictEqual(r.statusCode, 204);
   r = await req(port, 'POST', `/v1/report?p=cccccccc&t=${tokC}&w=zzz&why=xx`); assert.strictEqual(r.statusCode, 400);
-  r = await req(port, 'GET', `/v1/admin/reports?k=${places.adminKey()}`); assert.strictEqual(JSON.parse(r.body.toString())[0].why, 'assedio');
-  r = await req(port, 'GET', `/v1/admin/reports?k=errada`); assert.strictEqual(r.statusCode, 403);
-  r = await req(port, 'GET', `/v1/admin/claims?k=${places.adminKey()}`); assert.strictEqual(r.statusCode, 200);
+  const AK = { 'x-admin-key': places.adminKey() };
+  r = await req(port, 'GET', `/v1/admin/reports`, null, AK); assert.strictEqual(JSON.parse(r.body.toString())[0].why, 'assedio');
+  r = await req(port, 'GET', `/v1/admin/reports`, null, { 'x-admin-key': 'errada' }); assert.strictEqual(r.statusCode, 403);
+  r = await req(port, 'GET', `/v1/admin/reports?k=${places.adminKey()}`); assert.strictEqual(r.statusCode, 403);   // chave na URL não vale mais
+  r = await req(port, 'GET', `/v1/admin/claims`, null, AK); assert.strictEqual(r.statusCode, 200);
   const cl = JSON.parse(r.body.toString()); assert.strictEqual(cl[0].id, id);
-  r = await req(port, 'POST', `/v1/admin/approve?k=${places.adminKey()}&cid=${cl[0].cid}`); const ap = JSON.parse(r.body.toString());
-  r = await req(port, 'GET', `/v1/gerente/stats?id=${id}&k=${encodeURIComponent(ap.code)}`); assert.strictEqual(r.statusCode, 200);
+  r = await req(port, 'POST', `/v1/admin/approve?cid=${cl[0].cid}`, null, AK); const ap = JSON.parse(r.body.toString());
+  r = await req(port, 'GET', `/v1/gerente/stats?id=${id}`, null, { 'x-manager-key': ap.code }); assert.strictEqual(r.statusCode, 200);
   assert.strictEqual(JSON.parse(r.body.toString()).agora, 1);   // número de verdade (dddddddd foi para 1 km e saiu)
-  r = await req(port, 'GET', `/v1/gerente/stats?id=${id}&k=x`); assert.strictEqual(r.statusCode, 403);
+  r = await req(port, 'GET', `/v1/gerente/stats?id=${id}`, null, { 'x-manager-key': 'x' }); assert.strictEqual(r.statusCode, 403);
+  r = await req(port, 'GET', `/v1/gerente/stats?id=${id}&k=${encodeURIComponent(ap.code)}`); assert.strictEqual(r.statusCode, 403);   // nem a do gerente
+  // galera: o pacote (já cifrado) vai para quem ouve o mesmo canal, e só para quem ouve
+  const T1 = '0123456789abcdef', tokE = 'e'.repeat(24), tokF = 'f'.repeat(24), tokG = 'g'.repeat(24);
+  const gotE = [], gotF = [], gotG = [];
+  const E = await stream(port, `/v1/stream?p=eeeeeeee&t=${tokE}&g=${T1}`, (b) => gotE.push(b));
+  const F = await stream(port, `/v1/stream?p=ffffffff&t=${tokF}&g=${T1},zz`, (b) => gotF.push(b));
+  const G = await stream(port, `/v1/stream?p=99999999&t=${tokG}`, (b) => gotG.push(b));
+  await wait(100);
+  const gp = Buffer.from('pacote-da-galera-cifrado');
+  r = await req(port, 'POST', `/v1/crew?g=${T1}&p=eeeeeeee&t=${tokE}`, gp); assert.strictEqual(r.statusCode, 204); assert.strictEqual(r.headers['x-delivered'], '1');
+  await wait(100);
+  assert.strictEqual(gotF.length, 1); assert.ok(gotF[0].equals(gp)); assert.strictEqual(gotE.length, 0); assert.strictEqual(gotG.length, 0);
+  r = await req(port, 'POST', `/v1/crew?g=${T1}&p=99999999&t=${tokG}`, gp); assert.strictEqual(r.statusCode, 403);       // não ouve o canal
+  r = await req(port, 'POST', `/v1/crew?g=XYZ&p=eeeeeeee&t=${tokE}`, gp); assert.strictEqual(r.statusCode, 400);
+  F.close(); await wait(100);
+  const { topics } = require('./relay.js'); assert.deepStrictEqual([...topics.get(T1)], ['eeeeeeee']);           // quem saiu deixa o canal
+  E.close(); G.close(); await wait(100); assert.ok(!topics.has(T1));
+  // x-forwarded-for só vale vindo do proxy local: aqui o teste é local, então conta (a regra completa está em clientIp)
   r = await req(port, 'GET', `/v1/admin`); assert.ok(r.body.toString().includes('Administração'));
   r = await req(port, 'GET', `/v1/gerente`); assert.ok(r.body.toString().includes('Painel do lugar'));
   // limite de ritmo

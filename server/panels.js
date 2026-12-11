@@ -1,6 +1,7 @@
 'use strict';
 /*
  * Painéis web servidos pelo próprio repasse (caminhos dentro de /v1/, que o nginx já encaminha):
+ *   Chaves vão SEMPRE no cabeçalho (x-admin-key / x-manager-key), nunca na URL (que fica em registros e no histórico).
  *   /v1/admin    dono do app: pedidos de credenciamento; aprovar gera o código do gerente (cobrança é feita por fora)
  *   /v1/gerente  gerente credenciado: pessoas agora, indo, e média por hora de cada dia da semana
  */
@@ -24,11 +25,11 @@ const page = (title, body, script) => `<!DOCTYPE html><html lang="pt-BR"><head><
 const ADMIN = page('EsquemaOn · administração', `
 <h1>Administração do EsquemaOn</h1><p class="s">Pedidos de credenciamento dos lugares. Cobre pelo canal combinado com o lugar e só depois aprove: a aprovação gera o código do gerente.</p>
 <div class="card" id="login"><label for="k">Chave de administrador</label><input id="k" type="password" autocomplete="off">
-<p class="mut">A chave aparece no registro do servidor: <code>journalctl -u esquemaon-relay | grep administrador</code></p><button id="entrar">Entrar</button><p class="err" id="e"></p></div>
+<p class="mut">A chave fica no servidor: <code>sudo cat /var/lib/esquemaon/admin.key</code> (ou a variável ADMIN_KEY).</p><button id="entrar">Entrar</button><p class="err" id="e"></p></div>
 <section id="lista" hidden><h2>Pedidos</h2><div id="claims"></div><h2>Denúncias</h2><div id="reports"></div></section>`, `
 const $=(i)=>document.getElementById(i);let K=sessionStorage.getItem('eo_k')||'';
-async function load(){const r=await fetch('/v1/admin/claims?k='+encodeURIComponent(K));if(!r.ok){$('e').textContent='Chave inválida.';$('lista').hidden=true;$('login').hidden=false;return}
-sessionStorage.setItem('eo_k',K);$('login').hidden=true;$('lista').hidden=false;fetch('/v1/admin/reports?k='+encodeURIComponent(K)).then(r=>r.json()).then(L=>{const R=$('reports');R.innerHTML='';if(!L.length)R.innerHTML='<p class="mut">Nenhuma denúncia.</p>';const W={assedio:'Desrespeito ou assédio',insistente:'Insistência depois do não',falso:'Perfil falso ou menor de idade'};for(const x of L){const d=document.createElement('div');d.className='card';const b=document.createElement('b');b.textContent=(W[x.why]||x.why)+' · contra '+x.who;const m=document.createElement('div');m.className='mut';m.textContent='Por '+x.by+' · aparelho '+(x.dv||'-')+' · lugar '+(x.id||'-')+' · '+new Date(x.at).toLocaleString('pt-BR');d.append(b,m);R.append(d)}});const l=await r.json();const c=$('claims');c.innerHTML='';
+async function load(){const r=await fetch('/v1/admin/claims',{headers:{'x-admin-key':K}});if(!r.ok){$('e').textContent='Chave inválida.';$('lista').hidden=true;$('login').hidden=false;return}
+sessionStorage.setItem('eo_k',K);$('login').hidden=true;$('lista').hidden=false;fetch('/v1/admin/reports',{headers:{'x-admin-key':K}}).then(r=>r.json()).then(L=>{const R=$('reports');R.innerHTML='';if(!L.length)R.innerHTML='<p class="mut">Nenhuma denúncia.</p>';const W={assedio:'Desrespeito ou assédio',insistente:'Insistência depois do não',falso:'Perfil falso ou menor de idade'};for(const x of L){const d=document.createElement('div');d.className='card';const b=document.createElement('b');b.textContent=(W[x.why]||x.why)+' · contra '+x.who;const m=document.createElement('div');m.className='mut';m.textContent='Por '+x.by+' · aparelho '+(x.dv||'-')+' · lugar '+(x.id||'-')+' · '+new Date(x.at).toLocaleString('pt-BR');d.append(b,m);R.append(d)}});const l=await r.json();const c=$('claims');c.innerHTML='';
 if(!l.length)c.innerHTML='<p class="mut">Nenhum pedido ainda.</p>';
 for(const x of l){const d=document.createElement('div');d.className='card';
 d.innerHTML='<b></b> <span class="tag"></span><div class="mut"></div><div class="mut"></div><div class="out"></div>';
@@ -37,7 +38,7 @@ d.querySelectorAll('.mut')[0].textContent='Quem pediu: '+(x.who||'-')+' · Conta
 d.querySelectorAll('.mut')[1].textContent='Lugar '+x.id+' · '+new Date(x.at).toLocaleString('pt-BR');
 if(x.st==='novo'){const a=document.createElement('button');a.textContent='Aprovar (já pago)';a.onclick=()=>act('approve',x.cid,d);
 const b=document.createElement('button');b.className='g';b.textContent='Recusar';b.onclick=()=>act('reject',x.cid,d);d.append(a,b)}c.append(d)}}
-async function act(w,cid,d){const r=await fetch('/v1/admin/'+w+'?k='+encodeURIComponent(K)+'&cid='+cid,{method:'POST'});
+async function act(w,cid,d){const r=await fetch('/v1/admin/'+w+'?cid='+cid,{method:'POST',headers:{'x-admin-key':K}});
 if(w==='approve'&&r.ok){const j=await r.json();const o=d.querySelector('.out');o.innerHTML='<p>Envie ao gerente. Ele entra em <b>/v1/gerente</b> com:</p><p>Lugar: <span class="code"></span></p><p>Código: <span class="code"></span></p><p class="mut">O código só aparece agora. Guarde-o.</p>';
 o.querySelectorAll('.code')[0].textContent=j.id;o.querySelectorAll('.code')[1].textContent=j.code;d.querySelectorAll('button').forEach(b=>b.remove())}else load()}
 $('entrar').onclick=()=>{K=$('k').value.trim();load()};$('k').onkeydown=(e)=>{if(e.key==='Enter')$('entrar').click()};if(K)load();`);
@@ -53,7 +54,7 @@ const GERENTE = page('EsquemaOn · painel do lugar', `
 <button class="g" id="aqui">Usar minha posição atual como centro</button><p class="mut" id="ok"></p></div>
 <p class="mut">Para o QR interno: no app, abra Radar, "Sou o lugar", toque em "Sou o gerente" e use estes mesmos códigos.</p></section>`, `
 const $=(i)=>document.getElementById(i);const D=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];let ID=sessionStorage.getItem('eo_id')||'',K=sessionStorage.getItem('eo_gk')||'',S=null,day=0;
-async function load(){const r=await fetch('/v1/gerente/stats?id='+encodeURIComponent(ID)+'&k='+encodeURIComponent(K));if(!r.ok){$('e').textContent='Código do lugar ou do gerente inválido.';return}
+async function load(){const r=await fetch('/v1/gerente/stats?id='+encodeURIComponent(ID),{headers:{'x-manager-key':K}});if(!r.ok){$('e').textContent='Código do lugar ou do gerente inválido.';return}
 sessionStorage.setItem('eo_id',ID);sessionStorage.setItem('eo_gk',K);S=await r.json();$('login').hidden=true;$('painel').hidden=false;
 $('nome').textContent=S.n;$('agora').textContent=S.agora;$('indo').textContent=S.indo;if(!$('n').value)$('n').value=S.n;
 const today=S.dias[S.hoje].filter(v=>v!=null);$('pico').textContent=today.length?Math.round(Math.max(...today)):'-';if(!days.done){day=S.hoje;days()}draw()}
@@ -63,8 +64,8 @@ for(let h=0;h<24;h++){const x=P+h*bw;const val=v[h];const hh=val==null?0:(H-40)*
 if(h%3===0)s+='<text x="'+(x+bw/2)+'" y="'+(H-6)+'" fill="#A3AAB6" font-size="12" text-anchor="middle">'+h+'h</text>'}
 s+='<text x="0" y="14" fill="#A3AAB6" font-size="12">'+Math.round(max)+'</text>';$('chart').innerHTML=s}
 $('entrar').onclick=()=>{ID=$('id').value.trim();K=$('k').value.trim();load()};
-$('salvar').onclick=async()=>{const r=await fetch('/v1/gerente/lugar?id='+encodeURIComponent(ID)+'&k='+encodeURIComponent(K)+'&n='+encodeURIComponent($('n').value),{method:'POST'});$('ok').textContent=r.ok?'Salvo.':'Não salvou.';load()};
-$('aqui').onclick=()=>{if(!navigator.geolocation){$('ok').textContent='Este navegador não dá a posição.';return}navigator.geolocation.getCurrentPosition(async(p)=>{const r=await fetch('/v1/gerente/lugar?id='+encodeURIComponent(ID)+'&k='+encodeURIComponent(K)+'&lat='+p.coords.latitude+'&lng='+p.coords.longitude,{method:'POST'});$('ok').textContent=r.ok?'Centro atualizado.':'Não salvou.'},()=>{$('ok').textContent='Sem permissão de localização.'},{enableHighAccuracy:true})};
+$('salvar').onclick=async()=>{const r=await fetch('/v1/gerente/lugar?id='+encodeURIComponent(ID)+'&n='+encodeURIComponent($('n').value),{method:'POST',headers:{'x-manager-key':K}});$('ok').textContent=r.ok?'Salvo.':'Não salvou.';load()};
+$('aqui').onclick=()=>{if(!navigator.geolocation){$('ok').textContent='Este navegador não dá a posição.';return}navigator.geolocation.getCurrentPosition(async(p)=>{const r=await fetch('/v1/gerente/lugar?id='+encodeURIComponent(ID)+'&lat='+p.coords.latitude+'&lng='+p.coords.longitude,{method:'POST',headers:{'x-manager-key':K}});$('ok').textContent=r.ok?'Centro atualizado.':'Não salvou.'},()=>{$('ok').textContent='Sem permissão de localização.'},{enableHighAccuracy:true})};
 if(ID&&K)load();setInterval(()=>{if(S)load()},60000);`);
 
 function panels({ places, json, bad, ipLimited }) {
@@ -74,7 +75,7 @@ function panels({ places, json, bad, ipLimited }) {
     if (req.method === 'GET' && u.pathname === '/v1/admin') return html(ADMIN);
     if (req.method === 'GET' && u.pathname === '/v1/gerente') return html(GERENTE);
     if (u.pathname.startsWith('/v1/admin/')) {
-      if (!places.isAdmin(q.k)) { if (ipLimited(req)) return bad(res, 429, 'devagar'); return bad(res, 403, 'chave'); }
+      if (!places.isAdmin(req.headers['x-admin-key'])) { if (ipLimited(req)) return bad(res, 429, 'devagar'); return bad(res, 403, 'chave'); }
       if (req.method === 'GET' && u.pathname === '/v1/admin/claims') return json(res, 200, places.claims());
       if (req.method === 'GET' && u.pathname === '/v1/admin/reports') return json(res, 200, places.reports());
       if (req.method === 'POST' && u.pathname === '/v1/admin/approve') { const r = places.approve(q.cid); places.save(); return r ? json(res, 200, r) : bad(res, 404); }
@@ -82,7 +83,7 @@ function panels({ places, json, bad, ipLimited }) {
       return bad(res, 404);
     }
     if (u.pathname.startsWith('/v1/gerente/')) {
-      if (!places.managerOk(q.id, q.k)) { if (ipLimited(req)) return bad(res, 429, 'devagar'); return bad(res, 403, 'codigo'); }
+      if (!places.managerOk(q.id, req.headers['x-manager-key'])) { if (ipLimited(req)) return bad(res, 429, 'devagar'); return bad(res, 403, 'codigo'); }
       if (req.method === 'GET' && u.pathname === '/v1/gerente/stats') return json(res, 200, places.stats(q.id));
       if (req.method === 'POST' && u.pathname === '/v1/gerente/forma') { const c = places.shape(q.id, q.w, q.h, q.a); if (c === 204) places.save(); res.writeHead(c); return res.end(); }
       if (req.method === 'POST' && u.pathname === '/v1/gerente/lugar') { const c = places.rename(q.id, (q.n || '').trim(), parseFloat(q.lat), parseFloat(q.lng)); places.save(); res.writeHead(c); return res.end(); }

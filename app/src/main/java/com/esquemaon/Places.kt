@@ -36,7 +36,7 @@ object Places {
         private set
     fun toggleSim(on: Boolean) {
         sim = on
-        if (on) { SimBots.start(); if (Session.vis != com.esquemaon.core.Vis.VISIVEL) Session.say("Simulador ligado. Para ver as fotos e mandar esquema, mude \"Como você aparece\" para Visível em Ajustes.") }
+        if (on) { SimBots.start(); Session.say(R.string.msg_sim_on) }
         else SimBots.stop()
     }
     /** O que o mapa e o radar desenham: os lugares de verdade, ou os do simulador. */
@@ -45,14 +45,15 @@ object Places {
     /** Minha posição já borrada (um ponto novo a cada envio), só com GPS bom. Nunca sai o ponto exato. */
     fun blurred(): Pair<Double, Double>? { val l = loc ?: return null; if (acc > Geo.MAX_ACCURACY_M) return null; return blurrer.at(l.first, l.second) }
     /** Lugares que quero acompanhar: aviso quando passarem de 10 pessoas (no máximo uma vez por dia cada). */
-    fun watched(): Set<String> = Prefs.getString("watch", "").split(",").filter { it.isNotBlank() }.toSet()
+    var watched by mutableStateOf(Prefs.getString("watch", "").split(",").filter { it.isNotBlank() }.toSet())
+        private set
     fun toggleWatch(id: String): Boolean {
-        val w = watched().toMutableSet(); val on = if (id in w) { w -= id; false } else { w += id; true }
-        Prefs.putString("watch", w.joinToString(",")); Session.tick++; return on
+        val w = watched.toMutableSet(); val on = if (id in w) { w -= id; false } else { w += id; true }
+        Prefs.putString("watch", w.joinToString(",")); watched = w; return on
     }
     private fun notifyWatched(c: Context, list: List<NearPlace>) {
         val day = ProfileStore.today().toString()
-        for (p in list) if (p.id in watched() && p.lvl == 2 && Prefs.getString("watch_ok_${p.id}", "") != day) {
+        for (p in list) if (p.id in watched && p.lvl == 2 && Prefs.getString("watch_ok_${p.id}", "") != day) {
             Prefs.putString("watch_ok_${p.id}", day); Notify.show(c, "fill")
         }
     }
@@ -92,13 +93,14 @@ object Places {
         } catch (_: Exception) { take(last) }
     }
 
-    private fun pseudo(): String = Session.engine?.me?.pseudo ?: Prefs.getString("night_pseudo", "")
+    private fun pseudo(): String = Prefs.getString("night_pseudo", "")
 
-    private fun call(method: String, path: String, onBody: ((String) -> Unit)? = null, onFail: ((String) -> Unit)? = null, onCode: ((Int) -> Unit)? = null) {
+    private fun call(method: String, path: String, headers: Map<String, String> = emptyMap(), onBody: ((String) -> Unit)? = null, onFail: ((String) -> Unit)? = null, onCode: ((Int) -> Unit)? = null) {
         io.execute {
             try {
                 val c = URL(Relay.baseUrl() + path).openConnection() as HttpURLConnection
                 c.requestMethod = method; c.connectTimeout = 8000; c.readTimeout = 8000
+                headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
                 if (method == "POST") { c.doOutput = true; c.setFixedLengthStreamingMode(0) }
                 val code = c.responseCode
                 if (onCode != null) main.post { onCode(code) }
@@ -120,9 +122,9 @@ object Places {
         val l = loc
         if (l != null && acc <= Geo.MAX_ACCURACY_M) sb.append("&x=%.6f&y=%.6f".format(java.util.Locale.US, l.first, l.second))
         // público (v=1) aparece para quem está fora; privado (v=0) só vira bolinha vermelha anônima
-        val e0 = Session.engine
-        sb.append("&v=").append(if (e0 != null && e0.inPlace && !e0.showOutside) "0" else "1")
-        val seen = Session.engine?.present()?.map { it.pseudo }?.take(20).orEmpty()
+        val st = Session.state.value
+        sb.append("&v=").append(if (st.presence == com.esquemaon.core.Presence.VISIVEL) "1" else "0")
+        val seen = st.people.map { it.pseudo }.take(20)
         if (seen.isNotEmpty()) sb.append("&bt=").append(seen.joinToString(","))
         return sb.toString()
     }
@@ -131,7 +133,7 @@ object Places {
         val p = pseudo(); if (p.length != 8) return
         if (id.startsWith("sim-")) return                       // lugar do simulador: só existe aqui no celular
         call("POST", "/v1/here?p=$p&t=${Relay.token()}&id=$id&s=$s$extra${presenceExtra()}",
-            onFail = { if (s == "going") error = "Não consegui avisar que você está indo." }, onCode = onCode)
+            onFail = { if (s == "going") error = Session.app.getString(R.string.err_going) }, onCode = onCode)
     }
 
     /** Denúncia: vai só o apelido da noite e a marca do aparelho de quem foi denunciado, nunca conversa nem foto. */
@@ -143,24 +145,24 @@ object Places {
 
     /** Cria um ponto avulso no mapa (entrada direta, sem QR). [done] recebe o id, ou null e o motivo. */
     fun createSpot(lat: Double, lng: Double, name: String, done: (String?, String) -> Unit) {
-        val p = pseudo(); if (p.length != 8) { done(null, "Abra o radar primeiro."); return }
+        val p = pseudo(); if (p.length != 8) { done(null, Session.app.getString(R.string.err_open_radar)); return }
         val me = loc
-        if (me == null || acc > Geo.MAX_ACCURACY_M) { done(null, "Sem GPS bom agora. Vá para um lugar aberto e tente de novo."); return }
-        if (Geo.km(me.first, me.second, lat, lng) * 1000 > Geo.CREATE_M) { done(null, "Você precisa estar a até 50 m do ponto do lugar."); return }
+        if (me == null || acc > Geo.MAX_ACCURACY_M) { done(null, Session.app.getString(R.string.err_gps_weak)); return }
+        if (Geo.km(me.first, me.second, lat, lng) * 1000 > Geo.CREATE_M) { done(null, Session.app.getString(R.string.err_spot_far)); return }
         val n = java.net.URLEncoder.encode(name.take(40), "UTF-8")
         call("POST", "/v1/spot?p=$p&t=${Relay.token()}&lat=$lat&lng=$lng&x=${me.first}&y=${me.second}&n=$n",
             onBody = { b -> val id = runCatching { org.json.JSONObject(b).optString("id") }.getOrNull(); done(id?.takeIf { it.length == 12 }, "") },
-            onFail = { m -> done(null, when { m.contains("409") -> "Já existe um lugar aqui. Toque nele no mapa."; m.contains("429") -> "Você já criou lugares demais hoje."; m.contains("403") -> "Você precisa estar a até 50 m do ponto do lugar."; else -> "Sem conexão com o servidor." }) })
+            onFail = { m -> done(null, when { m.contains("409") -> Session.app.getString(R.string.err_spot_exists); m.contains("429") -> Session.app.getString(R.string.err_spot_limit); m.contains("403") -> Session.app.getString(R.string.err_spot_far); else -> Session.app.getString(R.string.err_no_server) }) })
     }
 
     /** O código do gerente confere com o lugar? */
     fun checkManager(id: String, code: String, done: (Boolean) -> Unit) {
-        call("GET", "/v1/gerente/stats?id=$id&k=${java.net.URLEncoder.encode(code, "UTF-8")}", onCode = { done(it == 200) }, onFail = { })
+        call("GET", "/v1/gerente/stats?id=$id", mapOf("x-manager-key" to code), onCode = { done(it == 200) }, onFail = { })
     }
     /** Gerente salva tamanho e giro do retângulo do lugar. [done] recebe o código HTTP (204 ok, 409 invade outro lugar). */
     fun saveShape(id: String, code: String, w: Double, h: Double, a: Double, done: (Int) -> Unit) {
         val l = java.util.Locale.US
-        call("POST", "/v1/gerente/forma?id=$id&k=${java.net.URLEncoder.encode(code, "UTF-8")}&w=${"%.1f".format(l, w)}&h=${"%.1f".format(l, h)}&a=${"%.1f".format(l, a)}", onCode = { done(it) }, onFail = { m -> if (!m.startsWith("http")) done(0) })
+        call("POST", "/v1/gerente/forma?id=$id&w=${"%.1f".format(l, w)}&h=${"%.1f".format(l, h)}&a=${"%.1f".format(l, a)}", mapOf("x-manager-key" to code), onCode = { done(it) }, onFail = { m -> if (!m.startsWith("http")) done(0) })
     }
 
     /** Pedido de dono/gerente: o dono do app entra em contato para o credenciamento. */
@@ -184,7 +186,7 @@ object Places {
         locate(c) { l ->
             val (lat, lng) = l ?: loc ?: (-27.5954 to -48.5480)
             call("GET", "/v1/places?lat=$lat&lng=$lng&r=40", onBody = { b -> nearby = Geo.parse(b); loading = false; notifyWatched(c, nearby) },
-                onFail = { m -> loading = false; error = if (m.contains("404")) "Servidor desatualizado: atualize o servidor na VPS." else "Sem conexão com o servidor." })
+                onFail = { m -> loading = false; error = if (m.contains("404")) Session.app.getString(R.string.err_server_old) else Session.app.getString(R.string.err_no_server) })
         }
     }
 
@@ -193,7 +195,7 @@ object Places {
     /** Marca um lugar já existente como destino. */
     fun setGoing(p: NearPlace) {
         goingId = p.id; Prefs.putString("going_id", p.id); setDest(p.lat, p.lng); here(p.id, "going", cellExtra(p.lat, p.lng)); bump()
-        Session.say("Avisado: você está indo para ${p.name.ifBlank { "o lugar" }}. O aviso some em 1 hora.")
+        Session.say(R.string.msg_going_place, p.name.ifBlank { Session.app.getString(R.string.place_generic) })
     }
 
     /** Marca qualquer ponto do mapa como destino (vira uma célula de ~110 m). */
@@ -201,13 +203,13 @@ object Places {
         val c = Geo.cell(lat, lng)
         goingId = c.first; Prefs.putString("going_id", c.first); setDest(c.second.toDouble(), c.third.toDouble())
         here(c.first, "going", "&la=${c.second}&lo=${c.third}"); bump()
-        Session.say("Avisado: você está indo para o ponto marcado. O aviso some em 1 hora.")
+        Session.say(R.string.msg_going_point)
     }
 
     fun cancelGoing() {
         val id = goingId; if (id.isEmpty()) return
         goingId = ""; dest = null; Prefs.putString("going_id", ""); Prefs.putString("dest", ""); here(id, "out"); bump()
-        Session.say("Ok, você não vai mais.")
+        Session.say(R.string.msg_going_cancel)
     }
 
     private fun cellExtra(lat: Double, lng: Double): String { val c = Geo.cell(lat, lng); return "&la=${c.second}&lo=${c.third}" }
@@ -218,24 +220,25 @@ object Places {
     }
 
     private fun beatNow() {
-        val pl: Place? = Session.place
+        val pl: Place? = Session.currentPlace()
+        val on = Session.state.value.presence != com.esquemaon.core.Presence.INVISIVEL
         val l = loc
         // saiu do lugar (GPS bom e longe do centro): sai do grupo de dentro e avisa
         if (pl != null && pl.hasGps && l != null && acc <= Geo.MAX_ACCURACY_M && Geo.km(l.first, l.second, pl.lat, pl.lng) * 1000 > Geo.LEAVE_M) {
             here(pl.mapId, "out")
-            Session.leavePlace()
-            android.widget.Toast.makeText(Session.app, "Você saiu de ${pl.name.ifBlank { "lugar" }}. Agora você aparece só no radar de fora.", android.widget.Toast.LENGTH_LONG).show()
+            Session.leavePlace(quiet = true)
+            Session.say(R.string.msg_auto_left, pl.name.ifBlank { Session.app.getString(R.string.place_generic) })
             return
         }
         val d = dest
-        val arrived = Session.on && l != null && d != null && Geo.km(l.first, l.second, d.first, d.second) < 0.15
-        if (Session.on && pl != null && pl.hasGps) { inId = pl.mapId; here(inId, "in") }
-        else if (Session.on && l != null) { val c = Geo.cell(l.first, l.second); inId = c.first; here(c.first, "in", "&la=${c.second}&lo=${c.third}") }
+        val arrived = on && l != null && d != null && Geo.km(l.first, l.second, d.first, d.second) < 0.15
+        if (on && pl != null && pl.hasGps) { inId = pl.mapId; here(inId, "in") }
+        else if (on && l != null) { val c = Geo.cell(l.first, l.second); inId = c.first; here(c.first, "in", "&la=${c.second}&lo=${c.third}") }
         if (goingId.isNotEmpty()) {
             val extra = d?.let { cellExtra(it.first, it.second) } ?: ""
             if (arrived) here(goingId, "in", extra) else here(goingId, "going", extra)
         }
-        val h = Session.engine?.hosting
+        val h = Session.state.value.hosting
         if (h != null && h.hasGps) register(h)
     }
 
@@ -248,5 +251,5 @@ object Places {
     /** Saiu do radar: deixa de contar como "lá". */
     fun leave() { if (inId.isNotEmpty()) { here(inId, "out"); inId = "" } }
 
-    private fun bump() { Session.tick++ }
+    private fun bump() { Session.changed() }
 }

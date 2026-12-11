@@ -65,7 +65,11 @@ function createPlaces(opts = {}) {
   const hist = new Map();     // id -> { n, lat, lng, b: { "dow-h": [soma, amostras] } }
   const claims = [];          // pedidos de dono/gerente
   const reports = [];         // denúncias: { at, by, who, dv, why, id }  (sem nome real, só apelido da noite)
-  let adminKey = null;
+  // chave do painel do dono do app: vem de ADMIN_KEY (variável de ambiente) ou de um arquivo só do servidor (modo 600).
+  // Nunca vai para o registro (journal) nem para o places.json.
+  const keyFile = opts.dataDir ? path.join(opts.dataDir, 'admin.key') : null;
+  let adminKey = opts.adminKey && String(opts.adminKey).length >= 16 ? String(opts.adminKey) : null;
+  let legacyKey = null;
   let dirty = false;
 
   // ------------------------------------------------------------------ disco (só lugares, ondas e pedidos; nunca pessoas)
@@ -77,19 +81,30 @@ function createPlaces(opts = {}) {
       for (const [id, h] of Object.entries(j.hist || {})) hist.set(id, h);
       for (const c of j.claims || []) claims.push(c);
       for (const r of j.reports || []) reports.push(r);
-      adminKey = j.adminKey || null;
+      legacyKey = j.adminKey || null;            // versões antigas guardavam a chave aqui: passa para o arquivo próprio
+      if (legacyKey) dirty = true;
     } catch (_) { }
   }
   function save() {
     if (!file || !dirty) return;
     dirty = false;
     const keep = [...places.values()].filter((p) => p.fx || p.owner).map((p) => ({ ...p, joiners: [...p.joiners], who: undefined }));
-    const data = { places: keep, hist: Object.fromEntries(hist), claims, reports, adminKey };
+    const data = { places: keep, hist: Object.fromEntries(hist), claims, reports };
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(data)); fs.renameSync(file + '.tmp', file); } catch (e) { console.error('places: não gravei', e.message); }
   }
   load();
-  if (!adminKey) { adminKey = crypto.randomBytes(12).toString('hex'); dirty = true; save(); }
-  if (!opts.quiet) console.log(`painel do dono do app: chave de administrador ${adminKey}`);
+  let keySource = 'ADMIN_KEY';
+  if (!adminKey && keyFile) {
+    try { adminKey = fs.readFileSync(keyFile, 'utf8').trim() || null; keySource = keyFile; } catch (_) { }
+    if (!adminKey) {
+      adminKey = legacyKey || crypto.randomBytes(18).toString('base64url');
+      try { fs.mkdirSync(path.dirname(keyFile), { recursive: true }); fs.writeFileSync(keyFile, adminKey + '\n', { mode: 0o600 }); keySource = keyFile; }
+      catch (e) { console.error('places: não gravei a chave do painel', e.message); keySource = 'memória (não gravada)'; }
+    }
+  }
+  if (!adminKey) { adminKey = crypto.randomBytes(18).toString('base64url'); keySource = 'memória (sem pasta de dados)'; }
+  save();
+  if (!opts.quiet) console.log(`painel do dono do app: chave em ${keySource} (não é mostrada no registro)`);
 
   // ------------------------------------------------------------------ presença
   function confirmed(p, t) {

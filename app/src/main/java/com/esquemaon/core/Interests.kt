@@ -13,6 +13,12 @@ object Rules {
     const val AUTO_END_MS = 3 * 3600_000L          // encerramento automático
     const val MAX_TEXT = 140                       // texto do chat do rolê
     const val INTRO_TTL_MS = 5 * 60_000L           // pedido de apresentação vale 5 min
+    const val CREW_MAX = 4                         // galeras por pessoa
+    const val CREW_NAME_MAX = 30
+    const val CREW_POINT_MAX = 60                  // texto do ponto de encontro da galera
+    const val CREW_BEAT_MS = 60_000L               // presença da galera reenviada a cada minuto
+    const val CREW_STALE_MS = 5 * 60_000L          // sem notícia há 5 min: aparece como "sem sinal"
+    const val CREW_FORGET_MS = 6 * 3600_000L       // some da lista depois de 6 h sem notícia
 }
 
 enum class OutState { ENVIADO, ACEITO, ROLE, EXPIRADO }
@@ -133,6 +139,7 @@ class Incoming(
     val viaFriend: String? = null,
     val introFicha: Int = -1,
     val mode: Int = 0,               // Couple.BOTH / SHE / HE (só vale se eu sou de um casal)
+    val viaNick: String = "",        // apelido de quem apresentou (pode não estar no meu radar)
 )
 
 /** Lado de quem recebe: cartões que expiram sozinhos, sem resposta. Recusar = apagar o cartão. */

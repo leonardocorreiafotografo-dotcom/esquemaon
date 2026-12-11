@@ -1,4 +1,7 @@
-package com.esquemaon
+package com.esquemaon.ui
+
+import com.esquemaon.*
+import androidx.compose.ui.res.stringResource
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,28 +36,27 @@ import com.esquemaon.mesh.Peer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Todas as fotos da pessoa (desliza para o lado ou toca nas miniaturas) + dados do perfil. Pede as fotos e insiste até chegarem. */
+/** Todas as fotos da pessoa (desliza ou toca nas miniaturas) + dados do perfil. Pede as fotos grandes e insiste até chegarem. */
 @Composable
-fun PeerProfile(m: Peer) {
-    Session.tick.let { }
-    val e = Session.engine
+fun PeerProfile(m: PeerUi) {
     LaunchedEffect(m.pseudo) {
         repeat(8) {
-            if (m.photos.count { it.isNotEmpty() } > 0) return@LaunchedEffect
-            e?.askPhotos(m, true); delay(8_000)
+            if (Session.state.value.people.firstOrNull { it.pseudo == m.pseudo }?.photos?.isNotEmpty() == true) return@LaunchedEffect
+            Session.askPhotos(m.pseudo); delay(8_000)
         }
     }
-    val shown = m.photos.toList().filter { it.isNotEmpty() }.ifEmpty { listOfNotNull(m.thumb) }
+    val shown = m.photos.ifEmpty { listOfNotNull(m.thumb) }
     val total = shown.size.coerceAtLeast(1)
     val pager = rememberPagerState(pageCount = { total })
     val scope = rememberCoroutineScope()
+    val name = m.nick.ifBlank { stringResource(R.string.no_nick) }
     Box(Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(18.dp)).background(Eo.Bg)) {
         HorizontalPager(pager, Modifier.fillMaxSize()) { i ->
             val b = shown.getOrNull(i)
             val bmp = remember(b) { Photos.decode(b) }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (bmp != null) Image(bmp.asImageBitmap(), m.nick, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                else Text("Carregando foto…", color = Eo.Text2)
+                if (bmp != null) Image(bmp.asImageBitmap(), stringResource(R.string.cd_photo_of, name, i + 1), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Text(stringResource(R.string.loading_photo), color = Eo.Text2)
             }
         }
         if (shown.size > 1) Row(Modifier.align(Alignment.BottomCenter).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -72,9 +74,12 @@ fun PeerProfile(m: Peer) {
                 }
             }
         }
-    } else if (m.photos.none { it.isNotEmpty() }) Text("Buscando as outras fotos…", color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+    } else if (m.photos.isEmpty()) Text(stringResource(R.string.loading_more_photos), color = Eo.Text2, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
     Spacer(Modifier.height(10.dp))
-    Text("${m.nick.ifBlank { "Sem apelido" }} · ${m.card.gender.label} · ${m.card.age.label}", color = Eo.Text, fontSize = 18.sp)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("$name · ${m.gender.label} · ${m.age.label}", color = Eo.Text, fontSize = 18.sp, modifier = Modifier.weight(1f, fill = false))
+        if (m.friend) { Spacer(Modifier.size(8.dp)); Pill(stringResource(R.string.from_my_crew), Eo.Friend) }
+    }
     if (m.phrase.isNotBlank()) Text("\u201c${m.phrase}\u201d", color = Eo.Text2, fontSize = 14.sp)
-    Text("Quer: ${m.card.intent.label}", color = Eo.On, fontSize = 13.sp)
+    Text(stringResource(R.string.wants, m.intent.label), color = Eo.On, fontSize = 13.sp)
 }

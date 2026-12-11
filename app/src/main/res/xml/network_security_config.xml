@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Só HTTPS: a única conexão do app é a verificação de atualização. -->
+    <!-- Só HTTPS. Conexões do app: servidor de repasse (srv2189090.hstgr.cloud: mensagens cifradas, galeras e lugares),
+         blocos do mapa (OpenStreetMap) e atualização (GitHub). Ver docs/ARQUITETURA.md. -->
     <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />

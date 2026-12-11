@@ -1,4 +1,6 @@
-package com.esquemaon
+package com.esquemaon.ui
+
+import com.esquemaon.*
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme

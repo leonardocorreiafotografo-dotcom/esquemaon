@@ -21,8 +21,8 @@ systemctl restart esquemaon-relay
 sleep 2
 if curl -fsS http://127.0.0.1:8787/health >/dev/null; then
   echo "Servidor atualizado e no ar."
-  echo "Chave do painel de administração (guarde):"
-  journalctl -u esquemaon-relay --no-pager -n 50 | grep -o 'chave de administrador [0-9a-f]*' | tail -1
+  # A chave do painel não vai para o registro: vem de ADMIN_KEY (systemd) ou do arquivo abaixo (permissão 600).
+  echo "Chave do painel de administração: sudo cat /var/lib/esquemaon/admin.key"
   echo "Painel: https://srv2189090.hstgr.cloud/v1/admin"
   echo "PWA (abrir no celular e instalar): https://srv2189090.hstgr.cloud/app/"
 else

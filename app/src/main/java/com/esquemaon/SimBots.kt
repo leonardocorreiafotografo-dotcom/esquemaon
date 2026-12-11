@@ -76,8 +76,8 @@ object SimBots {
             val copy = JSONObject(json.toString())
             main.postDelayed({
                 if (!active) return@postDelayed
-                if (group == Mesh.G_IN && b.p.place != Session.place?.mapId) return@postDelayed
-                Session.engine?.handle(Msg(type, copy, blob), group)
+                if (group == Mesh.G_IN && b.p.place != Session.currentPlace()?.mapId) return@postDelayed
+                Session.simEngine()?.handle(Msg(type, copy, blob), group)
             }, 120)
         }
     }
@@ -92,13 +92,13 @@ object SimBots {
                 avatar(p, i, 0, 96), (1..3).map { avatar(p, i, it, 360) }, nick = p.name, dv = "sim$i", clothing = p.recog,
             )
             val e = Engine(me, E2E.newKeyPair(), clock, BotWire { bot })
-            e.visible = true; e.viewR = Vis.R_MAX
+            e.presence = com.esquemaon.core.Presence.VISIVEL; e.viewR = com.esquemaon.core.Reach.MAX
             e.blur = { val (e2, n2) = Sim.where(Sim.Person(i, p.ax, p.ay, true, 0.0), System.currentTimeMillis()); val c = center(); Geo.move(c.first, c.second, n2, e2) }
             bot = Bot(i, p, e)
             bot
         }
         // quem está dentro de um lugar do simulador fica aberto: dentro e fora
-        bots.filter { it.p.place.isNotEmpty() }.forEach { it.engine.enterPlace(true) }
+        bots.filter { it.p.place.isNotEmpty() }.forEach { it.engine.enterPlace() }
         bots.filter { it.p.place.isEmpty() }.forEach { it.engine.sendPresence() }
         main.postDelayed(loop, 1000)
     }
@@ -108,12 +108,12 @@ object SimBots {
         active = false
         main.removeCallbacks(loop)
         val ps = bots.map { it.engine.me.pseudo }.toSet()
-        val e = Session.engine
+        val e = Session.simEngine()
         if (e != null) {
             if (e.role?.peer?.let { it in ps } == true) e.giveUp()
             e.peers.keys.removeAll(ps)
             e.hidden.removeAll(ps)
-            Session.tick++
+            Session.changed()
         }
         bots = emptyList()
     }
@@ -125,7 +125,7 @@ object SimBots {
         main.postDelayed({
             if (!active) return@postDelayed
             for (b in bots) {
-                if (group == Mesh.G_IN && b.p.place != Session.place?.mapId) continue
+                if (group == Mesh.G_IN && b.p.place != Session.currentPlace()?.mapId) continue
                 b.engine.handle(Msg(type, JSONObject(copy.toString()), blob), group)
             }
         }, 80)
@@ -208,7 +208,7 @@ object SimBots {
 
     /** De tempos em tempos, alguém fictício manda esquema para você (se você está ON e visível). */
     private fun inviteMe(now: Long) {
-        val real = Session.engine ?: return
+        val real = Session.simEngine() ?: return
         if (!real.visible || real.role != null || sentToMe >= 4) return
         if (ticks < 15 || ticks % 40 != 15) return
         val mePs = real.me.pseudo

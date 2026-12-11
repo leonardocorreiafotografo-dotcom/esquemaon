@@ -2,7 +2,10 @@
 /*
  * Repasse do EsquemaOn: leva pacotes JÁ CIFRADOS de um aparelho a outro. Não lê nada, não guarda nada em disco,
  * não registra conteúdo. Só conhece o apelido interno da noite (8 hex) e a ordem de chegada.
- *   GET  /v1/stream?p=<apelido>&t=<segredo>      fluxo de eventos (SSE): cada "data:" é um pacote em base64
+ *   GET  /v1/stream?p=<apelido>&t=<segredo>[&g=<canal>,<canal>]  fluxo de eventos (SSE): cada "data:" é um pacote em base64.
+ *        g = canais de galera (16 hex, resumo de mão única da chave da galera; o servidor nunca vê a chave)
+ *   POST /v1/crew?g=<canal>&p=<eu>&t=<segredo>   corpo = pacote JÁ cifrado com a chave da galera; vai para quem
+ *        está ouvindo o mesmo canal agora (sem fila: a presença da galera é reenviada a cada minuto)
  *   POST /v1/send?to=<apelido>&p=<eu>&t=<segredo> corpo = bytes do pacote (até 24 KB)
  *   POST /v1/here?p&t&id&s=reg|in|going|out[&lat&lng&n][&x&y][&la&lo][&bt=a,b][&k]
  *        presença anônima: posição (x,y) e quem o Bluetooth viu (bt); reg cria/renova a casa (k = código do gerente)
@@ -27,7 +30,7 @@ const { createPlaces } = require('./places.js');
 const { createRadar } = require('./radar.js');
 const { panels: makePanels } = require('./panels.js');
 
-const places = createPlaces({ dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null });
+const places = createPlaces({ dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null, adminKey: process.env.ADMIN_KEY || null });
 const radar = createRadar();
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
 const STATIC = { 'index.html': 'text/html; charset=utf-8', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
@@ -48,6 +51,9 @@ const clients = new Map();   // apelido -> { res, th }
 const owners = new Map();    // apelido -> { th, at }
 const queues = new Map();    // apelido -> [{ d, at }]
 const rate = new Map();      // apelido -> { n, t }
+const topics = new Map();    // canal da galera -> Set(apelido)   (só na memória)
+const TOPIC = /^[0-9a-f]{16}$/;
+const MAX_TOPICS = 8;
 let queued = 0;
 const stats = { sent: 0, queued: 0, dropped: 0, streams: 0 };
 
@@ -89,11 +95,24 @@ function push(to, d) {
   return false;
 }
 
+/** IP de quem chamou. O cabeçalho x-forwarded-for só vale quando a conexão vem do proxy local (Caddy/nginx na mesma
+ *  máquina); de fora, qualquer um poderia inventar o cabeçalho para fugir do limite. */
+function clientIp(req) {
+  const peer = String(req.socket.remoteAddress || '');
+  const local = peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1';
+  const fwd = local ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
+  return fwd || peer;
+}
+
 function ipLimited(req) {
-  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const ip = clientIp(req);
   const now = Date.now(); const r = ipRate.get(ip);
   if (!r || now - r.t > 60_000) { ipRate.set(ip, { n: 1, t: now }); return false; }
   return ++r.n > 40;
+}
+
+function unsubscribe(p, list) {
+  for (const x of list || []) { const set = topics.get(x); if (set) { set.delete(p); if (!set.size) topics.delete(x); } }
 }
 
 let panels = null;
@@ -206,11 +225,35 @@ const server = http.createServer((req, res) => {
     if (old) { try { old.res.end(); } catch (_) { } }
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     res.write(':ok\n\n');
-    const me = { res, th: h };
+    const g = [...new Set(String(u.searchParams.get('g') || '').split(',').filter((x) => TOPIC.test(x)))].slice(0, MAX_TOPICS);
+    const me = { res, th: h, g };
     clients.set(p, me); stats.streams++;
+    if (old) unsubscribe(p, old.g);
+    for (const x of g) { let set = topics.get(x); if (!set) { set = new Set(); topics.set(x, set); } set.add(p); }
     const q = queues.get(p);
     if (q) { const now = Date.now(); for (const m of q) if (now - m.at < QUEUE_TTL_MS) res.write('data: ' + m.d + '\n\n'); queued -= q.length; queues.delete(p); }
-    req.on('close', () => { if (clients.get(p) === me) clients.delete(p); });
+    req.on('close', () => { if (clients.get(p) === me) { clients.delete(p); unsubscribe(p, me.g); } });
+    return;
+  }
+
+  if (req.method === 'POST' && u.pathname === '/v1/crew') {
+    const g = u.searchParams.get('g'); const p = u.searchParams.get('p'); const h = tokenOk(p, u.searchParams.get('t'));
+    if (!h || !TOPIC.test(g || '')) return bad(res, 400, 'parametros');
+    const o = owners.get(p);
+    if (!o || o.th !== h) return bad(res, 403, 'sem registro');
+    const set = topics.get(g);
+    if (!set || !set.has(p)) return bad(res, 403, 'fora do canal');     // só quem já ouve o canal (sabe a chave) fala nele
+    if (limited(p)) return bad(res, 429, 'devagar');
+    const chunks = []; let n = 0; let dead = false;
+    req.on('data', (c) => { n += c.length; if (n > MAX_BODY) { dead = true; bad(res, 413, 'grande'); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => {
+      if (dead) return;
+      if (n < 8) return bad(res, 400, 'vazio');
+      const d = Buffer.concat(chunks).toString('base64');
+      let sent = 0;
+      for (const to of set) if (to !== p) { const c = clients.get(to); if (c) { try { c.res.write('data: ' + d + '\n\n'); sent++; stats.sent++; } catch (_) { } } }
+      res.writeHead(204, { 'x-delivered': String(sent) }); res.end();
+    });
     return;
   }
 
@@ -253,4 +296,4 @@ if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`relay ouvindo em ${HOST}:${PORT}`));
 }
 process.on('SIGTERM', () => { places.save(); process.exit(0); });
-module.exports = { server, stats, places, radar };
+module.exports = { server, stats, places, radar, topics };

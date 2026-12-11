@@ -15,8 +15,10 @@ private class Clk(var t: Long = 5_000_000L) : Clock { override fun now() = t }
 private class Net(val crypto: MeshCrypto) {
     val engines = ArrayList<Engine>()
     val sentTypes = ArrayList<Int>()
+    var muted = false
     fun wireFor(self: () -> Engine) = object : Wire {
         override fun send(type: Int, json: JSONObject, blob: ByteArray, ephemeral: Boolean, group: Int) {
+            if (muted) return
             val bytes = crypto.seal(type, json, blob, ephemeral = ephemeral).encode()
             sentTypes += type
             for (e in engines) if (e !== self()) {
@@ -28,7 +30,8 @@ private class Net(val crypto: MeshCrypto) {
     fun add(me: Me, clk: Clock): Engine {
         lateinit var e: Engine
         e = Engine(me, E2E.newKeyPair(), clk, wireFor { e })
-        e.visible = true; engines += e; return e
+        muted = true; e.presence = Presence.VISIVEL; muted = false     // entra visível, mas só anuncia quando o teste mandar
+        engines += e; return e
     }
 }
 
@@ -81,7 +84,7 @@ class MeshTest {
         val clk = Clk(); val net = Net(MeshCrypto("noite"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
         val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
-        leo.visMode = Vis.PONTO.code
+        leo.presence = Presence.DISCRETO
         ana.sendPresence(); leo.sendPresence()
         val ponto = ana.peers["leo"]!!
         assertFalse(ponto.vis); assertNull(ponto.thumb); assertEquals("", ponto.nick)    // ana só vê um ponto
@@ -89,7 +92,7 @@ class MeshTest {
         assertNull(leo.peers["ana"]!!.thumb)                                             // quem é ponto também só vê pontos
         assertFalse(leo.canReach(leo.peers["ana"]!!)); assertFalse(leo.sendInterest(leo.peers["ana"]!!, 5))
         // virando visível, os dois passam a se ver e dá para chamar
-        leo.visMode = Vis.VISIVEL.code; leo.sendPresence(); ana.sendPresence(); leo.sendPresence()
+        leo.presence = Presence.VISIVEL; ana.sendPresence(); leo.sendPresence()
         assertTrue(leo.peers["ana"]!!.vis && ana.peers["leo"]!!.vis)
         assertNotNull(leo.peers["ana"]!!.thumb)
         assertTrue(leo.sendInterest(leo.peers["ana"]!!, 10))
@@ -369,7 +372,8 @@ class MeshTest {
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)     // dentro, privada
         val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)     // dentro
         val rui = net.add(me("rui", Gender.HOMEM, setOf(Interest.MULHER)), clk)     // do lado de fora
-        ana.enterPlace(false); leo.enterPlace(false)
+        ana.presence = Presence.DISCRETO; leo.presence = Presence.DISCRETO         // discreto: com foto só lá dentro
+        ana.enterPlace(); leo.enterPlace()
         listOf(ana, leo, rui).forEach { it.sendPresence() }
         assertEquals(listOf("ana"), leo.grid(GridFilter()).map { it.pseudo })     // leo (dentro) vê ana
         assertFalse(rui.peers["ana"]!!.vis); assertNull(rui.peers["ana"]!!.thumb)  // rui (fora) vê ana só como ponto, sem foto
@@ -384,28 +388,40 @@ class MeshTest {
         assertNull(rui.peers["ana"]!!.thumb)
     }
 
-    @Test fun fotoOcultaDentroDoLugarEscondeDeTodosEImpedeVer() {
+    @Test fun invisivelDentroDoLugarSomeParaTodosENaoVeFotos() {
         val clk = Clk(); val net = Net(MeshCrypto("n"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
         val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
-        ana.enterPlace(false); leo.enterPlace(false)
+        ana.presence = Presence.DISCRETO; leo.presence = Presence.DISCRETO
+        ana.enterPlace(); leo.enterPlace()
         ana.sendPresence(); leo.sendPresence()
         assertTrue(ana.seesPhoto(ana.peers["leo"]!!) && leo.seesPhoto(leo.peers["ana"]!!))      // dentro, todos se veem
-        ana.setPhotoHidden(true)
-        assertTrue(ana.photoHidden)
-        assertFalse(leo.seesPhoto(leo.peers["ana"]!!)); assertNull(leo.peers["ana"]!!.thumb)  // oculta de quem está dentro também
-        assertFalse(ana.seesPhoto(ana.peers["leo"]!!)); assertNull(ana.peers["leo"]!!.thumb)  // e quem se oculta não vê foto de ninguém
-        ana.setPhotoHidden(false); leo.sendPresence()
+        ana.presence = Presence.INVISIVEL
+        assertFalse(ana.seesPhoto(ana.peers["leo"]!!)); assertNull(ana.peers["leo"]!!.thumb)  // quem some também não vê foto de ninguém
+        assertFalse(ana.sendInterest(ana.peers["leo"]!!, 5))                                   // e não chama ninguém
+        clk.t += Engine.PRESENT_MS + 1; leo.sendPresence()
+        assertTrue(leo.present().isEmpty())                                                   // para leo, ana sumiu
+        ana.presence = Presence.DISCRETO; leo.sendPresence()
         assertTrue(leo.seesPhoto(leo.peers["ana"]!!) && ana.seesPhoto(ana.peers["leo"]!!))
-        ana.setPhotoHidden(true); ana.leavePlace()
-        assertFalse(ana.photoHidden)                                                          // sair do lugar desliga
+    }
+
+    @Test fun presencaDiscretaForaDoLugarEPontoEDentroEFoto() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        ana.presence = Presence.DISCRETO
+        ana.sendPresence(); leo.sendPresence()
+        assertFalse(leo.peers["ana"]!!.vis); assertNull(leo.peers["ana"]!!.thumb)              // fora: ponto
+        ana.enterPlace(); leo.enterPlace(); ana.sendPresence(); leo.sendPresence()
+        assertTrue(leo.seesPhoto(leo.peers["ana"]!!)); assertNotNull(leo.peers["ana"]!!.thumb)  // dentro do mesmo lugar: foto
+        assertFalse(ana.showOutside)                                                          // e quem está fora não vê
     }
 
     @Test fun noLugarAbertoQuemEstaForaTambemVe() {
         val clk = Clk(); val net = Net(MeshCrypto("n"))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
         val rui = net.add(me("rui", Gender.HOMEM, setOf(Interest.MULHER)), clk)
-        ana.enterPlace(true)
+        ana.presence = Presence.VISIVEL; ana.enterPlace()                        // visível: dentro e fora
         ana.sendPresence(); rui.sendPresence()
         val vista = rui.grid(GridFilter()).single()
         assertEquals("ana", vista.pseudo); assertTrue(vista.inside)                // aparece, marcada como "dentro"
@@ -413,7 +429,7 @@ class MeshTest {
         assertTrue(ana.canReach(ana.peers["rui"]!!))
         assertTrue(rui.sendInterest(vista, 5))                                    // e dá para chamar
         assertEquals(1, ana.inbox.visible().size)
-        ana.setShowOutside(false)                                                 // mudou de ideia: some para quem está fora
+        ana.presence = Presence.DISCRETO                                          // mudou de ideia: some para quem está fora
         clk.t += Engine.PRESENT_MS + 1
         ana.sendPresence(); rui.sendPresence()
         assertFalse(rui.peers["ana"]!!.vis); assertNull(rui.peers["ana"]!!.thumb)   // virou ponto para quem está fora
@@ -445,7 +461,8 @@ class MeshTest {
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
         val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
         val rui = net.add(me("rui", Gender.HOMEM, setOf(Interest.MULHER)), clk)
-        ana.enterPlace(false); leo.enterPlace(false)
+        ana.presence = Presence.DISCRETO; leo.presence = Presence.DISCRETO
+        ana.enterPlace(); leo.enterPlace()
         listOf(ana, leo, rui).forEach { it.sendPresence() }
         assertEquals(setOf("leo", "rui"), ana.peers.keys)
         ana.leavePlace()
@@ -499,19 +516,19 @@ class MeshTest {
     }
 
     @Test fun radarAbertoEscutaSemAparecerELugarViraPonto() {
-        val clk = Clk(); val net = Net(MeshCrypto(Mesh.RADAR_KEY))
+        val clk = Clk(); val net = Net(MeshCrypto(Mesh.radarKey(20_000)))
         val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
         val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
         val casa = net.add(me("casa", Gender.OUTRO, emptySet()), clk)
-        leo.visible = false      // leo só escuta: ainda não apertou ON
-        casa.visible = false
+        leo.presence = Presence.INVISIVEL      // leo só escuta: ainda não escolheu aparecer
+        casa.presence = Presence.INVISIVEL
         casa.hosting = Place("k".repeat(16), "Bar do Zé", listOf("Palco"), 1)
         ana.sendPresence(); leo.sendPresence(); casa.sendPresence()
         assertEquals(1, leo.present().size)                 // vê o ponto da ana
         assertEquals(0, ana.present().size)                 // ninguém viu o leo
         assertNull(leo.peers["ana"]!!.thumb)                // sem ON, sem foto
         assertEquals("Bar do Zé", leo.nearbyPlaces()[0].name)
-        leo.visible = true; leo.sendPresence()
+        leo.presence = Presence.VISIVEL
         assertEquals(1, ana.present().size)
     }
 
@@ -526,4 +543,55 @@ class MeshTest {
         assertEquals(1, ana.present().size)                  // ana vê um leo só (o mais novo)
         assertEquals("leo", ana.present()[0].pseudo)
     }
+
+    @Test fun chaveDoRadarMudaACadaNoite() {
+        val hoje = MeshCrypto(Mesh.radarKey(20_001)); val ontem = MeshCrypto(Mesh.radarKey(20_000))
+        val p = Packet.decode(hoje.seal(Mesh.T_PRES, JSONObject().put("x", 1)).encode())!!
+        assertNotNull(hoje.open(p)); assertNull(ontem.open(p))
+    }
+
+    @Test fun apresentarAmigoDaGaleraMesmoForaDoRadar() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val amiga = net.add(me("amiga", Gender.MULHER, setOf(Interest.HOMEM)).also { it.nick = "Amiga" }, clk)
+        val bia = net.add(me("bia", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        bia.presence = Presence.INVISIVEL                                           // bia não aparece no radar de ninguém
+        amiga.sendPresence(); leo.sendPresence()
+        assertNull(amiga.peers["bia"])
+        // as duas estão na mesma galera: cada uma conhece o apelido da noite e a chave pública da outra
+        amiga.setFriends(listOf(Friend("bia", pkOf(bia), "Bia", true)))
+        bia.setFriends(listOf(Friend("amiga", pkOf(amiga), "Amiga", true)))
+        assertTrue(amiga.proposeIntro(amiga.friends["bia"]!!, amiga.peers["leo"]!!, 0))
+        assertEquals(1, bia.intros.pending().size)
+        assertEquals("Amiga", bia.known("amiga")!!.nick)
+        assertFalse(bia.authorizeIntro(bia.intros.pending()[0].id, 10))              // invisível, bia não chama ninguém
+        bia.presence = Presence.VISIVEL; leo.sendPresence(); bia.sendPresence()
+        amiga.proposeIntro(amiga.friends["bia"]!!, amiga.peers["leo"]!!, 0)
+        assertTrue(bia.authorizeIntro(bia.intros.pending().last().id, 10))
+        val inc = leo.inbox.visible().single()
+        assertEquals("amiga", inc.viaFriend); assertEquals("Amiga", inc.viaNick)     // leo sabe quem apresentou, mesmo sem ver a amiga
+    }
+
+    @Test fun naoApresentaCasalNemASiMesmo() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)), clk)
+        val c1 = net.add(me("c1", Gender.HOMEM, setOf(Interest.MULHER), Kind.CASAL, "casal1", 1), clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)), clk)
+        listOf(ana, c1, leo).forEach { it.sendPresence() }
+        assertFalse(ana.proposeIntro(ana.peers["c1"]!!, ana.peers["leo"]!!, 0))
+        assertFalse(ana.proposeIntro(ana.peers["leo"]!!, ana.peers["leo"]!!, 0))
+    }
+
+    @Test fun esquemaFeitoGuardaQuemFoiOEncontro() {
+        val clk = Clk(); val net = Net(MeshCrypto("n"))
+        val ana = net.add(me("ana", Gender.MULHER, setOf(Interest.HOMEM)).also { it.nick = "Ana" }, clk)
+        val leo = net.add(me("leo", Gender.HOMEM, setOf(Interest.MULHER)).also { it.nick = "Leo" }, clk)
+        ana.sendPresence(); leo.sendPresence()
+        leo.sendInterest(leo.peers["ana"]!!, 5)
+        val id = ana.inbox.visible()[0].id; ana.accept(id); leo.wantToMeet(id)
+        assertTrue(leo.finishRole())
+        assertEquals("ana" to "Ana", leo.lastEnded); assertEquals("leo" to "Leo", ana.lastEnded)
+    }
 }
+
+private fun pkOf(e: Engine): String = e.publicKey

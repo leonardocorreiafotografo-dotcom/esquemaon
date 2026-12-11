@@ -37,7 +37,7 @@ object Updater {
     const val REPO = "leonardocorreiafotografo-dotcom/esquemaon"
     private const val BASE = "https://github.com/$REPO/releases/download/latest/"
     private const val VERSION_URL = BASE + "version.json"
-    private const val APK_URL = BASE + "EsquemaOn-release.apk"
+    const val APK_URL = BASE + "EsquemaOn-release.apk"
 
     sealed class State {
         object Idle : State()

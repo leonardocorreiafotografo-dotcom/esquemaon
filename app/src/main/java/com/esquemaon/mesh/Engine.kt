@@ -26,6 +26,9 @@ class Me(
     var dv: String = "",            // marca do aparelho nesta noite: evita bolinhas repetidas/fantasmas
 )
 
+/** Alguém da galera, para o Engine poder falar em particular com ele (apresentação). */
+data class Friend(val pseudo: String, val pk: String, val nick: String, val single: Boolean)
+
 class Peer(val pseudo: String, var card: CardInfo, var phrase: String, var pk: String, var coupleId: String, var member: Int, var seenAt: Long) {
     var thumb: ByteArray? = null
     var photos: MutableList<ByteArray> = ArrayList()
@@ -40,7 +43,7 @@ class Peer(val pseudo: String, var card: CardInfo, var phrase: String, var pk: S
     var visIn = false              // aparece com foto para quem está dentro do mesmo lugar (mensagem do grupo de dentro)
     var visOut = true              // aparece com foto para quem está fora (grupo de fora); falso = ponto sem foto
     val vis: Boolean get() = visOut
-    var viewR = Vis.R_MAX          // alcance de visão que a pessoa escolheu (50 ou 100 m)
+    var viewR = Reach.MAX          // alcance de visão que a pessoa escolheu (25, 50 ou 100 m)
     var lat = Double.NaN           // posição BORRADA que a pessoa mandou (nunca o ponto exato); NaN = não mandou
     var lng = Double.NaN
 }
@@ -73,23 +76,28 @@ class Engine(
         private set
     /** Texto de apresentação do Esquema de Amigo que acompanha um interesse (id do interesse -> (amigo, ficha)). */
     val introNotes = HashMap<String, Pair<String, Int>>()
-    /** Só aparece para os outros depois de apertar ON. Antes disso apenas escuta o radar. */
-    var visible = false
-    /** Como apareço fora de um lugar (Vis.code): 0 ponto sem foto · 1 visível com foto. */
-    var visMode = Vis.VISIVEL.code
-    /** Meu alcance de visão fora de um lugar, em metros (50 ou 100). */
-    var viewR = Vis.R_MAX
+    /**
+     * Minha presença: o único controle de visibilidade (ver [Presence]). Começa invisível: só escuta o radar até a pessoa
+     * escolher aparecer. Mudar a presença reanuncia na hora e apaga as fotos que eu deixei de poder ver.
+     */
+    var presence: Presence = Presence.INVISIVEL
+        set(v) {
+            if (field == v) return
+            field = v
+            peers.values.forEach { if (!seesPhoto(it)) { it.thumb = null; it.photos.clear(); it.parts.clear() } }
+            sendPresence(); onChange()
+        }
+    /** Apareço para alguém (discreto ou visível)? Invisível só escuta. */
+    val visible: Boolean get() = presence != Presence.INVISIVEL
+    /** Meu alcance de visão fora de um lugar, em metros (25, 50 ou 100). */
+    var viewR = Reach.MAX
     /** Minha posição de verdade (só para medir distância aqui no aparelho; nunca sai). */
     var myPos: (() -> Pair<Double, Double>?)? = null
     /** Estou dentro de um lugar (entrei pelo QR ou pelo ponto do lugar). */
     var inPlace = false
         private set
-    /** Dentro do lugar: escondi minha foto de todos (dentro e fora). Vale a regra: quem se oculta também não vê fotos nem perfis. */
-    var photoHidden = false
-        private set
-    /** Dentro do lugar: também apareço para quem está do lado de fora? (falso = só quem está dentro me vê) */
-    var showOutside = false
-        private set
+    /** Dentro do lugar, quem está do lado de fora também me vê com foto? Só no modo Visível. */
+    val showOutside: Boolean get() = presence == Presence.VISIVEL
     /** Se este aparelho é a casa: anuncia o lugar no radar. */
     var hosting: Place? = null
     val places = LinkedHashMap<String, Pair<Place, Long>>()
@@ -106,6 +114,30 @@ class Engine(
     var onEvent: (String) -> Unit = {}
 
     private val pub = E2E.pubToString(keys.public)
+    /** Minha chave pública desta noite (vai na presença e na galera). */
+    val publicKey: String get() = pub
+
+    /**
+     * Amigos (gente das minhas galeras): dá para mandar mensagem privada a eles mesmo sem estarem no radar agora, porque a
+     * galera já trocou o apelido da noite e a chave pública. Nunca aparecem na grade por causa disso.
+     */
+    val friends = HashMap<String, Peer>()
+
+    /** A galera mudou: atualiza quem é amigo (apelido da noite, chave pública, apelido e se pode ser apresentado). */
+    fun setFriends(list: List<Friend>) {
+        friends.clear()
+        for (f in list) if (f.pseudo != me.pseudo && f.pk.isNotEmpty()) friends[f.pseudo] = Peer(f.pseudo, CardInfo(f.pseudo, if (f.single) Kind.INDIVIDUAL else Kind.CASAL, Gender.OUTRO, AgeBand.A18_25, Intent.CONVERSAR), "", f.pk, "", 1, 0L).also { it.nick = f.nick }
+    }
+
+    /** Alguém pelo apelido da noite: primeiro quem está no radar, depois os amigos da galera. */
+    fun known(pseudo: String): Peer? = peers[pseudo] ?: friends[pseudo]
+
+    /** Amigos da galera que estão no radar agora e podem ser apresentados (individuais). */
+    fun friendsNearby(): List<Peer> = present().filter { it.pseudo in friends && it.coupleId.isEmpty() }
+
+    /** O último encontro que terminou (apelido da noite e apelido), para guardar a conexão quando deu certo. */
+    var lastEnded: Pair<String, String>? = null
+        private set
 
     // ---------------------------------------------------------------- presença e fotos
 
@@ -138,8 +170,11 @@ class Engine(
     }
 
     /** Estou com foto visível para quem está neste grupo? Dentro do lugar, sim para quem está dentro. */
-    private fun shownTo(group: Int): Boolean =
-        if (photoHidden && inPlace) false else if (group == Mesh.G_IN) inPlace else if (inPlace) showOutside else visMode == Vis.VISIVEL.code
+    private fun shownTo(group: Int): Boolean = when {
+        presence == Presence.INVISIVEL -> false
+        group == Mesh.G_IN -> inPlace
+        else -> presence == Presence.VISIVEL
+    }
 
     /** Vejo a foto de [p]? Só se ele aparece com foto e eu também apareço para ele (quem vê é visto). */
     fun seesPhoto(p: Peer): Boolean = visFor(p) && shownTo(groupFor(p))
@@ -154,21 +189,12 @@ class Engine(
     /** Dentro do lugar e só visível lá dentro: dá para ver quem está fora, mas não chamar (chamar revelaria você). */
     fun canReach(p: Peer): Boolean = seesPhoto(p)
 
-    /** Entrar no lugar. [show]: também aparecer para quem está do lado de fora. */
-    fun enterPlace(show: Boolean) { inPlace = true; showOutside = show; sendPresence(); onChange() }
-
-    /** Esconde (ou mostra de novo) minha foto de todos. Escondida, eu também deixo de ver fotos e perfis. */
-    fun setPhotoHidden(hide: Boolean) {
-        if (!inPlace) return
-        photoHidden = hide
-        if (hide) peers.values.forEach { it.thumb = null; it.photos.clear(); it.parts.clear() }
-        sendPresence(); onChange()
-    }
-    fun setShowOutside(show: Boolean) { if (!inPlace) return; showOutside = show; sendPresence(); onChange() }
+    /** Entrar no lugar. Quem vê o quê depende só da [presence]. */
+    fun enterPlace() { inPlace = true; sendPresence(); onChange() }
 
     /** Sair do lugar: quem eu só via lá dentro some; o radar de fora continua. */
     fun leavePlace() {
-        inPlace = false; showOutside = false; photoHidden = false
+        inPlace = false
         val now = clock.now()
         peers.values.removeAll { now - it.outAt > PRESENT_MS }
         peers.values.forEach { it.inAt = 0L }
@@ -219,13 +245,11 @@ class Engine(
         fun dot(inside: Boolean) = JSONObject()
             .put("p", me.pseudo).put("k", me.kind.code).put("g", me.gender.code).put("a", me.age.code)
             .put("dv", me.dv).put("in", if (inside) 1 else 0).put("ph", 0).put("vr", viewR).also { putPos(it, pos) }
-        if (inPlace && photoHidden) {
-            wire.send(Mesh.T_PRES, dot(true), ephemeral = true, group = Mesh.G_IN)
-            wire.send(Mesh.T_PRES, dot(true), ephemeral = true, group = Mesh.G_OUT)
-        } else if (inPlace) {
+        val open = presence == Presence.VISIVEL
+        if (inPlace) {
             wire.send(Mesh.T_PRES, full(true), ephemeral = true, group = Mesh.G_IN)
-            wire.send(Mesh.T_PRES, if (showOutside) full(true) else dot(true), ephemeral = true, group = Mesh.G_OUT)
-        } else wire.send(Mesh.T_PRES, if (visMode == Vis.VISIVEL.code) full(false) else dot(false), ephemeral = true, group = Mesh.G_OUT)
+            wire.send(Mesh.T_PRES, if (open) full(true) else dot(true), ephemeral = true, group = Mesh.G_OUT)
+        } else wire.send(Mesh.T_PRES, if (open) full(false) else dot(false), ephemeral = true, group = Mesh.G_OUT)
         // mudei como apareço: peço as fotos de quem agora posso ver
         peers.values.filter { it.thumb == null && seesPhoto(it) }.forEach { askPhotos(it, false) }
     }
@@ -281,7 +305,7 @@ class Engine(
         x.inside = j.optInt("in") == 1
         val ph = j.optInt("ph", 1) == 1                                 // versões antigas não mandam: contam como visíveis
         if (group == Mesh.G_IN) x.visIn = ph else x.visOut = ph
-        x.viewR = j.optInt("vr", Vis.R_MAX).coerceIn(Vis.R_MIN, Vis.R_MAX)
+        x.viewR = j.optInt("vr", Reach.MAX).coerceIn(Reach.MIN, Reach.MAX)
         if (!visFor(x)) { x.thumb = null; x.photos.clear(); x.nick = "" }          // virou ponto: some a foto que eu tinha
         if (full) x.nick = j.optString("nk")
         x.dv = dv
@@ -333,7 +357,7 @@ class Engine(
 
     private fun onDm(j: JSONObject) {
         if (j.optString("to") != me.pseudo) return
-        val from = peers[j.optString("f")] ?: return
+        val from = known(j.optString("f")) ?: return
         val pk = E2E.pubFromString(from.pk) ?: return
         val k = E2E.pairKey(keys.private, pk, me.pseudo, from.pseudo)
         val inner = E2E.open(k, from.pseudo, me.pseudo, j.optString("e")) ?: return
@@ -364,7 +388,10 @@ class Engine(
             "msg" -> onMsg(from, inner)
             "ack" -> role?.msgs?.firstOrNull { it.mid == inner.optString("mid") && it.mine }?.let { it.status = maxOf(it.status, inner.optInt("s", 2)) }
             "nok" -> if (role?.id == inner.optString("id")) { hidePeers(); closeRole(); onEvent("nok") }
-            "amg" -> if (intros.add(Intro(inner.optString("id"), from.pseudo, inner.optString("t"), inner.optInt("fi"), clock.now()))) onEvent("amg")
+            "amg" -> {
+                if (from.nick.isEmpty()) from.nick = inner.optString("nk").take(20)
+                if (intros.add(Intro(inner.optString("id"), from.pseudo, inner.optString("t"), inner.optInt("fi"), clock.now()))) onEvent("amg")
+            }
         }
     }
 
@@ -375,14 +402,14 @@ class Engine(
         val wait = j.optInt("w", 5)
         if (wait !in Rules.WAITS_MIN) return
         val via = j.optString("via").ifEmpty { null }
-        val inc = Incoming(j.optString("id"), from.pseudo, clock.now(), wait * 60_000L, j.optInt("m", 1), via, j.optInt("fi", -1), j.optInt("md", 0))
+        val inc = Incoming(j.optString("id"), from.pseudo, clock.now(), wait * 60_000L, j.optInt("m", 1), via, j.optInt("fi", -1), j.optInt("md", 0), j.optString("vn").take(20))
         if (inbox.onInterest(inc, me.interests, from.card)) onEvent(if (via != null) "amgint" else "int")
     }
 
     // ---------------------------------------------------------------- ações do usuário
 
     /** Demonstrar interesse. Num casal, [mode] diz com quem (Couple.BOTH / SHE / HE). Devolve false se não pôde. */
-    fun sendInterest(target: Peer, waitMin: Int, viaFriend: String? = null, ficha: Int = -1, mode: Int = Couple.BOTH): Boolean {
+    fun sendInterest(target: Peer, waitMin: Int, viaFriend: String? = null, ficha: Int = -1, mode: Int = Couple.BOTH, viaNick: String = ""): Boolean {
         if (clock.now() - target.seenAt > PRESENT_MS) return false     // só quem está no radar agora
         if (!canReach(target)) return false                             // privado no lugar: não chama quem está fora
         val group = members(target)
@@ -392,7 +419,7 @@ class Engine(
         o.recipients = chosen.map { it.pseudo }; o.mode = if (group.size > 1) mode else Couple.BOTH
         chosen.forEach { p ->
             dm(p, JSONObject().put("k", "int").put("id", o.id).put("w", waitMin).put("md", o.mode)
-                .apply { if (viaFriend != null) put("via", viaFriend).put("fi", ficha) })
+                .apply { if (viaFriend != null) put("via", viaFriend).put("fi", ficha).put("vn", viaNick.take(20)) })
         }
         onChange(); return true
     }
@@ -549,6 +576,7 @@ class Engine(
     }
 
     private fun closeRole() {
+        role?.let { r -> lastEnded = r.peer to (peers[r.peer]?.nick ?: "") }
         role?.ended = true
         role = null; roleTargets = emptyList()
         sender.endRole(); sender.prune(); inbox.endRole()
@@ -567,15 +595,21 @@ class Engine(
 
     // ---------------------------------------------------------------- Esquema de Amigo
 
-    /** A pede ao amigo solteiro B autorização para apresentá-lo a alguém. */
-    fun proposeIntro(friend: Peer, target: Peer, ficha: Int) {
-        dm(friend, JSONObject().put("k", "amg").put("id", newId()).put("t", target.pseudo).put("fi", ficha))
+    /**
+     * Apresentar: A pede ao amigo B (da galera, individual) autorização para apresentá-lo a alguém que A está vendo.
+     * Nada chega ao alvo antes de B autorizar. Devolve false se B não é conhecido ou não pode ser apresentado.
+     */
+    fun proposeIntro(friend: Peer, target: Peer, ficha: Int): Boolean {
+        if (friend.pseudo == target.pseudo || friend.coupleId.isNotEmpty()) return false
+        val f = known(friend.pseudo) ?: return false
+        dm(f, JSONObject().put("k", "amg").put("id", newId()).put("t", target.pseudo).put("fi", ficha).put("nk", me.nick.take(20)))
+        return true
     }
 
-    /** B autoriza: o aparelho de B envia o interesse (conta nos limites dele). */
+    /** B autoriza: o aparelho de B envia o interesse (conta nos limites dele). B precisa estar vendo o alvo. */
     fun authorizeIntro(id: String, waitMin: Int): Boolean {
         val i = intros.authorize(id) ?: return false
         val t = peers[i.target] ?: return false
-        return sendInterest(t, waitMin, viaFriend = i.friend, ficha = i.ficha)
+        return sendInterest(t, waitMin, viaFriend = i.friend, ficha = i.ficha, viaNick = known(i.friend)?.nick.orEmpty())
     }
 }

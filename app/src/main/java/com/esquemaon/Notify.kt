@@ -18,24 +18,25 @@ object Notify {
 
     fun show(c: Context, kind: String) {
         val (title, text) = when (kind) {
-            "int" -> "Alguém se interessou por você" to "Abra Recebidos para ver o perfil e responder."
-            "amgint" -> "Te fizeram um esquema" to "Um amigo apresentou alguém pra você. Veja em Recebidos."
-            "amg" -> "Pedido de esquema de amigo" to "Um amigo quer te apresentar a alguém. Você decide."
-            "acc" -> "Aceitaram seu interesse!" to "Abra o app para combinar o encontro."
-            "msg" -> { if (Session.foreground) return; "Nova mensagem" to "Abra o app para responder o encontro." }
-            "fill" -> "Um lugar que você acompanha encheu" to "Abra o app e veja onde está rolando."
-            "go" -> "Encontro confirmado" to "Abra o app para combinar o ponto."
+            "int" -> R.string.n_int_t to R.string.n_int_d
+            "amgint" -> R.string.n_amgint_t to R.string.n_amgint_d
+            "amg" -> R.string.n_amg_t to R.string.n_amg_d
+            "acc" -> R.string.n_acc_t to R.string.n_acc_d
+            "msg" -> { if (Session.foreground) return; R.string.n_msg_t to R.string.n_msg_d }
+            "fill" -> R.string.n_fill_t to R.string.n_fill_d
+            "go" -> R.string.n_go_t to R.string.n_go_d
+            "pt" -> { if (Session.foreground) return; R.string.n_pt_t to R.string.n_pt_d }
             else -> return
         }
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CH, "Interesses e encontros", NotificationManager.IMPORTANCE_HIGH).apply {
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CH, c.getString(R.string.n_channel), NotificationManager.IMPORTANCE_HIGH).apply {
             enableVibration(Prefs.getBool(Prefs.VIBRATE, true)); setSound(null, null)
         })
-        val tab = if (kind == "go") 0 else 1
+        val tab = when (kind) { "fill" -> 0; "pt" -> 1; else -> 2 }      // Radar, Galera ou Esquemas
         val open = PendingIntent.getActivity(c, kind.hashCode(), Intent(c, MainActivity::class.java).putExtra("tab", tab).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val n = NotificationCompat.Builder(c, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text)
+        val n = NotificationCompat.Builder(c, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(c.getString(title)).setContentText(c.getString(text))
             .setAutoCancel(true).setContentIntent(open).setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setColor(0xFF00E676.toInt()).build()
         try { NotificationManagerCompat.from(c).notify(100 + kind.hashCode() % 50, n) } catch (_: SecurityException) { }

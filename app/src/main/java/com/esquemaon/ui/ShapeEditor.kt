@@ -1,4 +1,7 @@
-package com.esquemaon
+package com.esquemaon.ui
+
+import com.esquemaon.*
+import androidx.compose.ui.res.stringResource
 
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
@@ -58,14 +61,14 @@ internal fun ShapeEditorFlow(p: NearPlace, onClose: () -> Unit) {
         var bad by remember { mutableStateOf(false) }
         Dialog(onDismissRequest = onClose) {
             EoCard(elevated = true) {
-                Text("Ajustar o lugar", color = Eo.Text, fontSize = 18.sp)
-                Text("Só o gerente credenciado pode mudar o tamanho de ${p.name.ifBlank { "este lugar" }}. Digite o código do gerente (o mesmo do painel).", color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
-                OutlinedTextField(typed, { typed = it.take(40); bad = false }, label = { Text("Código do gerente") }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
-                if (bad) Text("Código inválido para este lugar.", color = Eo.Danger, fontSize = 12.sp)
+                Text(stringResource(R.string.shape_title), color = Eo.Text, fontSize = 18.sp)
+                Text(stringResource(R.string.shape_code_hint, p.name.ifBlank { stringResource(R.string.place_generic) }), color = Eo.Text2, fontSize = 13.sp, modifier = Modifier.padding(vertical = 8.dp))
+                OutlinedTextField(typed, { typed = it.take(40); bad = false }, label = { Text(stringResource(R.string.host_code)) }, singleLine = true, colors = eoFieldColors(), modifier = Modifier.fillMaxWidth())
+                if (bad) Text(stringResource(R.string.shape_bad_code), color = Eo.Danger, fontSize = 12.sp)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EoButton("Continuar", { Places.checkManager(p.id, typed.trim()) { ok -> if (ok) { Prefs.putString(key, typed.trim()); code = typed.trim() } else bad = true } }, enabled = typed.isNotBlank())
-                    EoGhostButton("Cancelar", onClose)
+                    EoButton(stringResource(R.string.next), { Places.checkManager(p.id, typed.trim()) { ok -> if (ok) { Prefs.putString(key, typed.trim()); code = typed.trim() } else bad = true } }, enabled = typed.isNotBlank())
+                    EoGhostButton(stringResource(R.string.cancel), onClose)
                 }
             }
         }
@@ -106,8 +109,8 @@ private fun ShapeEditor(p: NearPlace, code: String, onBadCode: () -> Unit, onClo
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Eo.Bg).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Ajustar ${p.name.ifBlank { "o lugar" }}", color = Eo.Text, fontSize = 18.sp)
-            Text("Arraste os círculos das laterais para mudar a largura e a altura, e o círculo de cima para girar.", color = Eo.Text2, fontSize = 12.sp)
+            Text(stringResource(R.string.shape_adjust_name, p.name.ifBlank { stringResource(R.string.place_generic) }), color = Eo.Text, fontSize = 18.sp)
+            Text(stringResource(R.string.shape_drag_hint), color = Eo.Text2, fontSize = 12.sp)
             Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Eo.Card).onSizeChanged { size = it }) {
                 Canvas(
                     Modifier.fillMaxSize().pointerInput(size, ppm) {
@@ -165,22 +168,22 @@ private fun ShapeEditor(p: NearPlace, code: String, onBadCode: () -> Unit, onClo
                     }
                 }
             }
-            Text("Largura ${"%.0f".format(w)} m · Altura ${"%.0f".format(h)} m · Giro ${"%.0f".format(a)}°", color = Eo.Text, fontSize = 15.sp)
+            Text(stringResource(R.string.shape_dims, "%.0f".format(w), "%.0f".format(h), "%.0f".format(a)), color = Eo.Text, fontSize = 15.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EoButton(if (saving) "Salvando…" else "Salvar", {
+                EoButton(stringResource(if (saving) R.string.saving else R.string.save), {
                     saving = true
                     Places.saveShape(p.id, code, w, h, a) { res ->
                         saving = false
                         when (res) {
-                            204 -> { Toast.makeText(ctx, "Tamanho do lugar salvo.", Toast.LENGTH_SHORT).show(); Places.refresh(ctx); onClose() }
-                            409 -> Toast.makeText(ctx, "Esse tamanho invade outro lugar credenciado. Diminua um pouco ou gire.", Toast.LENGTH_LONG).show()
-                            403 -> { Toast.makeText(ctx, "Código do gerente inválido.", Toast.LENGTH_LONG).show(); onBadCode() }
-                            else -> Toast.makeText(ctx, "Não consegui salvar. Confira a internet e tente de novo.", Toast.LENGTH_LONG).show()
+                            204 -> { Session.say(R.string.msg_shape_ok); Places.refresh(ctx); onClose() }
+                            409 -> Session.say(R.string.msg_shape_overlap)
+                            403 -> { Session.say(R.string.msg_shape_badcode); onBadCode() }
+                            else -> Session.say(R.string.msg_shape_fail)
                         }
                     }
                 }, Modifier.weight(1f), enabled = !saving)
-                EoGhostButton("Zerar giro", { a = 0.0 }, Modifier.weight(1f))
-                EoGhostButton("Cancelar", onClose, Modifier.weight(1f))
+                EoGhostButton(stringResource(R.string.shape_reset_turn), { a = 0.0 }, Modifier.weight(1f))
+                EoGhostButton(stringResource(R.string.cancel), onClose, Modifier.weight(1f))
             }
         }
     }

@@ -17,50 +17,66 @@ jobs:
           java-version: 17
       - name: Preparar Android SDK
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
           SDKM=$(ls -d $ANDROID_HOME/cmdline-tools/*/bin | sort -V | tail -1)/sdkmanager
           yes | $SDKM --licenses > /dev/null || true
           $SDKM "platforms;android-34" "build-tools;34.0.0" > /dev/null
           echo "sdk.dir=$ANDROID_HOME" > local.properties
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
-      - name: Preparar assinatura de release (se os segredos existirem)
-        env:
-          KS_B64: ${{ secrets.ESQUEMAON_KEYSTORE_B64 }}
-        run: |
-          if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > app/esquemaon-release.jks
-            echo "Keystore de release decodificada ($(wc -c < app/esquemaon-release.jks) bytes)."
-          else
-            echo "Sem segredo de keystore: release será assinado com a chave de desenvolvimento."
-          fi
+          gradle-version: "8.14.3"
       - name: Testes do servidor
-        run: node server/test.js && node server/test-places.js && node server/test-radar.js
+        run: cd server && node test.js && node test-places.js && node test-radar.js
       - name: Testes automáticos (JVM)
         run: gradle --no-daemon --stacktrace :app:testDebugUnitTest
-      - name: Compilar APK
+      # Release só com a chave de produção vinda dos Secrets. Não existe chave no repositório.
+      # Sem os segredos: no main o build falha; nos outros branches sai só o APK de debug.
+      - name: Preparar assinatura de release
+        id: sign
         env:
-          ESQUEMAON_STORE_FILE: ${{ secrets.ESQUEMAON_KEYSTORE_B64 != '' && 'esquemaon-release.jks' || '' }}
+          KS_B64: ${{ secrets.ESQUEMAON_KEYSTORE_B64 }}
+          SP: ${{ secrets.ESQUEMAON_STORE_PASSWORD }}
+          KA: ${{ secrets.ESQUEMAON_KEY_ALIAS }}
+          KP: ${{ secrets.ESQUEMAON_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$SP" ] && [ -n "$KA" ] && [ -n "$KP" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            echo "::error::Faltam os segredos ESQUEMAON_KEYSTORE_B64, ESQUEMAON_STORE_PASSWORD, ESQUEMAON_KEY_ALIAS e ESQUEMAON_KEY_PASSWORD. O main não publica APK sem a chave de produção."
+            exit 1
+          else
+            echo "::warning::Sem segredos de assinatura: este branch gera só o APK de debug."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Compilar APK de debug
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Compilar APK de release
+        if: steps.sign.outputs.release == 'true'
+        env:
+          ESQUEMAON_STORE_FILE: ${{ runner.temp }}/release.jks
           ESQUEMAON_STORE_PASSWORD: ${{ secrets.ESQUEMAON_STORE_PASSWORD }}
-          ESQUEMAON_KEY_ALIAS: ${{ secrets.ESQUEMAON_KEY_ALIAS || 'esquemaon' }}
+          ESQUEMAON_KEY_ALIAS: ${{ secrets.ESQUEMAON_KEY_ALIAS }}
           ESQUEMAON_KEY_PASSWORD: ${{ secrets.ESQUEMAON_KEY_PASSWORD }}
-        run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
+        run: gradle --no-daemon --stacktrace :app:assembleRelease
       - name: Renomear
         run: |
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk out/EsquemaOn-debug.apk
-          cp app/build/outputs/apk/release/app-release.apk out/EsquemaOn-release.apk
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk out/EsquemaOn-release.apk
+          fi
           CODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
           NAME=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           echo "{\"code\":$CODE,\"name\":\"$NAME\"}" > out/version.json
-          cat out/version.json
+      - name: Apagar a chave do disco
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
       - uses: actions/upload-artifact@v4
         with:
           name: EsquemaOn-apk
           path: out/*.apk
-      - name: Publicar APK em Release (só no branch principal)
-        if: github.ref == 'refs/heads/main'
+      - name: Publicar APK em Release (só no main, só assinado)
+        if: github.ref == 'refs/heads/main' && steps.sign.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -11,7 +11,12 @@ import java.util.concurrent.Executors
  * Cliente do servidor de repasse: pacotes JÁ cifrados vão e vêm pela internet (rápido), enquanto o Bluetooth fica só para
  * saber quem está perto. O servidor não consegue ler nada.
  */
-class Relay(private val base: String, private val pseudo: String, private val token: String, private val onPacket: (ByteArray) -> Unit) {
+class Relay(
+    private val base: String, private val pseudo: String, private val token: String,
+    initialTopics: List<String>, private val onPacket: (ByteArray) -> Unit,
+) {
+    /** Canais das galeras que este aparelho ouve (resumo de mão única da chave de cada galera). */
+    @Volatile private var topics: List<String> = initialTopics
     @Volatile var connected = false
         private set
     @Volatile private var running = false
@@ -35,7 +40,8 @@ class Relay(private val base: String, private val pseudo: String, private val to
         var wait = 1000L
         while (running) {
             try {
-                val c = URL("$base/v1/stream?p=$pseudo&t=$token").openConnection() as HttpURLConnection
+                val g = topics.joinToString(",")
+                val c = URL("$base/v1/stream?p=$pseudo&t=$token" + (if (g.isEmpty()) "" else "&g=$g")).openConnection() as HttpURLConnection
                 conn = c
                 c.connectTimeout = 10_000; c.readTimeout = 70_000
                 c.setRequestProperty("Accept", "text/event-stream")
@@ -59,13 +65,25 @@ class Relay(private val base: String, private val pseudo: String, private val to
         }
     }
 
+    /** Troca os canais de galera: reconecta o fluxo para o servidor passar a entregar os canais novos. */
+    fun setTopics(t: List<String>) {
+        if (t == topics) return
+        topics = t
+        try { conn?.disconnect() } catch (_: Exception) { }
+    }
+
+    /** Envia um pacote de galera para todos que ouvem o canal [topic] agora. */
+    fun sendTopic(topic: String, bytes: ByteArray, onFail: () -> Unit) = post("$base/v1/crew?g=$topic&p=$pseudo&t=$token", bytes, onFail)
+
     /** Envia a [to]. Se falhar, chama [onFail] (o Hub tenta pelo Bluetooth). */
-    fun send(to: String, bytes: ByteArray, onFail: () -> Unit) {
+    fun send(to: String, bytes: ByteArray, onFail: () -> Unit) = post("$base/v1/send?to=$to&p=$pseudo&t=$token", bytes, onFail)
+
+    private fun post(url: String, bytes: ByteArray, onFail: () -> Unit) {
         try {
             out.execute {
                 var ok = false
                 try {
-                    val c = URL("$base/v1/send?to=$to&p=$pseudo&t=$token").openConnection() as HttpURLConnection
+                    val c = URL(url).openConnection() as HttpURLConnection
                     c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 8000; c.readTimeout = 8000
                     c.setFixedLengthStreamingMode(bytes.size)
                     c.outputStream.use { it.write(bytes) }
@@ -78,8 +96,11 @@ class Relay(private val base: String, private val pseudo: String, private val to
     }
 
     companion object {
+        /** Servidor de repasse (VPS). Só recebe pacotes já cifrados e contagens anônimas de lugares. */
         const val DEFAULT_URL = "https://srv2189090.hstgr.cloud"
         fun baseUrl(): String = com.esquemaon.Prefs.getString("relay_url", DEFAULT_URL)
+        /** Só o nome do servidor (para mostrar ao usuário onde o app se conecta). */
+        fun host(): String = try { java.net.URL(baseUrl()).host } catch (_: Exception) { baseUrl() }
         /** Segredo do aparelho: prova que o apelido da noite é dele. Fica só neste celular. */
         fun token(): String = com.esquemaon.Prefs.getString("relay_token", "").ifEmpty {
             ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { b -> "%02x".format(b) }

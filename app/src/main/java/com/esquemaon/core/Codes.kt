@@ -58,18 +58,25 @@ object MeetColor {
     }
 }
 
-/** Como eu apareço fora de um lugar. Dentro de um lugar todos se veem (quem entra aparece lá dentro). */
-enum class Vis(val code: Int, val title: String, val desc: String) {
-    PONTO(0, "Ponto", "Você aparece só como um ponto no mapa, sem foto, e só vê pontos. Ninguém te manda esquema e você não manda para ninguém. Dentro de um lugar você aparece normalmente."),
-    VISIVEL(1, "Visível", "Você aparece com foto e vê a foto de quem também está visível. Dá para mandar e receber esquema mesmo fora de um lugar. Quem vê é visto: ninguém olha sem ser olhado.");
-    companion object {
-        fun of(c: Int): Vis? = entries.firstOrNull { it.code == c }
-        /** Alcance de visão fora de um lugar: 25, 50 m (padrão) ou 100 m (limite). */
-        const val R_MIN = 25
-        const val R_DEF = 50
-        const val R_MAX = 100
-        val R_LEVELS = listOf(R_MIN, R_DEF, R_MAX)
-    }
+/**
+ * Presença: o ÚNICO controle de visibilidade do app (substitui o antigo ON/OFF, "ponto/visível", "só dentro/dentro e fora"
+ * e "foto oculta"). Vale a regra "quem vê é visto": quem não mostra a foto também não vê a dos outros.
+ *  - INVISIVEL: não anuncia nada. Só escuta o radar (vê pontos sem foto) e não troca esquema.
+ *  - DISCRETO: fora de um lugar aparece só como ponto (sem foto, sem nome). Dentro de um lugar aparece com foto só para
+ *    quem também está dentro.
+ *  - VISIVEL: aparece com foto para quem está perto, dentro e fora do lugar.
+ */
+enum class Presence(val code: Int) {
+    INVISIVEL(0), DISCRETO(1), VISIVEL(2);
+    companion object { fun of(c: Int): Presence? = entries.firstOrNull { it.code == c } }
+}
+
+/** Alcance de visão fora de um lugar: 25, 50 m (padrão) ou 100 m (limite). */
+object Reach {
+    const val MIN = 25
+    const val DEF = 50
+    const val MAX = 100
+    val LEVELS = listOf(MIN, DEF, MAX)
 }
 
 /** Tom da aproximação, escolhido por quem aceitou. Sem nenhuma opção de contato físico. */

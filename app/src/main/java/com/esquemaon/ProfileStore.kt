@@ -8,7 +8,7 @@ import java.io.File
 import java.util.TimeZone
 
 /** Perfil guardado só neste aparelho. Só a foto e o "me interesso por" precisam ser do dia. */
-class Profile(
+data class Profile(
     var nick: String = "",
     var phrase: String = "",
     var gender: Gender = Gender.OUTRO,
