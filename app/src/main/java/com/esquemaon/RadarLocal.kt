@@ -360,8 +360,12 @@ internal fun LocalRadar(
             var last = 0L
             while (true) {
                 androidx.compose.runtime.withFrameNanos { t ->
-                    val dtS = if (last == 0L) 0.016 else ((t - last) / 1e9).coerceIn(0.0, 0.05); last = t
-                    stepCrowd(cur, tgt, geo, dtS); frame++
+                    if (last == 0L) last = t
+                    val acc = (t - last) / 1e9
+                    if (acc >= 0.033) {                                  // ~30 quadros/s: metade do custo, deixa o toque dos botões livre
+                        last = t
+                        stepCrowd(cur, tgt, geo, acc.coerceIn(0.0, 0.05)); frame++
+                    }
                 }
             }
         } else cur.clear()
