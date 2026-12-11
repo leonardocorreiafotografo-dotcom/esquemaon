@@ -97,6 +97,25 @@ agem chamando funções do `Session`. Avisos curtos saem num `SharedFlow` e vira
   `/var/lib/esquemaon/admin.key` (criada com permissão 600 na primeira vez); não aparece no registro.
 - Atrás do nginx, o IP do cliente vem de `X-Forwarded-For` **só** se a conexão veio do próprio servidor (127.0.0.1).
 
+## 7.1 Versão por link (sinal + esquema)
+
+Página em `https://<servidor>/app/`, sem instalar nada (Android e iPhone). Regra única: **ninguém chega sem os dois
+terem visto a foto um do outro e dito sim**.
+
+- **Cadastro básico** fica só no aparelho (navegador): apelido, idade 18+, quem sou (homem, mulher, casal, outro), o que
+  topo e quem quero conhecer. **Foto é sempre da hora**, pela câmera, e vale só para a noite (a noite vira às 6 h). O
+  apelido interno (8 hex) muda a cada noite.
+- **Sinal**: 💜 aberto(a) a conhecer ou ⚪ só com meus amigos (não aparece).
+- **Radar** (`radar.js`): o `/on` leva `sg={w,a,tp,sk,rc}`. Só aparece quem combina dos dois lados; sem perfil de sinal
+  (app Android antigo) não vê nem é visto. Ponto borrado para todos; **exato só entre quem deu esquema** (`m=1`). "Como me
+  reconhecer hoje" (`rc`) só vai depois do esquema.
+- **Esquema** (`esquema.js`): interesse em segredo, decidido no servidor (nenhum aparelho recebe interesses alheios).
+  Se for dos dois, o servidor avisa os dois pelo `/v1/stream` (JSON em base64). Recados só entre quem deu esquema
+  (indo, vem você, cheguei, desisti). Bloquear some um para o outro. Tudo na memória, vale 12 h.
+- `demo.html`: demonstração com pessoas fictícias, sempre marcada como tal.
+- Ainda não: confirmação do casal pelos dois celulares, galera e "amigo apresenta" na versão por link, conta com chave
+  de acesso (rosto/digital) para não perder o cadastro.
+
 ## 8. Build e assinatura
 
 - Debug: chave de debug padrão do Android de cada máquina.

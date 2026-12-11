@@ -2,577 +2,438 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>EsquemaOn · Radar local</title>
-<meta name="description" content="Chegou no rolê? Faça seu próprio esquema. Radar local: veja quem está por perto, até 100 m, e seja visto.">
-<meta name="theme-color" content="#0D0E12">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="logo.png">
-<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0a14">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="EsquemaOn">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>EsquemaOn</title>
 <style>
-:root{--bg:#0D0E12;--card:#181A20;--elev:#20232B;--line:#262932;--on:#00E676;--friend:#7C4DFF;--text:#F4F4F6;--text2:#9CA3AF;--danger:#FF5252;--pub:#2ECC71;--priv:#E53935}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
-#app{display:flex;flex-direction:column;height:100%;height:100dvh;padding-top:env(safe-area-inset-top)}
-header{display:flex;align-items:center;gap:10px;padding:8px 12px}
-header img{width:34px;height:34px;border-radius:50%}
-header .t{flex:1;min-width:0}header .t b{display:block;font-size:20px;font-weight:600}header .t span{font-size:13px;color:var(--text2)}
-button{font:inherit;color:var(--text);cursor:pointer}
-.ic{background:var(--card);border:1px solid var(--line);border-radius:50%;width:40px;height:40px;font-size:18px;display:grid;place-items:center}
-.ic.on{border-color:var(--on);color:var(--on)}
-.bar{padding:4px 12px}
-.btn{width:100%;border:0;border-radius:14px;padding:13px;font-weight:600;font-size:16px;background:var(--on);color:var(--bg)}
-.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
-.btn:disabled{opacity:.5}
-#stage{position:relative;flex:1;margin:6px 12px;border-radius:26px;overflow:hidden;border:1px solid var(--line);background:var(--bg);touch-action:none}
-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-#zoom{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
-#hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);background:var(--card);color:var(--text2);font-size:12px;padding:4px 10px;border-radius:10px;white-space:nowrap;pointer-events:none}
-#msg{position:absolute;left:12px;right:12px;bottom:12px;text-align:center;color:var(--text2);font-size:14px;pointer-events:none}
-#sheet{position:absolute;left:8px;right:8px;bottom:8px;background:var(--elev);border:1px solid var(--line);border-radius:20px;padding:14px;display:none}
-#sheet h3{margin:0 0 2px;font-size:18px}#sheet p{margin:0 0 10px;color:var(--text2);font-size:13px}
-#sheet img{width:96px;height:96px;border-radius:50%;border:3px solid var(--pub);object-fit:cover;display:block;margin:0 auto 8px}
-.row{display:flex;gap:8px}.row .btn{flex:1}
-#inb .in{background:rgba(0,230,118,.16);border:1.5px solid var(--on);border-radius:16px;padding:10px 12px}#inb b{color:var(--on);display:block}#inb span{color:var(--text2);font-size:12px;display:block;margin:3px 0 8px}#inb .row .btn{padding:9px;font-size:14px}
-footer.leg{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;background:var(--card);padding:7px 12px calc(7px + env(safe-area-inset-bottom));font-size:11px;color:var(--text2)}
-footer.leg i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
-footer.leg i.r{width:14px;border-radius:2px;background:#E6EDF3}
-#setup{position:fixed;inset:0;background:var(--bg);z-index:5;display:none;overflow:auto;padding:calc(16px + env(safe-area-inset-top)) 16px 24px}
-#setup .w{max-width:440px;margin:0 auto}
-#setup h1{font-size:24px;margin:8px 0}#setup p{color:var(--text2);font-size:14px}
-label{display:block;margin:12px 0 4px;color:var(--text2);font-size:14px}
-input[type=text]{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0f1115;color:var(--text);font:inherit}
-.chk{display:flex;gap:10px;align-items:flex-start;margin:14px 0;color:var(--text);font-size:14px}.chk input{width:22px;height:22px;margin-top:1px}
-#cam{position:relative;width:200px;height:200px;margin:8px auto;border-radius:50%;overflow:hidden;background:#000;border:3px solid var(--line)}
-#cam video,#cam img{width:100%;height:100%;object-fit:cover;display:block;transform:scaleX(-1)}#cam img{transform:none}
-.err{color:var(--danger);font-size:13px;min-height:18px}
-.toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:var(--elev);border:1px solid var(--line);padding:10px 14px;border-radius:12px;font-size:14px;z-index:9;max-width:90%}
+  :root{--bg:#0d0a14;--card:#19142a;--line:#2c2445;--tx:#f3effa;--t2:#a99fc0;--acc:#b06cff;--ok:#2fd67b;--bad:#ff5d73}
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  html,body{background:var(--bg)}
+  body{color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;display:flex;justify-content:center}
+  .app{width:100%;max-width:440px;min-height:100vh;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:10px;padding:calc(12px + env(safe-area-inset-top)) 18px 6px}
+  header img{width:28px;height:28px;border-radius:8px} header b{font-size:18px} header span{color:var(--t2);font-size:13px;margin-left:auto}
+  main{flex:1;padding:6px 18px 110px}
+  h1{font-size:24px;line-height:1.2;margin:10px 0 6px} h2{font-size:17px;margin:18px 0 8px}
+  .sub{color:var(--t2);margin-bottom:12px} .mini{color:var(--t2);font-size:12px;margin-top:8px} .center{text-align:center}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:10px 0}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1px solid var(--line);background:transparent;color:var(--tx);border-radius:999px;padding:9px 14px;font-size:14px;cursor:pointer}
+  .chip.sel{background:var(--acc);border-color:var(--acc);color:#fff}
+  input[type=text],input[type=number]{width:100%;background:#120e1d;border:1px solid var(--line);color:var(--tx);border-radius:12px;padding:12px;font-size:16px}
+  label.l{display:block;color:var(--t2);font-size:13px;margin:12px 0 6px}
+  .check{display:flex;gap:10px;align-items:flex-start;margin-top:10px;color:var(--tx);font-size:14px} .check input{margin-top:3px;width:18px;height:18px}
+  .btn{display:block;width:100%;border:0;border-radius:14px;padding:15px;font-size:16px;font-weight:600;background:var(--acc);color:#fff;cursor:pointer;margin-top:12px;text-align:center;text-decoration:none}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--tx);font-weight:500}
+  .btn.green{background:var(--ok);color:#06210f}
+  .btn:disabled{opacity:.4}
+  .row{display:flex;gap:8px} .row .btn{margin-top:8px}
+  .sig{display:flex;gap:12px;align-items:flex-start;border:2px solid var(--line);border-radius:16px;padding:14px;margin:10px 0;cursor:pointer}
+  .sig.sel{border-color:var(--acc);background:#21183a} .sig b{display:block} .sig small{color:var(--t2)}
+  .dot{width:16px;height:16px;border-radius:50%;flex:none;margin-top:3px} .dot.y{background:var(--acc);box-shadow:0 0 10px var(--acc)} .dot.w{background:#8a8399}
+  .cam{width:220px;height:220px;border-radius:50%;margin:12px auto;overflow:hidden;background:linear-gradient(135deg,#3b2a63,#1f1736);border:3px solid var(--acc);display:flex;align-items:center;justify-content:center;font-size:60px}
+  .cam video,.cam img{width:100%;height:100%;object-fit:cover} .cam video{transform:scaleX(-1)}
+  .stat{display:flex;gap:10px;margin:8px 0 4px} .stat div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}
+  .stat b{font-size:22px;display:block} .stat small{color:var(--t2);font-size:12px}
+  .seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:3px;margin:6px 0}
+  .seg button{flex:1;border:0;background:none;color:var(--t2);padding:9px;border-radius:11px;font-size:14px;cursor:pointer} .seg button.sel{background:var(--acc);color:#fff}
+  .person{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin:10px 0;cursor:pointer}
+  .ph{width:60px;height:60px;border-radius:50%;flex:none;object-fit:cover;background:#2a2142}
+  .person .info{flex:1;min-width:0} .person b{font-size:16px} .meta{color:var(--t2);font-size:13px}
+  .tag{display:inline-block;font-size:12px;padding:3px 8px;border-radius:999px;margin:4px 4px 0 0;background:#2a2142;color:#d9ccff}
+  .tag.open{background:#2b1a47;color:#e2c8ff} .tag.same{background:#123a25;color:#7ff0b1}
+  .heart{font-size:22px}
+  .sheet{position:fixed;inset:0;background:rgba(5,3,10,.75);display:none;align-items:flex-end;justify-content:center;z-index:9}
+  .sheet.open{display:flex}
+  .sheet .in{width:100%;max-width:440px;background:#160f25;border-radius:22px 22px 0 0;padding:20px 18px calc(24px + env(safe-area-inset-bottom));border-top:1px solid var(--line);max-height:94vh;overflow-y:auto}
+  .sheet .in.match{background:radial-gradient(circle at 50% 0,#5b2a8c,#160f25 70%)}
+  .bigph{width:180px;height:180px;border-radius:24px;object-fit:cover;display:block;margin:0 auto 10px;background:#2a2142}
+  .color{width:76px;height:76px;border-radius:50%;margin:12px auto}
+  @keyframes glow{0%,100%{box-shadow:0 0 10px currentColor}50%{box-shadow:0 0 40px currentColor}} .color{animation:glow 1.6s infinite}
+  .tip{background:#120e1d;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;color:#e7defa}
+  .near{background:#2a1846;border:1px solid var(--acc);border-radius:14px;padding:10px 12px;margin:6px 0;font-size:14px;cursor:pointer}
+  .radar{width:100%;aspect-ratio:1;margin:8px 0} .radar svg{width:100%;height:100%;display:block}
+  .lbl{font-size:11px;fill:#f3effa;paint-order:stroke;stroke:#0d0a14;stroke-width:3px}
+  @keyframes pulse{0%{r:9;opacity:.9}100%{r:26;opacity:0}} .pulse{animation:pulse 1.4s ease-out infinite}
+  .legend{display:flex;gap:14px;justify-content:center;color:var(--t2);font-size:12px;flex-wrap:wrap} .legend span{display:flex;align-items:center;gap:6px} .legend i{width:10px;height:10px;border-radius:50%}
+  .warn{background:#3a1622;border:1px solid #6b2235;color:#ffd4dc;border-radius:14px;padding:10px 12px;margin:8px 0;font-size:14px}
+  nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:440px;display:flex;background:#120d1e;border-top:1px solid var(--line);padding:8px 0 calc(8px + env(safe-area-inset-bottom));z-index:5}
+  nav button{flex:1;background:none;border:0;color:var(--t2);font-size:12px;cursor:pointer;padding:4px;position:relative} nav button.sel{color:var(--tx)} nav button span{display:block;font-size:20px}
+  nav em{position:absolute;top:0;left:55%;background:var(--bad);color:#fff;font-style:normal;font-size:11px;border-radius:999px;padding:0 6px}
+  .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#2b2147;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;display:none;z-index:20;max-width:90%;text-align:center}
+  .hide{display:none!important}
 </style>
 </head>
 <body>
-<div id="app">
-  <header>
-    <img src="logo.png" alt="EsquemaOn">
-    <div class="t"><b>Radar local</b><span id="status">Abrindo…</span></div>
-    <button class="ic" id="bSim" title="Simulador de aglomeração" aria-label="Simulador de aglomeração">👥</button>
-    <button class="ic" id="bProf" title="Meu perfil" aria-label="Meu perfil">👤</button>
-  </header>
-  <div class="bar"><button class="btn" id="bOn">Ficar ON</button></div>
-  <div class="bar" id="modeBar" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" id="bVis" style="flex:1;font-size:13px;padding:9px"></button><button class="btn ghost" id="bRad" style="flex:1;font-size:13px;padding:9px"></button></div>
-  <div id="inb" class="bar" hidden></div>
-  <div id="stage">
-    <canvas id="cv"></canvas>
-    <div id="zoom"><button class="ic" id="bCenter" aria-label="Voltar para mim" title="Voltar para mim">📍</button><button class="ic" id="zin" aria-label="Aproximar">＋</button><button class="ic" id="zout" aria-label="Afastar">－</button></div>
-    <div id="hint" hidden>Aproxime o zoom para ver as fotos</div>
-    <div id="msg"></div>
-    <div id="sheet"></div>
-  </div>
-  <footer class="leg"><span><i style="background:var(--pub)"></i>Público: aparece para fora</span><span><i style="background:var(--priv)"></i>Privado: só dentro</span><span><i class="r"></i>Lugar</span></footer>
+<div class="app">
+  <header><img src="icon-192.png" alt=""><b>EsquemaOn</b><span id="hdr"></span></header>
+  <main id="view"></main>
+  <nav id="nav" class="hide">
+    <button data-t="here" class="sel"><span>📍</span>Aqui</button>
+    <button data-t="esq"><span>💜</span>Esquemas<em id="badge" class="hide"></em></button>
+    <button data-t="me"><span>🙂</span>Eu</button>
+  </nav>
 </div>
-
-<div id="scan" style="position:fixed;inset:0;background:#000d;z-index:6;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px"><video id="svid" autoplay playsinline muted style="width:min(320px,90vw);border-radius:16px"></video><div id="scanmsg" class="err"></div><input id="scantxt" type="text" placeholder="Cole aqui o código do QR (EO1:…)" style="width:min(420px,90vw);padding:12px;border-radius:12px;border:1px solid var(--line);background:#0f1115;color:var(--text);font:inherit"><div class="row" style="width:min(420px,90vw)"><button class="btn" id="scanOk">Usar este código</button><button class="btn ghost" id="scanX">Fechar</button></div></div>
-<div id="setup"><div class="w">
-  <h1>Seu perfil de hoje</h1>
-  <p>Seu perfil é só para o encontro no local: apelido e uma foto tirada agora, na câmera. Quem está a até 100 m vê você; você vê quem está por perto. Ninguém vê o ponto exato de ninguém.</p>
-  <label for="nick">Apelido</label><input id="nick" type="text" maxlength="20" autocomplete="off" placeholder="Como quer ser chamado(a)">
-  <label>Foto de hoje (câmera)</label>
-  <div id="cam"><video id="vid" autoplay playsinline muted></video><img id="shot" alt="Sua foto" hidden></div>
-  <div class="row"><button class="btn ghost" id="bCam">Abrir câmera</button><button class="btn" id="bSnap" disabled>Tirar foto</button></div>
-  <input id="file" type="file" accept="image/*" capture="user" hidden>
-  <p style="text-align:center;margin:8px 0"><a href="#" id="bFile" style="color:var(--text2)">A câmera não abre? Tirar com o app da câmera</a></p>
-  <label class="chk"><input type="checkbox" id="adult"> <span>Tenho 18 anos ou mais e topo aparecer no radar de quem está até 100 m de mim.</span></label>
-  <div class="err" id="serr"></div>
-  <button class="btn" id="bSave">Salvar e entrar no radar</button>
-  <button class="btn ghost" id="bCancel" style="margin-top:8px" hidden>Cancelar</button>
-</div></div>
+<div class="sheet" id="sheet"><div class="in" id="sheetIn"></div></div>
+<div class="toast" id="toast"></div>
 
 <script>
 'use strict';
-const $ = (id) => document.getElementById(id);
-const VIEW_M = 100, PHOTO_ZOOM = 18.7, ZMIN = 16.5, ZMAX = 20.4, CREATE_M = 50, MAX_ACC = 60;
-const DEF = { lat: -27.5954, lng: -48.548 };
-const store = {
-  get: (k, d) => { try { const v = localStorage.getItem('eo_' + k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
-  set: (k, v) => { try { localStorage.setItem('eo_' + k, JSON.stringify(v)); } catch (_) { } },
-};
+/*
+ * EsquemaOn por link. Regra única: ninguém chega sem os dois terem visto a foto um do outro e dito sim.
+ * Cadastro básico fica neste aparelho. Foto é sempre da hora (câmera) e vale só para esta noite.
+ * Interesse é em segredo (só o servidor sabe). Se for dos dois, deu esquema: os dois são avisados e se veem no ponto exato.
+ */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
-let id = store.get('id', null);
-if (!id) { id = { p: hex(4), t: hex(16) }; store.set('id', id); }
-const nightDay = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000 - 6 * 3600000) / 86400000);
-const today = () => String(nightDay());
-let appearVisible = store.get('vis', false);              // false = Ponto (sem foto, só vê pontos) · true = Visível (com foto)
-let viewR = [25, 50, 100].includes(Number(store.get('r', 50))) ? Number(store.get('r', 50)) : 50;         // alcance fora de um lugar: 50 m (padrão) ou 100 m (limite)
-let prof = store.get('prof', null);                       // { nick, thumb, day, adult }
-let blocked = new Set(store.get('blocked', []));
+const WHO = { h: 'Homem', m: 'Mulher', c: 'Casal', o: 'Outro' };
+const WHO_SEEK = { m: 'Mulher', h: 'Homem', c: 'Casal', o: 'Outro' };
+const WANTS = { cv: 'Conversar', dc: 'Dançar', fc: 'Ficar', sr: 'Algo sério', am: 'Amizade', cs: 'Conhecer casal' };
+const COLORS = ['#ffd166', '#ff6b8b', '#3cc8ff', '#ff8cf0', '#7aa2ff', '#ff9f43'];
+const ICE = {
+  cv: ['"Oi! Deu esquema, né? Prazer, eu sou {me}."', '"Essa música é boa ou é só eu?"'],
+  dc: ['"Bora pra pista?"', '"Me salva, não sei dançar essa."'],
+  cs: ['"Oi, a gente é o casal do esquema. Vamos pegar uma bebida juntos?"'],
+  sr: ['"Oi! Curti teu perfil. Vem sempre aqui?"'],
+};
+
+// ---------------------------------------------------------------- dados guardados neste aparelho
+const night = () => { const d = new Date(Date.now() - 6 * 3600_000); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };   // a noite vira às 6h
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('eo2.' + k)) ?? d; } catch (_) { return d; } }, set(k, v) { try { localStorage.setItem('eo2.' + k, JSON.stringify(v)); } catch (_) { } } };
+let dev = store.get('dev', null); if (!dev) { dev = { t: hex(16) }; store.set('dev', dev); }
+let nightId = store.get('night', null);
+if (!nightId || nightId.day !== night()) { nightId = { day: night(), p: hex(4) }; store.set('night', nightId); store.set('tonight', null); }   // apelido interno novo a cada noite
+const P = nightId.p, T = dev.t;
+const prof = store.get('prof', null);
+const tonight = store.get('tonight', null);
 
 const S = {
-  zoom: 17.7, pan: { e: 0, n: 0 }, inPlace: null, going: null, pin: null, cx: 0, cy: 0, pp: 1, loc: null, acc: 1e9, on: false, people: new Map(), places: [], sim: false, sel: null, lastNear: 0, error: '',
-  tiles: new Map(), pulse: 0,
+  step: !prof ? 'cad' : !tonight || !tonight.photo ? 'photo' : !tonight.signal ? 'signal' : 'app',
+  prof: prof || { nick: '', age: '', who: '', tp: [], sk: [], ok: false },
+  tonight: tonight || { photo: '', rc: '', signal: '' },
+  tab: 'here', mode: store.get('mode', 'list'),
+  loc: null, acc: 1e9, locErr: '', people: new Map(), likes: new Set(), matches: new Set(), seen: new Set(),
+  lastOn: 0, onAt: null, online: true, onErr: '', unread: 0, sheetFor: null, sheetMatch: false,
 };
 
-// ------------------------------------------------------------------ geometria (igual ao app)
-const rad = Math.PI / 180;
-const base = () => S.loc || DEF;
-const ppm = (z, lat) => Math.pow(2, z) / (156543.03 * Math.cos(lat * rad));
-const offsetM = (aLat, aLng, bLat, bLng) => [(bLng - aLng) * 111320 * Math.cos(((aLat + bLat) / 2) * rad), (bLat - aLat) * 111320];
-const moveM = (lat, lng, n, e) => [lat + n / 111320, lng + e / (111320 * Math.cos(lat * rad))];
-const distM = (aLat, aLng, bLat, bLng) => { const [e, n] = offsetM(aLat, aLng, bLat, bLng); return Math.hypot(e, n); };
-const worldX = (lng, z) => (lng + 180) / 360 * 256 * Math.pow(2, z);
-const worldY = (lat, z) => { const s = Math.min(0.9999, Math.max(-0.9999, Math.sin(lat * rad))); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256 * Math.pow(2, z); };
-
-// ------------------------------------------------------------------ rede
-const q = () => `p=${id.p}&t=${id.t}`;
+// ---------------------------------------------------------------- rede
+const q = (extra = '') => `p=${P}&t=${T}${extra}`;
 async function api(method, path, body) {
-  const r = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
-  return r;
+  try {
+    const r = await fetch(path + (path.includes('?') ? '&' : '?') + q(), { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    S.online = true; return r;
+  } catch (_) { S.online = false; return null; }
 }
 
-function renderMode() {
-  $('bVis').textContent = appearVisible ? 'Visível com foto · tocar para virar ponto' : 'Ponto sem foto · tocar para ficar visível';
-  $('bRad').textContent = 'Alcance: ' + viewR + ' m · tocar para ' + (viewR === 25 ? '50 m' : viewR === 50 ? '100 m' : '25 m');
-}
-async function modeChanged() { store.set('vis', appearVisible); store.set('r', viewR); renderMode(); if (S.on) { const e = await sendOn(); if (e) toast(e); } S.people.clear(); pollNear(); }
-document.addEventListener('DOMContentLoaded', () => { renderMode(); $('bVis').onclick = () => { appearVisible = !appearVisible; modeChanged(); }; $('bRad').onclick = () => { viewR = viewR === 25 ? 50 : viewR === 50 ? 100 : 25; modeChanged(); }; });
-function toast(t, ms = 3500) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), ms); }
+function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', 3000); }
+const pairColor = (a, b) => { const k = a < b ? a + b : b + a; let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
+const pr = (p, a, b, c) => (p.w === 'c' ? c : p.w === 'm' ? a : b);
+const dist = (p) => Math.round(Math.hypot(p.e, p.n));
+function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (_) { } }
 
-function readyToOn() {
-  if (!prof || !prof.adult || !prof.nick || (appearVisible && !prof.thumb)) return 'Falta preencher o perfil.';
-  if (appearVisible && prof.day !== today()) return 'A foto é de outro dia. Tire uma nova.';
-  if (!S.loc) return 'Ligue a localização do celular.';
-  if (S.acc > MAX_ACC) return 'GPS impreciso agora (' + Math.round(S.acc) + ' m). Vá para um lugar aberto.';
+// ---------------------------------------------------------------- GPS
+let watch = null;
+function startGps() {
+  if (watch != null || !navigator.geolocation) { if (!navigator.geolocation) S.locErr = 'Este navegador não tem localização.'; return; }
+  watch = navigator.geolocation.watchPosition((pos) => {
+    S.loc = [pos.coords.latitude, pos.coords.longitude]; S.acc = pos.coords.accuracy; S.locErr = '';
+  }, (e) => { S.locErr = e.code === 1 ? 'perm' : 'Sem sinal de GPS agora.'; render(); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+const meters = (a, b) => { const r = Math.PI / 180; const x = (b[0] - a[0]) * r, y = (b[1] - a[1]) * r * Math.cos((a[0] + b[0]) / 2 * r); return Math.sqrt(x * x + y * y) * 6371000; };
+
+// ---------------------------------------------------------------- radar: entra, renova e pergunta quem está perto (a cada 3 s com a tela aberta)
+async function beOn() {
+  const pf = S.prof, tn = S.tonight;
+  const r = await api('POST', '/v1/radar/on', {
+    x: S.loc[0], y: S.loc[1], acc: S.acc, nick: pf.nick, thumb: tn.photo, adult: true, r: 100, vis: true,
+    sg: { w: pf.who, a: +pf.age, tp: pf.tp, sk: pf.sk, rc: tn.rc },
+  });
+  if (r && r.status === 204) { S.lastOn = Date.now(); S.onAt = S.loc; S.onErr = ''; }
+  else if (r && r.status === 422) S.onErr = 'GPS fraco: vá para um lugar mais aberto ou espere uns segundos.';
+  else if (r && r.status === 429) S.onErr = 'Muitas tentativas. Espere um pouco.';
+  else if (r) S.onErr = 'Não consegui entrar no radar (' + r.status + ').';
+}
+async function tick() {
+  try {
+    if (S.step !== 'app' || document.visibilityState !== 'visible' || !S.loc) return;
+    if (S.tonight.signal === 'w') return;
+    if (S.acc > 60) { S.onErr = 'GPS fraco (' + Math.round(S.acc) + ' m). Espere uns segundos ou vá para um lugar mais aberto.'; return; }
+    const now = Date.now();
+    if (!S.lastOn || now - S.lastOn > 30_000 || (S.onAt && meters(S.onAt, S.loc) > 8)) await beOn();
+    const r = await api('GET', `/v1/radar/near?x=${S.loc[0]}&y=${S.loc[1]}`);
+    if (r && r.ok) {
+      const list = (await r.json()).filter((o) => o.w && o.th);
+      const m = new Map(); for (const o of list) m.set(o.id, o);
+      S.people = m;
+    }
+  } finally {
+    if (S.step === 'app') { if (!$('#sheet').classList.contains('open')) render(); else refreshSheet(); }
+    clearTimeout(tick.h); tick.h = setTimeout(tick, 3000);
+  }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { clearTimeout(tick.h); tick(); } });
+
+// ---------------------------------------------------------------- avisos do servidor (deu esquema, recados, fim)
+let es = null;
+function listen() {
+  if (es) return;
+  es = new EventSource(`/v1/stream?${q()}`);
+  es.onmessage = (ev) => {
+    let o; try { o = JSON.parse(decodeURIComponent(escape(atob(ev.data)))); } catch (_) { return; }
+    if (!o || typeof o.k !== 'string' || !/^[0-9a-f]{8}$/.test(o.id || '')) return;
+    const p = S.people.get(o.id); const nick = p ? p.nick : 'Seu esquema';
+    if (o.k === 'esq') { S.matches.add(o.id); S.likes.add(o.id); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(o.id); render(); }
+    if (o.k === 'fim') { S.matches.delete(o.id); toast(nick + ' encerrou o esquema. Tudo bem, a noite continua.'); render(); }
+    if (o.k === 'act') {
+      vibrate(120);
+      toast({ going: nick + ' está indo até você 💜', come: nick + ' pediu: vem você. Está ' + (p && p.m ? 'a ~' + dist(p) + ' m' : 'perto') + '.', here: nick + ' diz: cheguei!' }[o.a] || nick + ' mandou um recado.');
+    }
+  };
+  es.onerror = () => { S.online = navigator.onLine; };
+}
+async function loadMine() {
+  const r = await api('GET', '/v1/radar/mine');
+  if (r && r.ok) { const o = await r.json(); S.likes = new Set(o.likes); S.matches = new Set(o.matches); render(); }
+}
+
+// ---------------------------------------------------------------- câmera (só ao vivo, nunca galeria)
+let stream = null;
+async function openCam() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 720 } }, audio: false });
+    const v = $('#vid'); v.srcObject = stream; await v.play(); $('#snap').disabled = false; $('#openCam').classList.add('hide');
+  } catch (_) { toast('Não consegui abrir a câmera. Permita a câmera para este site nas configurações do navegador.'); }
+}
+function stopCam() { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
+function snap() {
+  const v = $('#vid'); const s = Math.min(v.videoWidth, v.videoHeight); if (!s) return;
+  const c = document.createElement('canvas'); c.width = c.height = 240; const g = c.getContext('2d');
+  g.translate(240, 0); g.scale(-1, 1);       // como num espelho, igual à prévia
+  g.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, 240, 240);
+  let qy = 0.8, url = c.toDataURL('image/jpeg', qy);
+  while (url.length > 15500 && qy > 0.3) { qy -= 0.1; url = c.toDataURL('image/jpeg', qy); }
+  S.tonight.photo = url; stopCam(); render();
+}
+
+// ---------------------------------------------------------------- telas
+function chips(map, sel, key, multi = true) {
+  return '<div class="chips">' + Object.entries(map).map(([k, t]) => `<button class="chip ${(multi ? sel.includes(k) : sel === k) ? 'sel' : ''}" data-k="${key}" data-v="${k}" data-multi="${multi ? 1 : 0}">${t}</button>`).join('') + '</div>';
+}
+function wantsFor(who) { return who === 'c' ? { cs: WANTS.cs, cv: WANTS.cv, dc: WANTS.dc, fc: WANTS.fc } : { cv: WANTS.cv, dc: WANTS.dc, fc: WANTS.fc, sr: WANTS.sr, am: WANTS.am }; }
+function tags(p) { const mine = new Set(S.prof.tp); return (p.tp || []).map((k) => `<span class="tag ${mine.has(k) ? 'same' : ''}">${esc(WANTS[k] || k)}</span>`).join(''); }
+
+function render() {
+  const v = $('#view'); const pf = S.prof, tn = S.tonight;
+  $('#nav').classList.toggle('hide', S.step !== 'app');
+  $('#hdr').textContent = S.step === 'app' ? (tn.signal === 'w' ? '⚪ Só com amigos' : '💜 Aberto(a) a conhecer') : '';
+  const b = $('#badge'); b.textContent = S.unread; b.classList.toggle('hide', !S.unread);
+
+  if (S.step === 'cad') {
+    v.innerHTML = `<h1>Cadastro básico</h1><p class="sub">Só uma vez, fica neste celular. A foto não: essa é sempre da hora, e vale só para a noite.</p>
+    <div class="card"><label class="l">Como quer ser chamado(a)</label><input type="text" id="nick" maxlength="20" value="${esc(pf.nick)}" placeholder="Apelido" autocomplete="nickname">
+    <label class="l">Idade</label><input type="number" id="age" inputmode="numeric" min="18" max="99" value="${esc(pf.age)}" placeholder="18+">
+    <label class="l">Eu sou</label>${chips(WHO, pf.who, 'who', false)}
+    <label class="l">Topo</label>${chips(wantsFor(pf.who), pf.tp, 'tp')}
+    <label class="l">Quero conhecer</label>${chips(WHO_SEEK, pf.sk, 'sk')}
+    ${pf.who === 'c' ? `<label class="check"><input type="checkbox" id="cok" ${pf.ok ? 'checked' : ''}> Nós dois concordamos em aparecer como casal, e o esquema só vale com o sim de nós dois.</label>` : ''}
+    <label class="check"><input type="checkbox" id="adult" ${pf.age >= 18 ? 'checked' : ''}> Tenho 18 anos ou mais e vou respeitar quem disser não.</label></div>
+    <button class="btn" id="goCad">Continuar</button>`;
+  }
+  if (S.step === 'photo') {
+    v.innerHTML = `<h1>Sua foto de hoje</h1><p class="sub">Só pela câmera, na hora. Assim reconhecem você no lugar, e ninguém usa foto antiga. Some no fim da noite.</p>
+    <div class="cam">${tn.photo ? `<img src="${tn.photo}" alt="">` : '<video id="vid" playsinline muted></video>'}</div>
+    ${tn.photo ? '<button class="btn ghost" id="redo">Tirar outra</button>' : '<button class="btn ghost" id="openCam">📷 Abrir câmera</button><button class="btn" id="snap" disabled>Tirar foto</button>'}
+    <label class="l">Como te reconhecer hoje (só quem der esquema vê)</label><input type="text" id="rc" maxlength="40" value="${esc(tn.rc)}" placeholder="Ex.: camisa azul, boné preto">
+    <button class="btn" id="goPhoto" ${tn.photo ? '' : 'disabled'}>Continuar</button>
+    <button class="btn ghost" id="editCad">Mudar cadastro</button>`;
+  }
+  if (S.step === 'signal') {
+    v.innerHTML = `<h1>Qual é o seu sinal hoje?</h1>
+    <p class="sub">Quem não quer nada não aparece: todo mundo que você vê está disponível de verdade.</p>
+    ${[['y', 'Aberto(a) a conhecer', 'Apareço para quem combina comigo. Só chega quem eu também quis: os dois veem a foto e dizem sim.'], ['w', 'Só com meus amigos', 'Não apareço para ninguém.']]
+      .map(([k, t, d]) => `<div class="sig ${tn.signal === k ? 'sel' : ''}" data-s="${k}"><div class="dot ${k}"></div><div><b>${t}</b><small>${d}</small></div></div>`).join('')}
+    <button class="btn" id="goSig" ${tn.signal ? '' : 'disabled'}>Entrar</button>`;
+  }
+  if (S.step === 'app') renderApp(v);
+  bind();
+}
+
+function statusLine() {
+  if (S.locErr === 'perm') return '<div class="warn">📍 Permita a localização para este site (no cadeado ao lado do endereço, ou em Ajustes › Safari › Localização). Sem ela, ninguém aparece.</div>';
+  if (S.locErr) return `<div class="warn">📍 ${esc(S.locErr)}</div>`;
+  if (!S.loc) return '<div class="warn">📍 Procurando sua localização…</div>';
+  if (!S.online) return '<div class="warn">Sem internet agora. Tentando de novo…</div>';
+  if (S.onErr) return `<div class="warn">${esc(S.onErr)}</div>`;
   return '';
 }
-async function sendOn() {
-  const bad = readyToOn(); if (bad) return bad;
-  const r = await api('POST', `/v1/radar/on?${q()}`, { x: S.loc.lat, y: S.loc.lng, acc: S.acc, nick: prof.nick, thumb: appearVisible ? prof.thumb : '', vis: appearVisible, r: viewR, adult: true, pl: S.inPlace && !String(S.inPlace.id).startsWith('sim-') ? S.inPlace.id : null, pub: S.inPlace ? S.inPlace.pub : true });
-  if (r.status === 204) return '';
-  return r.status === 422 ? 'GPS impreciso agora.' : r.status === 429 ? 'Devagar um pouco…' : 'Não consegui entrar no radar (' + r.status + ').';
-}
-async function goOn() {
-  if (!prof) { openSetup(); return; }
-  S.on = true; render(); const e = await sendOn();
-  if (e) { S.on = false; toast(e); render(); } else toast(appearVisible ? 'Você está ON, visível com foto até ' + viewR + ' m. Quem vê é visto.' : 'Você está ON como ponto: sem foto, e só vê pontos.');
-}
-async function goOff() { S.on = false; render(); try { await api('POST', `/v1/radar/off?${q()}`); } catch (_) { } }
 
-async function pollNear() {
-  const b = base(); S.lastNear = Date.now();
-  try {
-    const r = await api('GET', `/v1/radar/near?${q()}&x=${b.lat}&y=${b.lng}`);
-    if (!r.ok) throw new Error(r.status);
-    const l = await r.json(); S.error = '';
-    const seen = new Set();
-    for (const o of l) {
-      if (blocked.has(o.id)) continue;
-      seen.add(o.id);
-      let p = S.people.get(o.id);
-      if (!p) { p = { id: o.id, ae: o.e, an: o.n, fe: o.e, fn: o.n, t0: performance.now(), te: o.e, tn: o.n }; S.people.set(o.id, p); }
-      p.fe = p.ae; p.fn = p.an; p.te = o.e; p.tn = o.n; p.t0 = performance.now(); p.inside = !!o.in;            // anda do ponto atual até o novo
-      if (o.nick && o.ph !== 0) { p.nick = o.nick; if (o.th && p.th !== o.th) { p.th = o.th; p.img = null; } } else { p.nick = null; p.th = null; p.img = null; }
-    }
-    for (const k of [...S.people.keys()]) if (!seen.has(k)) S.people.delete(k);
-  } catch (e) { S.error = 'Sem conexão com o servidor.'; }
-  render();
-}
-async function pollPlaces() {
-  const b = base();
-  try {
-    const r = await api('GET', `/v1/places?lat=${b.lat}&lng=${b.lng}&r=2`);
-    if (r.ok) S.places = (await r.json()).map((o) => ({ id: o.id, name: o.n || '', lat: o.lat, lng: o.lng, kind: o.k || 'v', lvl: o.lvl || 0, inn: o.in || 0, go: o.go || 0, pg: o.pg == null ? 100 : o.pg, w: o.w || (o.k === 's' ? 24 : 40), h: o.h || (o.k === 's' ? 16 : 28), cred: !!o.cred, fx: o.fx !== false }));
-  } catch (_) { }
+function radarSvg(list) {
+  const R = 160, sc = R / 100;
+  let g = `<svg viewBox="-180 -180 360 360"><defs><radialGradient id="bg"><stop offset="0" stop-color="#21183a"/><stop offset="1" stop-color="#0d0a14"/></radialGradient></defs><circle r="${R}" fill="url(#bg)" stroke="#2c2445"/>`;
+  [25, 50, 100].forEach((m) => g += `<circle r="${m * sc}" fill="none" stroke="#2c2445" stroke-dasharray="${m === 100 ? '0' : '3 4'}"/><text x="4" y="${-m * sc + 12}" font-size="10" fill="#6f6688">${m} m</text>`);
+  g += '<text x="0" y="-166" text-anchor="middle" font-size="11" fill="#a99fc0">N</text>';
+  for (const p of list) {
+    const ex = !!p.m; const x = Math.max(-R, Math.min(R, p.e * sc)), y = Math.max(-R, Math.min(R, -p.n * sc));
+    const col = ex ? pairColor(P, p.id) : '#b06cff';
+    if (ex) g += `<line x1="0" y1="0" x2="${x}" y2="${y}" stroke="${col}" stroke-width="2" stroke-dasharray="4 4" opacity=".7"/><circle class="pulse" cx="${x}" cy="${y}" r="9" fill="${col}"/>`;
+    else g += `<circle cx="${x}" cy="${y}" r="16" fill="${col}" opacity=".13"/>`;
+    g += `<g class="rd" data-p="${p.id}" style="cursor:pointer"><circle cx="${x}" cy="${y}" r="${ex ? 10 : 8}" fill="${col}" stroke="#0d0a14" stroke-width="2"/>${ex ? `<text class="lbl" x="${x + 13}" y="${y + 4}">${esc(p.nick)} 💜</text>` : ''}<circle cx="${x}" cy="${y}" r="20" fill="transparent"/></g>`;
+  }
+  g += '<circle r="9" fill="#fff" stroke="#b06cff" stroke-width="3"/><text class="lbl" x="0" y="24" text-anchor="middle">você</text></svg>';
+  return `<div class="radar">${g}</div><div class="legend"><span><i style="background:#b06cff"></i>aberto(a) a conhecer</span><span><i style="background:#ff6b8b"></i>deu esquema (pisca na cor de vocês)</span></div>
+  <p class="mini center">Antes do esquema, os pontos são aproximados. Depois que dá esquema, o ponto fica preciso só para vocês dois.</p>`;
 }
 
-// ------------------------------------------------------------------ simulador (igual ao do app)
-const SIM = [
-  ['sim-neon', 'Balada Neon', 60, 20, 'v', 42, 6, 40, 40, 28, true], ['sim-bar', 'Bar do Zé', 60, -18, 'v', 14, 3, 80, 26, 18, false],
-  ['sim-prive', 'Boate Privê', 100, 20, 'v', 25, 2, 0, 30, 22, true], ['sim-shop', 'Shopping Praça', -30, 90, 'v', 130, 12, 90, 80, 50, true],
-  ['sim-mercado', 'Mercado Central', -70, -60, 'v', 7, 1, 100, 40, 30, false], ['sim-praca', 'Praça (lugar novo)', -25, 0, 's', 5, 0, 100, 24, 16, false],
-  ['sim-cafe', 'Café da Esquina', 20, -70, 'v', 2, 0, 100, 18, 14, false],
-];
-const lvlOf = (n) => (n >= 10 ? 2 : n >= 4 ? 1 : 0);
-function simPlaces() {
-  const b = base();
-  return SIM.map(([id_, name, east, north, kind, inn, go, pg, w, h, cred]) => { const [la, lo] = moveM(b.lat, b.lng, north, east); return { id: id_, name, lat: la, lng: lo, kind, lvl: lvlOf(inn + go), inn, go, pg, w, h, cred, fx: kind !== 's' }; });
-}
-const simPeople = (() => { const out = []; let n = 0; for (const d of SIM) { const c = Math.floor(Math.min(d[5], 12) * d[7] / 100); for (let i = 0; i < c; i++) { const a = 2 * Math.PI * i / Math.max(c, 1) + d[2]; out.push({ id: 'sim' + n++, ax: d[2] + Math.cos(a) * d[8] * 0.3, ay: d[3] + Math.sin(a) * d[9] * 0.3 }); } } for (let i = 0; i < 6; i++) out.push({ id: 'sim' + n++, ax: Math.cos(i * 1.05) * 45, ay: Math.sin(i * 1.05) * 45 }); return out; })();
-function hash01(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return ((h >>> 0) % 100000) / 100000; }
-function simWhere(p, t) { const k = Math.floor(t / 4000); const a = hash01(p.id + ':a:' + k) * 2 * Math.PI, d = Math.sqrt(hash01(p.id + ':d:' + k)) * 20; return [p.ax + Math.cos(a) * d, p.ay + Math.sin(a) * d]; }
-const allPlaces = () => (S.sim ? simPlaces() : S.places);
-
-// ------------------------------------------------------------------ desenho
-const cv = $('cv'), ctx = cv.getContext('2d');
-let W = 0, H = 0, dpr = 1;
-function resize() { const r = cv.getBoundingClientRect(); dpr = Math.min(window.devicePixelRatio || 1, 3); W = r.width; H = r.height; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-addEventListener('resize', resize);
-
-function tile(z, x, y) {
-  const k = z + '/' + x + '/' + y; let t = S.tiles.get(k);
-  if (t) return t.ok ? t.img : null;
-  const img = new Image(); t = { img, ok: false }; S.tiles.set(k, t);
-  img.onload = () => { t.ok = true; }; img.onerror = () => { setTimeout(() => S.tiles.delete(k), 30000); };
-  img.crossOrigin = 'anonymous'; img.referrerPolicy = 'no-referrer'; img.src = `https://tile.openstreetmap.org/${k}.png`;
-  if (S.tiles.size > 220) { const f = S.tiles.keys().next().value; S.tiles.delete(f); }
-  return null;
-}
-function placeHalf(p, pp, maxHalf) {
-  let hw = p.w / 2 * pp, hh = p.h / 2 * pp; const big = Math.max(hw, hh);
-  if (big > maxHalf) { const s = maxHalf / big; hw *= s; hh *= s; }
-  return [Math.max(hw, Math.min(10, maxHalf)), Math.max(hh, Math.min(7, maxHalf * 0.75))];
-}
-function layoutPlaces(cx, cy, pp) {
-  const b = base(); const ps = allPlaces().map((p) => { const [e, n] = offsetM(b.lat, b.lng, p.lat, p.lng); return { p, x: cx + e * pp, y: cy - n * pp }; });
-  for (const s of ps) { let d = Infinity; for (const o of ps) if (o !== s) d = Math.min(d, Math.hypot(o.x - s.x, o.y - s.y)); s.max = d === Infinity ? 1e5 : Math.max(4, d / 2 - 2); }
-  return ps;
-}
-function rr(x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
-function drawPlace(s, pp, sel) {
-  const p = s.p, [hw, hh] = placeHalf(p, pp, s.max), x = s.x - hw, y = s.y - hh, w = 2 * hw, h = 2 * hh;
-  if (p.lvl === 2 && p.inn + p.go >= 10) { const g = S.pulse * 10; ctx.strokeStyle = `rgba(255,179,0,${(1 - S.pulse) * 0.6})`; ctx.lineWidth = 2.5; rr(x - g, y - g, w + 2 * g, h + 2 * g, 3); ctx.stroke(); }
-  ctx.fillStyle = '#E6EDF3'; rr(x, y, w, h, 3); ctx.fill();
-  const mine = !!S.inPlace && S.inPlace.id === p.id;
-  ctx.strokeStyle = mine ? '#00E676' : sel ? '#7C4DFF' : p.cred ? '#00E676' : '#8FA3B5'; ctx.lineWidth = mine ? 4.5 : sel ? 3 : 1.5; rr(x, y, w, h, 3); ctx.stroke();
-  if (mine) {                                                           // o lugar em que estou fica marcado, sem dúvida
-    ctx.font = '600 11px system-ui,sans-serif'; const tw = ctx.measureText('✓ VOCÊ ESTÁ AQUI').width;
-    ctx.fillStyle = '#00E676'; rr(s.x - tw / 2 - 6, y - 20, tw + 12, 17, 8); ctx.fill();
-    ctx.fillStyle = '#0D0E12'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('✓ VOCÊ ESTÁ AQUI', s.x, y - 11);
+function renderApp(v) {
+  const tn = S.tonight;
+  const list = [...S.people.values()];
+  if (S.tab === 'here') {
+    if (tn.signal === 'w') { v.innerHTML = statusLine() + '<div class="card center"><h2>⚪ Só com meus amigos</h2><p class="sub">Ninguém te vê e você não vê ninguém. Quando quiser conhecer alguém, é só mudar.</p><button class="btn" id="chg">Ficar aberto(a) a conhecer</button></div>'; return; }
+    const mt = list.filter((p) => S.matches.has(p.id));
+    const nearBox = mt.map((p) => `<div class="near" data-m="${p.id}">💜 <b>${esc(p.nick)}</b> a ~${dist(p)} m${p.rc ? ' · ' + esc(p.rc) : ''}</div>`).join('');
+    const seg = `<div class="seg"><button id="mList" class="${S.mode === 'list' ? 'sel' : ''}">☰ Lista</button><button id="mRadar" class="${S.mode === 'radar' ? 'sel' : ''}">◎ Radar</button></div>`;
+    const empty = !list.length ? `<div class="card center"><p class="sub" style="margin:0">Ninguém aberto e que combina com você por perto agora. A lista se atualiza sozinha a cada 3 s.</p><a class="btn ghost" href="demo.html">Ver como funciona (demonstração)</a></div>` : '';
+    if (S.mode === 'radar') { v.innerHTML = statusLine() + seg + nearBox + radarSvg(list) + (list.length ? '' : empty); return; }
+    v.innerHTML = statusLine() + `<div class="stat"><div><b style="color:var(--acc)">${list.length}</b><small>combinam com você aqui</small></div><div><b>${S.matches.size}</b><small>esquemas</small></div></div>` + seg + nearBox + empty +
+      list.sort((a, b) => (b.m || 0) - (a.m || 0) || dist(a) - dist(b)).map((p) => `<div class="person" data-p="${p.id}"><img class="ph" src="${esc(p.th)}" alt=""><div class="info"><b>${esc(p.nick)}</b> <span class="meta">· ${WHO[p.w] || ''}${p.w === 'c' ? '' : ', ' + p.a}</span><div>${tags(p)}</div></div><div class="heart">${S.matches.has(p.id) ? '💜' : S.likes.has(p.id) ? '🤍' : '♡'}</div></div>`).join('');
   }
-  let footer = 0;
-  if (p.name && hw >= 22) {                                            // nome no rodapé do lugar
-    const fs = hw >= 50 ? 12 : 10; ctx.font = `${fs}px system-ui,sans-serif`; footer = fs + 6;
-    if (footer < h * 0.6) {
-      ctx.fillStyle = '#C3D1DE'; ctx.fillRect(x + 1, y + h - footer, w - 2, footer - 1);
-      ctx.fillStyle = '#1B2733'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      let t = p.name; while (t.length > 1 && ctx.measureText(t).width > w - 6) t = t.slice(0, -2) + '…';
-      ctx.fillText(t, s.x, y + h - footer / 2 - 0.5);
-    } else footer = 0;
+  if (S.tab === 'esq') {
+    S.unread = 0;
+    const m = [...S.matches]; const w = [...S.likes].filter((id) => !S.matches.has(id));
+    const row = (id, sub) => { const p = S.people.get(id); return `<div class="person" data-${S.matches.has(id) ? 'm' : 'p'}="${id}">${p ? `<img class="ph" src="${esc(p.th)}" alt="">` : '<div class="ph"></div>'}<div class="info"><b>${p ? esc(p.nick) : 'Saiu do radar'}</b><div class="meta">${sub(p)}</div></div></div>`; };
+    v.innerHTML = `<h2>Deu esquema 💜</h2>${m.length ? m.map((id) => row(id, (p) => p ? 'a ~' + dist(p) + ' m' + (p.rc ? ' · ' + esc(p.rc) : '') : 'fora do alcance agora')).join('') : '<p class="sub">Ainda nenhum. Marque interesse em quem você curtir: só aparece aqui se for dos dois.</p>'}
+    <h2>Esperando (só você sabe)</h2>${w.length ? w.map((id) => row(id, (p) => 'Se ' + (p ? pr(p, 'ela', 'ele', 'eles') : 'a pessoa') + ' também marcar, vira esquema. Se não, ninguém fica sabendo.')).join('') : '<p class="sub">Nada esperando.</p>'}`;
   }
-  const dots = p.lvl === 2 ? p.inn + p.go : p.lvl === 1 ? 5 : 0, n = Math.min(dots, 60);     // bolinhas: verde = público, vermelho = privado
-  if (n > 0 && hw >= 14) {
-    const rw = w - 10, rh = h - footer - 10;
-    if (rw > 4 && rh > 4) {
-      const r = Math.min(3.4, Math.max(1.6, Math.sqrt(rw * rh / n) * 0.22)), green = Math.round(n * p.pg / 100);
-      for (let i = 0; i < n; i++) {
-        ctx.fillStyle = (hash01(p.id + 'c' + i) * n | 0) % n < green ? '#2ECC71' : '#E53935';
-        ctx.beginPath(); ctx.arc(x + 5 + hash01(p.id + 'x' + i) * rw, y + 5 + hash01(p.id + 'y' + i) * rh, r, 0, 7); ctx.fill();
-      }
-    }
+  if (S.tab === 'me') {
+    const pf = S.prof; const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); const inst = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    v.innerHTML = `<h2>Eu</h2><div class="card center"><img class="bigph" style="width:110px;height:110px;border-radius:50%" src="${esc(tn.photo)}" alt=""><b>${esc(pf.nick)}</b><div class="mini">${WHO[pf.who]}${pf.who === 'c' ? '' : ', ' + esc(pf.age)} · ${pf.tp.map((k) => WANTS[k]).join(', ') || '—'}</div><div class="mini">Quero conhecer: ${pf.sk.map((k) => WHO_SEEK[k]).join(', ')}</div></div>
+    <div class="card"><b>Meu sinal agora</b><div class="mini">${tn.signal === 'w' ? '⚪ Só com meus amigos' : '💜 Aberto(a) a conhecer'}</div><button class="btn ghost" id="chg">Mudar sinal</button><button class="btn ghost" id="newPhoto">Tirar outra foto</button><button class="btn ghost" id="editCad">Mudar cadastro</button></div>
+    ${inst ? '' : `<div class="card"><b>Deixe na tela de início</b><div class="mini">${ios ? 'No Safari: toque em Compartilhar (□↑) › Adicionar à Tela de Início. Assim você recebe os avisos e não perde seu cadastro.' : 'Toque no menu do navegador (⋮) › Adicionar à tela inicial. Abre direto, como um app.'}</div>${S.installEvt ? '<button class="btn" id="install">Adicionar agora</button>' : ''}</div>`}
+    <div class="card"><b>Segurança</b><div class="mini">Ninguém vê sua distância exata antes do esquema · bloquear e denunciar em 1 toque · interesse é em segredo · tudo da noite some em 12 h.</div></div>
+    <button class="btn ghost" id="leave">Sair do radar agora</button>`;
   }
-  if (p.lvl > 0) {                                                      // faixa de quantidade (número só a partir de 10)
-    ctx.font = '12px system-ui,sans-serif'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    ctx.fillText(p.lvl === 2 ? (p.inn + p.go) + ' pessoas' : 'Poucas pessoas ainda', s.x, s.y + hh + 3);
-  }
-}
-let hits = [];
-function frame(now) {
-  S.pulse = (now % 1600) / 1600;
-  const b = base(), z = S.zoom, pp = ppm(z, b.lat), cx = W / 2 - S.pan.e * pp, cy = H - 84 + S.pan.n * pp, close = z >= PHOTO_ZOOM; S.cx = cx; S.cy = cy; S.pp = pp;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H); ctx.fillStyle = '#0D0E12'; ctx.fillRect(0, 0, W, H);
-  // mapa de fundo, bem apagado
-  const tz = Math.min(19, Math.max(2, Math.floor(z))), tp = 256 * Math.pow(2, z - tz), wx = worldX(b.lng, tz) / 256, wy = worldY(b.lat, tz) / 256, mx = (1 << tz) - 1;
-  ctx.globalAlpha = 0.3;
-  for (let tx = Math.floor(wx - cx / tp); tx <= Math.floor(wx + (W - cx) / tp); tx++) for (let ty = Math.floor(wy - cy / tp); ty <= Math.floor(wy + (H - cy) / tp); ty++) {
-    if (ty < 0 || ty > mx) continue; const im = tile(tz, ((tx % (mx + 1)) + mx + 1) % (mx + 1), ty);
-    if (im) ctx.drawImage(im, cx + (tx - wx) * tp, cy + (ty - wy) * tp, tp + 1, tp + 1);
-  }
-  ctx.globalAlpha = 1;
-  // círculo de 100 m
-  const R = (S.inPlace ? VIEW_M : viewR) * pp; ctx.fillStyle = 'rgba(0,230,118,.07)'; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
-  ctx.setLineDash([10, 8]); ctx.strokeStyle = 'rgba(0,230,118,.55)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
-  ctx.fillStyle = '#00E676'; ctx.font = '11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText('100 m', cx, cy - R - 2);
-  // lugares
-  hits = []; const lay = layoutPlaces(cx, cy, pp);
-  for (const s of lay.sort((a, c) => (a.p.id === S.sel) - (c.p.id === S.sel))) {
-    if (s.x < -300 || s.y < -300 || s.x > W + 300 || s.y > H + 300) continue;
-    drawPlace(s, pp, s.p.id === S.sel); const [hw, hh] = placeHalf(s.p, pp, s.max); hits.push({ kind: 'place', p: s.p, x: s.x, y: s.y, rx: hw + 6, ry: hh + 6 });
-  }
-  // pessoas (reais e simuladas) até 100 m
-  const list = [];
-  for (const p of S.people.values()) {
-    const k = Math.min(1, (now - p.t0) / 3500), ee = k * k * (3 - 2 * k); p.ae = p.fe + (p.te - p.fe) * ee; p.an = p.fn + (p.tn - p.fn) * ee;
-    list.push({ id: p.id, e: p.ae, n: p.an, nick: p.nick, th: p.th, ref: p, inside: p.inside });
-  }
-  if (S.sim) for (const sp of simPeople) { const [e, n] = simWhere(sp, Date.now()); list.push({ id: sp.id, e, n, nick: 'Simulada', sim: true }); }
-  let anyPhoto = false;
-  for (const o of list) {
-    if (Math.hypot(o.e, o.n) > VIEW_M + 25) continue;
-    const x = cx + o.e * pp, y = cy - o.n * pp, named = !!o.th || o.sim;
-    if (!S.on && !o.sim) { ctx.fillStyle = 'rgba(0,230,118,.55)'; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill(); continue; }
-    if (!close || (!o.th && !o.sim)) {
-      ctx.fillStyle = '#2ECC71'; ctx.beginPath(); ctx.arc(x, y, 8, 0, 7); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
-      if (!o.sim) hits.push({ kind: 'dot', x, y, rx: 18, ry: 18 }); continue;      // pessoa simulada não rouba o toque do lugar
-    }
-    anyPhoto = true;
-    if (o.th && !o.ref.img) { const im = new Image(); im.src = o.th; o.ref.img = im; }
-    const R = o.sim ? 16 : 26;
-    ctx.save(); ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.clip(); ctx.fillStyle = '#181A20'; ctx.fillRect(x - R, y - R, 2 * R, 2 * R);
-    if (o.th && o.ref.img && o.ref.img.complete) ctx.drawImage(o.ref.img, x - R, y - R, 2 * R, 2 * R); else { ctx.fillStyle = '#9CA3AF'; ctx.font = (R - 2) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('👤', x, y + 1); }
-    ctx.restore(); ctx.strokeStyle = '#2ECC71'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke();
-    if (!o.sim) { ctx.fillStyle = '#F4F4F6'; ctx.font = '11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText((o.nick || '') + (o.inside ? ' · dentro' : S.inPlace ? ' · fora' : ''), x, y + 29); }
-    if (!o.sim) hits.push({ kind: 'person', o, x, y, rx: 28, ry: 28 });
-  }
-  // ponto marcado no mapa (para criar lugar ou dizer que está indo)
-  if (S.pin) {
-    const [e, n] = offsetM(b.lat, b.lng, S.pin.lat, S.pin.lng), px = cx + e * pp, py = cy - n * pp, hw = Math.max(10, 12 * pp), hh = Math.max(7, 8 * pp);
-    ctx.fillStyle = 'rgba(230,237,243,.55)'; rr(px - hw, py - hh, 2 * hw, 2 * hh, 3); ctx.fill();
-    ctx.setLineDash([8, 6]); ctx.strokeStyle = '#7C4DFF'; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = '#7C4DFF'; ctx.beginPath(); ctx.arc(px, py, 5, 0, 7); ctx.fill();
-  }
-  // eu
-  ctx.fillStyle = '#181A20'; ctx.beginPath(); ctx.arc(cx, cy, 24, 0, 7); ctx.fill();
-  if (prof && prof.thumb) { if (!S.meImg) { S.meImg = new Image(); S.meImg.src = prof.thumb; } ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, 24, 0, 7); ctx.clip(); if (S.meImg.complete) ctx.drawImage(S.meImg, cx - 24, cy - 24, 48, 48); ctx.restore(); }
-  ctx.strokeStyle = '#F4F4F6'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, cy, 24, 0, 7); ctx.stroke();
-  ctx.fillStyle = '#F4F4F6'; ctx.font = '11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillStyle = S.inPlace ? '#00E676' : '#F4F4F6'; ctx.fillText(S.inPlace ? 'Você · dentro' : S.on ? 'Você' : 'Você · oculto', cx, cy + 27);
-  hits.push({ kind: 'me', x: cx, y: cy, rx: 26, ry: 26 });
-  $('hint').hidden = !(S.on && !close && list.some((o) => o.th));
-  requestAnimationFrame(frame);
 }
 
-// ------------------------------------------------------------------ interação
-let pts = new Map(), pinch0 = 0, zoom0 = 0, moved = 0, down0 = null;
-const stage = $('stage');
-stage.addEventListener('pointerdown', (e) => { if (e.target.closest('button,#sheet')) return; pts.set(e.pointerId, e); stage.setPointerCapture(e.pointerId); moved = 0; down0 = { x: e.clientX, y: e.clientY }; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); zoom0 = S.zoom; } });
-stage.addEventListener('pointermove', (e) => {
-  const old = pts.get(e.pointerId); if (!old) return; pts.set(e.pointerId, e);
-  if (pts.size === 2 && pinch0) { const [a, b] = [...pts.values()]; S.zoom = clamp(zoom0 + Math.log2(Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch0), ZMIN, ZMAX); }
-  else if (pts.size === 1 && down0 && Math.hypot(e.clientX - down0.x, e.clientY - down0.y) >= 8) { S.pan.e -= (e.clientX - old.clientX) / S.pp; S.pan.n += (e.clientY - old.clientY) / S.pp; clampPan(); }
+// ---------------------------------------------------------------- perfil de alguém e esquema
+function openPerson(id) { S.sheetFor = id; S.sheetMatch = false; drawPerson(); $('#sheet').classList.add('open'); }
+function drawPerson() {
+  const id = S.sheetFor; const p = S.people.get(id); const box = $('#sheetIn'); box.className = 'in';
+  if (!p) { box.innerHTML = '<p class="sub center">Essa pessoa saiu do radar.</p><button class="btn ghost" id="close">Fechar</button>'; $('#close').onclick = closeSheet; return; }
+  const liked = S.likes.has(id), m = S.matches.has(id);
+  box.innerHTML = `<img class="bigph" src="${esc(p.th)}" alt=""><div class="center"><h2 style="margin:4px 0">${esc(p.nick)}</h2><div class="mini">${WHO[p.w]}${p.w === 'c' ? '' : ', ' + p.a} · quer conhecer ${(p.sk || []).map((k) => WHO_SEEK[k].toLowerCase()).join(' ou ')}</div><div style="margin:8px 0">${tags(p)}</div></div>
+  <div class="tip">💜 Marque interesse em segredo. Se ${pr(p, 'ela', 'ele', 'eles')} também marcar você, deu esquema e os dois ficam sabendo. Se não, nada acontece e ninguém fica sabendo.</div>
+  ${m ? '<button class="btn green" id="seeMatch">Deu esquema! Ver como chegar</button>' : liked ? '<button class="btn ghost" id="unlike">Interesse marcado (em segredo) · desmarcar</button>' : '<button class="btn" id="like">💜 Marcar interesse (em segredo)</button>'}
+  <div class="row"><button class="btn ghost" id="block">Bloquear</button><button class="btn ghost" id="report">Denunciar</button></div>
+  <button class="btn ghost" id="close">Fechar</button>`;
+  const L = $('#like'); if (L) L.onclick = async () => {
+    L.disabled = true; const r = await api('POST', '/v1/radar/like?to=' + id);
+    if (r && r.ok) { const o = await r.json(); S.likes.add(id); if (o.match) { S.matches.add(id); showMatch(id); render(); return; } toast('Interesse marcado. Só você sabe. Se for dos dois, avisamos.'); }
+    else if (r && r.status === 429) toast('Você já marcou muita gente hoje. Dê uma chance para quem você marcou.');
+    else if (r && r.status === 400) toast('Essa pessoa saiu do radar.');
+    else toast('Não deu agora. Tente de novo.');
+    drawPerson(); render();
+  };
+  const U = $('#unlike'); if (U) U.onclick = async () => { await api('POST', '/v1/radar/unlike?to=' + id); S.likes.delete(id); drawPerson(); render(); };
+  const SM = $('#seeMatch'); if (SM) SM.onclick = () => showMatch(id);
+  $('#block').onclick = async () => { if (!confirm('Bloquear ' + p.nick + '? Vocês somem um para o outro.')) return; await api('POST', '/v1/radar/block?to=' + id); S.people.delete(id); S.likes.delete(id); S.matches.delete(id); closeSheet(); toast(p.nick + ' bloqueado(a).'); render(); };
+  $('#report').onclick = () => drawReport(p);
+  $('#close').onclick = closeSheet;
+}
+function drawReport(p) {
+  $('#sheetIn').innerHTML = `<h2>Denunciar ${esc(p.nick)}</h2><p class="sub">A pessoa é bloqueada na hora. Vai só o apelido e o motivo, nunca conversa nem foto.</p>
+  ${[['assedio', 'Desrespeito ou assédio'], ['insistente', 'Insistência depois do não'], ['falso', 'Perfil falso ou menor de idade']].map(([k, t]) => `<button class="btn ghost" data-why="${k}">${t}</button>`).join('')}<button class="btn ghost" id="close">Cancelar</button>`;
+  document.querySelectorAll('[data-why]').forEach((b) => b.onclick = async () => {
+    await api('POST', `/v1/report?w=${p.id}&dv=web&why=${b.dataset.why}`); await api('POST', '/v1/radar/block?to=' + p.id);
+    S.people.delete(p.id); S.likes.delete(p.id); S.matches.delete(p.id); closeSheet(); toast('Denúncia enviada e pessoa bloqueada. Obrigado por avisar.'); render();
+  });
+  $('#close').onclick = closeSheet;
+}
+function showMatch(id) {
+  S.sheetFor = id; S.sheetMatch = true; drawMatch(); $('#sheet').classList.add('open');
+}
+function drawMatch() {
+  const id = S.sheetFor; const p = S.people.get(id); const col = pairColor(P, id); const box = $('#sheetIn'); box.className = 'in match';
+  const ice = (p && (p.tp || []).map((k) => ICE[k]).find(Boolean) || ICE.cv).map((t) => esc(t.replace('{me}', S.prof.nick)));
+  box.innerHTML = `<div class="center"><div style="font-size:15px;color:#e5d2ff">Deu esquema 💜</div>
+  ${p ? `<img class="bigph" style="width:120px;height:120px;border-radius:50%;margin-top:10px" src="${esc(p.th)}" alt="">` : ''}
+  <h1>Você e ${p ? esc(p.nick) : 'seu esquema'}</h1><p class="sub" style="margin:4px 0">Os dois querem. ${p ? pr(p, 'Ela sabe', 'Ele sabe', 'Eles sabem') : 'A pessoa sabe'} que vocês podem se encontrar.</p>
+  <div class="color" style="background:${col};color:${col}"></div><div class="mini">A cor de vocês: os dois veem a mesma. Mostre a tela para se reconhecerem.</div></div>
+  ${p ? `<div class="tip">📍 <b>Onde:</b> a ~${dist(p)} m${p.rc ? ' · ' + esc(p.rc) : ''}. No radar, o ponto pisca nesta cor.</div>` : '<div class="tip">📍 Saiu do alcance do radar por agora.</div>'}
+  <div class="tip">💬 <b>Para quebrar o gelo:</b><br>${ice.join('<br>')}</div>
+  <button class="btn green" id="going">Estou indo</button>
+  <div class="row"><button class="btn ghost" id="come">Vem você (fico onde estou)</button></div>
+  <div class="row"><button class="btn ghost" id="here">Cheguei</button><button class="btn ghost" id="bye">Desisti</button></div>
+  <button class="btn ghost" id="close">Fechar</button>`;
+  const act = async (a, msg) => { const r = await api('POST', `/v1/radar/act?to=${id}&a=${a}`); if (r && r.status === 204) toast(msg); else toast('Esse esquema já terminou.'); };
+  $('#going').onclick = () => { act('going', 'Avisamos que você está indo. Boa! 💜'); S.mode = 'radar'; S.tab = 'here'; closeSheet(); render(); };
+  $('#come').onclick = () => { act('come', 'Pedimos para virem até você. Fique onde está.'); S.mode = 'radar'; S.tab = 'here'; closeSheet(); render(); };
+  $('#here').onclick = () => act('here', 'Avisamos que você chegou.');
+  $('#bye').onclick = async () => { await act('bye', 'Tudo bem. A noite continua.'); S.matches.delete(id); S.likes.delete(id); closeSheet(); render(); };
+  $('#close').onclick = closeSheet;
+}
+function refreshSheet() { if (!S.sheetFor) return; if (S.sheetMatch) { const d = $('#sheetIn .tip'); const p = S.people.get(S.sheetFor); if (d && p) d.innerHTML = `📍 <b>Onde:</b> a ~${dist(p)} m${p.rc ? ' · ' + esc(p.rc) : ''}. No radar, o ponto pisca nesta cor.`; } }
+function closeSheet() { $('#sheet').classList.remove('open'); S.sheetFor = null; S.sheetMatch = false; render(); }
+
+// ---------------------------------------------------------------- botões
+function readCad() { const n = $('#nick'), a = $('#age'); if (n) S.prof.nick = n.value.trim(); if (a) S.prof.age = a.value; const c = $('#cok'); if (c) S.prof.ok = c.checked; }
+function bind() {
+  document.querySelectorAll('.chip[data-k]').forEach((b) => b.onclick = () => {
+    readCad(); const k = b.dataset.k, val = b.dataset.v;
+    if (b.dataset.multi === "1") { const a = S.prof[k]; const i = a.indexOf(val); i >= 0 ? a.splice(i, 1) : a.push(val); }
+    else { S.prof[k] = val; if (k === 'who') S.prof.tp = []; }
+    render();
+  });
+  const gc = $('#goCad'); if (gc) gc.onclick = () => {
+    readCad(); const pf = S.prof;
+    if (!pf.nick) return toast('Escolha um apelido.');
+    if (!(+pf.age >= 18 && +pf.age <= 99)) return toast('Só para maiores de 18.');
+    if (!$('#adult').checked) return toast('Confirme que tem 18 anos ou mais.');
+    if (!pf.who) return toast('Escolha: homem, mulher, casal ou outro.');
+    if (!pf.tp.length) return toast('Escolha pelo menos uma coisa que você topa.');
+    if (!pf.sk.length) return toast('Escolha quem você quer conhecer.');
+    if (pf.who === 'c' && !pf.ok) return toast('O casal só aparece com o sim dos dois.');
+    store.set('prof', pf); S.step = S.tonight.photo ? (S.tonight.signal ? 'app' : 'signal') : 'photo'; render(); if (S.step === 'app') go(); if (S.step === 'photo') openCam();
+  };
+  const oc = $('#openCam'); if (oc) oc.onclick = openCam;
+  const sn = $('#snap'); if (sn) sn.onclick = snap;
+  const rd = $('#redo'); if (rd) rd.onclick = () => { S.tonight.photo = ''; render(); openCam(); };
+  const rc = $('#rc'); if (rc) rc.oninput = () => { S.tonight.rc = rc.value.slice(0, 40); };
+  const gp = $('#goPhoto'); if (gp) gp.onclick = () => { stopCam(); store.set('tonight', S.tonight); S.lastOn = 0; S.step = S.tonight.signal ? 'app' : 'signal'; render(); if (S.step === 'app') go(); };
+  const ec = $('#editCad'); if (ec) ec.onclick = () => { stopCam(); S.step = 'cad'; render(); };
+  document.querySelectorAll('.sig').forEach((b) => b.onclick = () => { S.tonight.signal = b.dataset.s; render(); });
+  const gs = $('#goSig'); if (gs) gs.onclick = async () => {
+    store.set('tonight', S.tonight); S.step = 'app'; S.tab = 'here'; S.lastOn = 0;
+    if (S.tonight.signal === 'w') { await api('POST', '/v1/radar/off'); S.people.clear(); }
+    render(); go();
+  };
+  const ch = $('#chg'); if (ch) ch.onclick = () => { S.step = 'signal'; render(); };
+  const np = $('#newPhoto'); if (np) np.onclick = () => { S.tonight.photo = ''; S.step = 'photo'; render(); openCam(); };
+  const lv = $('#leave'); if (lv) lv.onclick = async () => { await api('POST', '/v1/radar/off'); S.tonight.signal = 'w'; store.set('tonight', S.tonight); S.people.clear(); toast('Você saiu do radar.'); render(); };
+  const ins = $('#install'); if (ins) ins.onclick = async () => { const e = S.installEvt; S.installEvt = null; if (e) { e.prompt(); await e.userChoice; } render(); };
+  const ml = $('#mList'); if (ml) ml.onclick = () => { S.mode = 'list'; store.set('mode', 'list'); render(); };
+  const mr = $('#mRadar'); if (mr) mr.onclick = () => { S.mode = 'radar'; store.set('mode', 'radar'); render(); };
+  document.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => openPerson(b.dataset.p));
+  document.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => showMatch(b.dataset.m));
+}
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
+  S.tab = b.dataset.t; document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('sel', x === b)); render(); window.scrollTo(0, 0);
 });
-stage.addEventListener('pointerup', (e) => {
-  const was = pts.size; pts.delete(e.pointerId); if (pts.size < 2) pinch0 = 0;
-  if (was === 1 && down0 && Math.hypot(e.clientX - down0.x, e.clientY - down0.y) < 8) tap(e.clientX, e.clientY);
-});
-stage.addEventListener('pointercancel', (e) => { pts.delete(e.pointerId); pinch0 = 0; });
-stage.addEventListener('wheel', (e) => { e.preventDefault(); S.zoom = clamp(S.zoom - e.deltaY * 0.002, ZMIN, ZMAX); }, { passive: false });
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-function clampPan() { const d = Math.hypot(S.pan.e, S.pan.n); if (d > VIEW_M) { S.pan.e *= VIEW_M / d; S.pan.n *= VIEW_M / d; } }   // o mapa só anda dentro do raio de 100 m
-$('bCenter').onclick = () => { S.pan = { e: 0, n: 0 }; };
-$('zin').onclick = () => { S.zoom = clamp(S.zoom + 0.7, ZMIN, ZMAX); };
-$('zout').onclick = () => { S.zoom = clamp(S.zoom - 0.7, ZMIN, ZMAX); };
+$('#sheet').onclick = (e) => { if (e.target.id === 'sheet') closeSheet(); };
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; });
 
-function tap(px, py) {
-  const r = cv.getBoundingClientRect(), x = px - r.left, y = py - r.top;
-  const h = [...hits].reverse().find((t) => Math.abs(x - t.x) <= t.rx && Math.abs(y - t.y) <= t.ry);
-  if (!h) { if ($('sheet').style.display === 'block') { closeSheet(); return; } openPin(moveM(base().lat, base().lng, (S.cy - y) / S.pp, (x - S.cx) / S.pp)); return; }
-  if (h.kind === 'dot') { S.zoom = Math.max(S.zoom, PHOTO_ZOOM + 0.3); return; }       // de longe é só ponto: aproxime para ver a foto
-  if (h.kind === 'person' && h.o.sim) sheet(el('h3', { textContent: 'Pessoa simulada' }), note('Pública: aparece como ponto verde para quem está de fora, e como foto quando você chega perto. Só existe no simulador.'), btnEl('Fechar', 'ghost', closeSheet));
-  else if (h.kind === 'person' && h.o.ref) openPerson(h.o.ref);
-  else if (h.kind === 'place') openPlace(h.p);
-  else if (h.kind === 'me') openSetup();
-}
-function line(p) {
-  const kind = p.kind === 's' ? (p.fx ? 'Ponto de encontro' : 'Lugar novo, criado por alguém') : p.cred ? 'Casa credenciada' : 'Casa';
-  return kind + ' · ' + (p.lvl === 2 ? `${p.inn} lá agora · ${p.go} indo` : p.lvl === 1 ? 'Poucas pessoas ainda' : 'Movimento baixo');
-}
-function openPerson(p) {
-  if (!p.th) { toast('É só um ponto: sem foto, sem esquema. Para ver fotos, fique "Visível".'); return; }
-  const sh = $('sheet'); sh.innerHTML = ''; const im = document.createElement('img'); im.src = p.th; im.alt = p.nick || '';
-  const h = document.createElement('h3'); h.style.textAlign = 'center'; h.textContent = p.nick || ''; const t = document.createElement('p'); t.style.textAlign = 'center'; t.textContent = 'Está a até 100 m de você. A posição é aproximada, de propósito.';
-  const row = document.createElement('div'); row.className = 'row';
-  const bl = document.createElement('button'); bl.className = 'btn ghost'; bl.textContent = 'Bloquear'; bl.onclick = () => { blocked.add(p.id); store.set('blocked', [...blocked]); S.people.delete(p.id); closeSheet(); toast('Bloqueado: some do seu radar.'); };
-  const fe = document.createElement('button'); fe.className = 'btn'; fe.textContent = 'Fechar'; fe.onclick = closeSheet; row.append(bl, fe); sh.append(im, h, t, row); sh.style.display = 'block';
-}
-function closeSheet() { S.sel = null; S.pin = null; $('sheet').style.display = 'none'; }
-
-
-// ------------------------------------------------------------------ lugares: entrar (público ou privado), criar, indo, dono/gerente
-const el = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props || {}); n.append(...kids.filter((k) => k != null)); return n; };
-const btnEl = (text, cls, fn) => el('button', { className: 'btn ' + (cls || ''), textContent: text, onclick: fn });
-const note = (t) => el('p', { textContent: t });
-function sheet(...nodes) { const sh = $('sheet'); sh.innerHTML = ''; sh.append(...nodes); sh.style.display = 'block'; }
-const hex12 = async (str) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str))).slice(0, 6), (b) => b.toString(16).padStart(2, '0')).join('');
-async function cellOf(lat, lng) { const la = lat.toFixed(3), lo = lng.toFixed(3); return { la, lo, id: await hex12(`EOCELL|${la}|${lo}`) }; }
-const inRadius = (p) => isSim(p) || (!!S.loc && distM(S.loc.lat, S.loc.lng, p.lat, p.lng) <= 100);
-const isSim = (p) => String(p.id).startsWith('sim-');
-async function here(id, s, extra = '') {
-  if (!S.loc) return 0;
-  if (String(id).startsWith('sim-')) return 204;                 // lugar do simulador: só existe aqui no celular
-  const vis = S.inPlace && !S.inPlace.pub ? 0 : 1;
-  try { const r = await api('POST', `/v1/here?${q()}&id=${id}&s=${s}&x=${S.loc.lat}&y=${S.loc.lng}&acc=${Math.round(S.acc)}&g=1&v=${vis}${extra}`); return r.status; } catch (_) { return 0; }
-}
-function placeLine(p) { return line(p); }
-function openPlace(p) {
-  S.sel = p.id; const d = S.loc ? Math.round(distM(S.loc.lat, S.loc.lng, p.lat, p.lng)) : null;
-  const dentro = !!S.inPlace && S.inPlace.id === p.id;
-  const nodes = [el('h3', { textContent: p.name || 'Área' }), el('p', { textContent: line(p) + (d != null ? ' · ' + d + ' m de você' : '') }),
-    Object.assign(el('p', { textContent: dentro ? '✓ Você está DENTRO deste lugar' : 'Você está FORA deste lugar' }), { style: 'font-weight:600;color:' + (dentro ? 'var(--on)' : 'var(--text2)') })];
-  const cv2 = el('canvas', { width: 300, height: 56 }); cv2.style.cssText = 'width:100%;height:56px;display:block;margin-bottom:6px'; nodes.push(cv2);
-  if (!isSim(p)) drawWave(cv2, p.id);
-  const inThis = S.inPlace && S.inPlace.id === p.id, acts = [];
-  if (isSim(p)) acts.push(note('Lugar do simulador: dá para entrar e sair de mentira, só aqui no seu celular.'));
-  {
-    if (inThis) {
-      acts.push(btnEl(S.inPlace.pub ? 'Visível dentro e fora · tocar para só dentro' : 'Visível só aqui dentro · tocar para mostrar fora', 'ghost', () => { S.inPlace.pub = !S.inPlace.pub; here(S.inPlace.id, 'in'); sendOn(); openPlace(p); }));
-      acts.push(btnEl('Sair deste lugar', 'ghost', () => leavePlace(false)));
-    } else if (p.kind === 's') {
-      const ok = inRadius(p) && S.on;
-      acts.push(Object.assign(btnEl('Entrar neste lugar', '', () => chooseVis(p)), { disabled: !ok }),
-        note(!S.loc ? 'Sem GPS: ligue a localização para entrar.' : !inRadius(p) ? 'Você está a ' + d + ' m do centro. Para entrar, chegue a até 100 m. A entrada é direta, sem QR.' : !S.on ? 'Aperte "Ficar ON" para poder entrar.' : 'Toque para entrar; você escolhe se aparece só dentro ou também fora.'));
-    }
-    else if (p.kind === 'v') acts.push(inRadius(p) ? btnEl('Ler o QR deste lugar', '', () => scanQr()) : note('Para entrar nesta casa, chegue a até 100 m e leia o QR que fica lá dentro.'));
-    if (!isSim(p)) {
-    if (S.going && S.going.id === p.id) acts.push(btnEl('Cancelar: não vou mais', 'ghost', cancelGoing)); else if (!inThis) acts.push(btnEl('Estou indo pra lá', 'ghost', () => setGoing(p.id, p.lat, p.lng)));
-    if (p.kind !== 'a' && !p.cred) acts.push(btnEl('Sou dono ou gerente deste lugar', 'ghost', () => claimForm(p)));
-    }
-  }
-  acts.push(btnEl('Fechar', 'ghost', closeSheet)); sheet(...nodes, el('div', { style: 'display:grid;gap:6px' }, ...acts));
-}
-async function drawWave(c, id) {
-  try {
-    const r = await api('GET', `/v1/wave?id=${id}`); if (!r.ok) return; const w = (await r.json()).w || [], g = c.getContext('2d'); if (!w.some((v) => v > 0)) { g.fillStyle = '#9CA3AF'; g.font = '12px system-ui'; g.fillText('Ainda sem histórico de movimento aqui.', 4, 30); return; }
-    const sx = c.width / 23; g.beginPath(); w.forEach((v, i) => { const x = i * sx, y = c.height * (1 - v * 0.9); if (!i) g.moveTo(x, y); else { const px = (i - 1) * sx, py = c.height * (1 - w[i - 1] * 0.9); g.bezierCurveTo(px + sx / 2, py, x - sx / 2, y, x, y); } });
-    g.strokeStyle = '#00E676'; g.lineWidth = 2; g.stroke(); g.lineTo(c.width, c.height); g.lineTo(0, c.height); g.fillStyle = 'rgba(0,230,118,.15)'; g.fill();
-    const hx = new Date().getHours() * sx; g.setLineDash([5, 5]); g.strokeStyle = '#9CA3AF'; g.beginPath(); g.moveTo(hx, 0); g.lineTo(hx, c.height); g.stroke();
-  } catch (_) { }
-}
-function chooseVis(pl) {
-  if (!S.on) { toast('Fique ON antes de entrar no lugar.'); return; }
-  sheet(el('h3', { textContent: 'Entrar em ' + (pl.name || 'lugar') }), note('Como você quer aparecer? Dá para mudar depois.'),
-    el('div', { style: 'display:grid;gap:6px' },
-      btnEl('Só para quem está aqui dentro', '', () => join(pl, false)), note('Quem está do lado de fora não vê sua foto: no mapa você é só um ponto sem nome.'),
-      btnEl('Também para quem está do lado de fora', 'ghost', () => join(pl, true)), note('Quem está fora vê sua foto, com a marca de que você está dentro.'),
-      btnEl('Cancelar', 'ghost', closeSheet)));
-}
-async function join(pl, pub) {
-  S.inPlace = { id: pl.id, name: pl.name, lat: pl.lat, lng: pl.lng, pub }; closeSheet();
-  const st = await here(pl.id, 'in');
-  if (st === 409) { S.inPlace = null; toast('Você precisa estar a até 100 m do centro do lugar.'); return; }
-  if (st === 404) { toast('Este lugar ainda não está no mapa. Peça para o gerente deixar o app dele ligado.'); }
-  sendOn(); toast('Você entrou em ' + (pl.name || 'lugar') + (pub ? ' (visível dentro e fora)' : ' (só dentro)')); render();
-}
-async function leavePlace(auto) { const ip = S.inPlace; if (!ip) return; S.inPlace = null; closeSheet(); await here(ip.id, 'out'); sendOn(); toast(auto ? 'Você saiu de ' + (ip.name || 'lugar') + '. Agora aparece só no radar de fora.' : 'Você saiu do lugar.'); render(); }
-async function setGoing(id, lat, lng, cell) {
-  S.going = { id, lat, lng, cell: cell || null }; closeSheet();
-  const st = await here(id, 'going', cell ? `&la=${cell.la}&lo=${cell.lo}` : ''); toast(st === 204 ? 'Avisado: você está indo pra lá (some em 1 h).' : 'Não consegui avisar agora.');
-}
-async function cancelGoing() { const g = S.going; if (!g) return; S.going = null; closeSheet(); await here(g.id, 'out'); toast('Ok, você não vai mais.'); }
-async function beat() {
-  if (!S.on || !S.loc || S.acc > MAX_ACC) return;
-  const ip = S.inPlace;
-  if (ip) {
-    if (distM(S.loc.lat, S.loc.lng, ip.lat, ip.lng) > 150) { leavePlace(true); return; }
-    if (await here(ip.id, 'in') === 409) leavePlace(true);
-  } else { const c = await cellOf(S.loc.lat, S.loc.lng); here(c.id, 'in', `&la=${c.la}&lo=${c.lo}`); }
-  const g = S.going;
-  if (g) { const arrived = distM(S.loc.lat, S.loc.lng, g.lat, g.lng) < 150; await here(g.id, arrived ? 'in' : 'going', g.cell ? `&la=${g.cell.la}&lo=${g.cell.lo}` : ''); }
-}
-// ponto marcado no mapa
-function openPin(at) {
-  S.pin = at; S.sel = null; const d = S.loc ? Math.round(distM(S.loc.lat, S.loc.lng, at.lat, at.lng)) : null, near = d != null && d <= CREATE_M && S.acc <= MAX_ACC;
-  const name = el('input', { type: 'text', maxLength: 40, placeholder: 'Nome do lugar (bar, praça, loja…)' }); name.style.cssText = 'width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0f1115;color:var(--text);font:inherit;margin:6px 0';
-  const err = el('div', { className: 'err' });
-  sheet(el('h3', { textContent: 'Marcar este ponto' }), note('Avise que está indo pra cá' + (d != null ? ' (' + d + ' m de você)' : '') + ', ou crie um lugar novo. Só dá para criar a até 50 m do ponto, e o lugar aparece como um retângulo.'),
-    name, err, el('div', { style: 'display:grid;gap:6px' },
-      btnEl('Estou indo pra cá', '', async () => { const c = await cellOf(at.lat, at.lng); setGoing(c.id, at.lat, at.lng, c); }),
-      Object.assign(btnEl('Criar um lugar aqui', 'ghost', async () => {
-        if (!name.value.trim()) { err.textContent = 'Dê um nome ao lugar.'; return; }
-        const r = await api('POST', `/v1/spot?${q()}&lat=${at.lat}&lng=${at.lng}&x=${S.loc.lat}&y=${S.loc.lng}&n=${encodeURIComponent(name.value.trim().slice(0, 40))}`);
-        if (r.ok) { toast('Lugar criado.'); closeSheet(); pollPlaces(); } else err.textContent = r.status === 409 ? 'Já existe um lugar aqui. Toque nele no mapa.' : r.status === 429 ? 'Você já criou lugares demais hoje.' : r.status === 403 ? 'Você precisa estar a até 50 m do ponto.' : 'Não consegui criar agora.';
-      }), { disabled: !near }), near ? null : note('Para criar um lugar, você precisa estar a até 50 m do ponto dele, com GPS bom.'),
-      btnEl('Cancelar', 'ghost', closeSheet)));
-}
-function claimForm(p) {
-  const who = el('input', { type: 'text', maxLength: 60, placeholder: 'Seu nome e cargo' }), ct = el('input', { type: 'text', maxLength: 80, placeholder: 'WhatsApp ou e-mail' });
-  for (const i of [who, ct]) i.style.cssText = 'width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0f1115;color:var(--text);font:inherit;margin:4px 0';
-  sheet(el('h3', { textContent: 'Credenciar ' + (p.name || 'este lugar') }), note('O lugar credenciado tem gerente, QR interno com as configurações da casa e painel com quantidade de pessoas e horários. O credenciamento é pago; entraremos em contato.'), who, ct,
-    el('div', { style: 'display:grid;gap:6px;margin-top:6px' }, btnEl('Pedir credenciamento', '', async () => {
-      if (!ct.value.trim()) { toast('Informe um contato.'); return; }
-      const r = await api('POST', `/v1/claim?${q()}&id=${p.id}&who=${encodeURIComponent(who.value.trim().slice(0, 60))}&c=${encodeURIComponent(ct.value.trim().slice(0, 80))}`);
-      toast(r.status === 204 ? 'Pedido enviado. Vamos entrar em contato.' : 'Não foi possível enviar agora.'); if (r.status === 204) closeSheet();
-    }), btnEl('Cancelar', 'ghost', closeSheet)));
-}
-// QR da casa (feito pelo gerente): o navegador lê pela câmera, se souber; senão, cola o código
-let scanStream = null, scanTimer = null;
-function stopScan() { clearInterval(scanTimer); if (scanStream) scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; $('scan').style.display = 'none'; }
-async function scanQr() {
-  closeSheet(); $('scan').style.display = 'flex'; $('scanmsg').textContent = '';
-  try {
-    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); $('svid').srcObject = scanStream;
-    if ('BarcodeDetector' in window) { const det = new BarcodeDetector({ formats: ['qr_code'] }); scanTimer = setInterval(async () => { try { const c = await det.detect($('svid')); if (c[0]) handleQr(c[0].rawValue); } catch (_) { } }, 400); }
-    else $('scanmsg').textContent = 'Este navegador não lê QR sozinho. Cole o código do QR abaixo.';
-  } catch (_) { $('scanmsg').textContent = 'Sem câmera. Cole o código do QR abaixo.'; }
-}
-async function handleQr(txt) {
-  try {
-    if (!String(txt).startsWith('EO1:')) { toast('Esse QR não é de um lugar do EsquemaOn.'); return; }
-    const b64 = txt.slice(4).replace(/-/g, '+').replace(/_/g, '/'), j = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b64 + '==='.slice((b64.length + 3) % 4)), (c) => c.charCodeAt(0))));
-    if (j.d !== nightDay()) { toast('Esse QR é de outra noite. Peça o QR de hoje à casa.'); return; }
-    stopScan(); chooseVis({ id: /^[0-9a-f]{12}$/.test(j.v || '') ? j.v : await hex12('EOPID|' + j.k), name: j.n || 'lugar', lat: j.la, lng: j.lo });
-  } catch (_) { toast('Não consegui ler esse QR.'); }
-}
-$('scanOk').onclick = () => handleQr($('scantxt').value.trim());
-$('scanX').onclick = stopScan;
-setInterval(beat, 60000);
-
-// ------------------------------------------------------------------ tela de perfil (foto de câmera, 18+)
-let stream = null, shotData = null;
-function openSetup() {
-  $('nick').value = prof ? prof.nick : ''; $('adult').checked = !!(prof && prof.adult); $('serr').textContent = '';
-  shotData = prof && prof.day === today() ? prof.thumb : null; showShot();
-  $('bCancel').hidden = !prof; $('setup').style.display = 'block';
-}
-function closeSetup() { stopCam(); $('setup').style.display = 'none'; }
-function showShot() { const im = $('shot'); if (shotData) { im.src = shotData; im.hidden = false; $('vid').style.display = 'none'; } else { im.hidden = true; $('vid').style.display = ''; } }
-function stopCam() { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } $('bSnap').disabled = true; }
-$('bCam').onclick = async () => {
-  $('serr').textContent = ''; shotData = null; showShot();
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 } }, audio: false }); $('vid').srcObject = stream; $('bSnap').disabled = false; }
-  catch (_) { $('serr').textContent = 'Não consegui abrir a câmera. Use "Tirar com o app da câmera".'; }
-};
-function squash(src, w, h) {
-  const c = document.createElement('canvas'); c.width = c.height = 160; const g = c.getContext('2d'), s = Math.min(w, h);
-  g.drawImage(src, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 160, 160);
-  for (const qv of [0.6, 0.5, 0.4, 0.3]) { const d = c.toDataURL('image/jpeg', qv); if (d.length <= 14000) return d; }
-  return c.toDataURL('image/jpeg', 0.25);
-}
-$('bSnap').onclick = () => { const v = $('vid'); if (!v.videoWidth) return; const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; const g = c.getContext('2d'); g.translate(c.width, 0); g.scale(-1, 1); g.drawImage(v, 0, 0); shotData = squash(c, c.width, c.height); stopCam(); showShot(); };
-$('bFile').onclick = (e) => { e.preventDefault(); $('file').click(); };
-$('file').onchange = () => { const f = $('file').files[0]; if (!f) return; const im = new Image(); im.onload = () => { shotData = squash(im, im.naturalWidth, im.naturalHeight); showShot(); URL.revokeObjectURL(im.src); }; im.src = URL.createObjectURL(f); };
-$('bCancel').onclick = closeSetup;
-$('bSave').onclick = () => {
-  const nick = $('nick').value.trim().slice(0, 20), er = $('serr');
-  if (!nick) { er.textContent = 'Escolha um apelido.'; return; }
-  if (!shotData) { er.textContent = 'Tire a foto de hoje.'; return; }
-  if (!$('adult').checked) { er.textContent = 'É preciso ter 18 anos ou mais.'; return; }
-  prof = { nick, thumb: shotData, day: today(), adult: true }; store.set('prof', prof); S.meImg = null; closeSetup(); goOn();
-};
-$('bProf').onclick = openSetup;
-
-// ------------------------------------------------------------------ geral
-function render() {
-  const b = $('bOn'); b.textContent = S.on ? 'ON · Visível no local (tocar para sair)' : 'Ficar ON'; b.className = S.on ? 'btn ghost' : 'btn';
-  $('bSim').classList.toggle('on', S.sim);
-  const ib = $('inb'), ip = S.inPlace;
-  if (!ip) { ib.hidden = true; ib.innerHTML = ''; }
-  else if (ib.dataset.k !== ip.id + (ip.pub ? '1' : '0')) {
-    ib.hidden = false; ib.dataset.k = ip.id + (ip.pub ? '1' : '0'); ib.innerHTML = '';
-    ib.append(el('div', { className: 'in' }, el('b', { textContent: '✓ Você está DENTRO de ' + (ip.name || 'lugar') }),
-      el('span', { textContent: ip.pub ? 'Visível dentro e fora: quem está do lado de fora vê sua foto, com a marca de que você está dentro.' : 'Visível só aqui dentro: quem está do lado de fora vê você apenas como um ponto sem nome.' }),
-      el('div', { className: 'row' }, btnEl(ip.pub ? 'Mostrar só dentro' : 'Mostrar também fora', 'ghost', () => { ip.pub = !ip.pub; here(ip.id, 'in'); sendOn(); toast(ip.pub ? 'Agora quem está fora também vê você.' : 'Agora só quem está dentro vê você.'); render(); }), btnEl('Sair do lugar', 'ghost', () => leavePlace(false)))));
-  }
-  const n = S.people.size + (S.sim ? simPeople.filter((p) => Math.hypot(...simWhere(p, Date.now())) <= VIEW_M).length : 0);
-  $('status').textContent = S.error || (!S.loc ? 'Procurando o GPS…' : (S.inPlace ? S.inPlace.name + (S.inPlace.pub ? ' · dentro e fora' : ' · só dentro') + ' · ' : '') + n + ' por perto · GPS ±' + Math.round(S.acc) + ' m');
-  $('msg').textContent = !S.on ? (n ? 'Aperte "Ficar ON" para ver as fotos.' : 'Aperte "Ficar ON" para aparecer e ver quem está por perto.') : (n ? '' : 'Ninguém por perto ainda. Quem chegar aparece aqui.');
-}
-$('bOn').onclick = () => (S.on ? goOff() : goOn());
-$('bSim').onclick = () => { S.sim = !S.sim; render(); };
-function watch() {
-  if (!navigator.geolocation) { S.error = 'Este navegador não dá a posição.'; render(); return; }
-  navigator.geolocation.watchPosition((p) => { S.loc = { lat: p.coords.latitude, lng: p.coords.longitude }; S.acc = p.coords.accuracy; if (!S.centered) { S.centered = true; pollPlaces(); pollNear(); } render(); },
-    (e) => { S.error = e.code === 1 ? 'Permita a localização para usar o radar.' : 'Sem sinal de GPS.'; render(); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
-}
-let wake = null;
-async function keepAwake() { try { if (S.on && 'wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch (_) { } }
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { keepAwake(); pollNear(); } });
-setInterval(() => { if (document.visibilityState !== 'visible') return; pollNear(); if (S.on) { keepAwake(); sendOn().then((e) => { if (e) { S.error = e; render(); } else if (S.error) { S.error = ''; render(); } }); } }, 5000);
-setInterval(pollPlaces, 30000);
-setInterval(render, 1000);
-window.addEventListener('beforeunload', () => { if (S.on) navigator.sendBeacon && navigator.sendBeacon(`/v1/radar/off?${q()}`); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
-resize(); render(); watch(); requestAnimationFrame(frame);
-if (!prof) openSetup();
-window.__eo = S;
+let started = false;
+function go() { if (started) return; started = true; startGps(); listen(); loadMine(); tick(); }
+render();
+if (S.step === 'app') go();
+if (S.step === 'photo') setTimeout(() => { if ($('#openCam')) openCam(); }, 300);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>

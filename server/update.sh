@@ -3,13 +3,13 @@
 set -euo pipefail
 RAW="https://raw.githubusercontent.com/leonardocorreiafotografo-dotcom/esquemaon/main/server"
 mkdir -p /opt/esquemaon
-for f in relay.js places.js panels.js radar.js; do
+for f in relay.js places.js panels.js radar.js esquema.js; do
   curl -fsSL "$RAW/$f" -o "/opt/esquemaon/$f.new"
   mv "/opt/esquemaon/$f.new" "/opt/esquemaon/$f"
 done
 # o PWA (app instalável pelo navegador): https://srv2189090.hstgr.cloud/app/
 mkdir -p /opt/esquemaon/pwa
-for f in index.html manifest.webmanifest sw.js icon-192.png icon-512.png logo.png; do
+for f in index.html demo.html manifest.webmanifest sw.js icon-192.png icon-512.png logo.png; do
   curl -fsSL "$RAW/pwa/$f" -o "/opt/esquemaon/pwa/$f.new"
   mv "/opt/esquemaon/pwa/$f.new" "/opt/esquemaon/pwa/$f"
 done

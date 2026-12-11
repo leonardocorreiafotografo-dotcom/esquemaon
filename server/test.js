@@ -25,7 +25,8 @@ const tokA = 'a'.repeat(24), tokB = 'b'.repeat(24);
 server.listen(0, '127.0.0.1', async () => {
   const port = server.address().port;
   // PWA: serve só a casca (nada de ler outros arquivos do servidor) e o radar local pela internet
-  let w = await req(port, 'GET', '/app/'); assert.strictEqual(w.statusCode, 200); assert.ok(w.body.toString().includes('Radar local'));
+  let w = await req(port, 'GET', '/app/'); assert.strictEqual(w.statusCode, 200); assert.ok(w.body.toString().includes('Qual é o seu sinal hoje'));
+  w = await req(port, 'GET', '/app/demo.html'); assert.strictEqual(w.statusCode, 200); assert.ok(w.body.toString().includes('DEMONSTRAÇÃO'));
   w = await req(port, 'GET', '/app/manifest.webmanifest'); assert.strictEqual(w.statusCode, 200);
   for (const bad of ['/app/relay.js', '/app/../relay.js', '/app/%2e%2e/relay.js', '/app/places.json']) { w = await req(port, 'GET', bad); assert.strictEqual(w.statusCode, 404, bad); }
   w = await req(port, 'GET', '/app'); assert.strictEqual(w.statusCode, 301);

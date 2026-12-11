@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>EsquemaOn · Demonstração</title>
+<style>
+  :root{--bg:#0d0a14;--card:#19142a;--line:#2c2445;--tx:#f3effa;--t2:#a99fc0;--on:#2fd67b;--mid:#f3c23c;--off:#8a8399;--acc:#b06cff;--danger:#ff5d73}
+  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+  body{background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;display:flex;justify-content:center}
+  .app{width:100%;max-width:430px;min-height:100vh;display:flex;flex-direction:column;position:relative}
+  .proto{background:#3a1d4f;color:#e8d6ff;font-size:12px;text-align:center;padding:6px 10px}
+  header{display:flex;align-items:center;gap:10px;padding:14px 18px 8px}
+  header b{font-size:18px;letter-spacing:.2px} header span{color:var(--t2);font-size:13px;margin-left:auto}
+  main{flex:1;padding:8px 18px 110px;overflow-y:auto}
+  h1{font-size:24px;line-height:1.2;margin:10px 0 6px} h2{font-size:17px;margin:18px 0 8px}
+  p.sub{color:var(--t2);margin-bottom:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:10px 0}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1px solid var(--line);background:transparent;color:var(--tx);border-radius:999px;padding:9px 14px;font-size:14px;cursor:pointer}
+  .chip.sel{background:var(--acc);border-color:var(--acc);color:#fff}
+  input{width:100%;background:#120e1d;border:1px solid var(--line);color:var(--tx);border-radius:12px;padding:12px;font-size:16px}
+  label{display:block;color:var(--t2);font-size:13px;margin:12px 0 6px}
+  .btn{display:block;width:100%;border:0;border-radius:14px;padding:15px;font-size:16px;font-weight:600;background:var(--acc);color:#fff;cursor:pointer;margin-top:14px}
+  .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--tx);font-weight:500}
+  .btn.green{background:var(--on);color:#06210f}
+  .btn:disabled{opacity:.4}
+  .sig{display:flex;gap:12px;align-items:flex-start;border:2px solid var(--line);border-radius:16px;padding:14px;margin:10px 0;cursor:pointer}
+  .sig.sel{border-color:var(--acc);background:#21183a}
+  .dot{width:16px;height:16px;border-radius:50%;flex:none;margin-top:3px}
+  .y{background:var(--acc);box-shadow:0 0 10px var(--acc)} .w{background:var(--off)}
+  .sig b{display:block} .sig small{color:var(--t2)}
+  .selfie{width:150px;height:150px;border-radius:50%;margin:10px auto;display:flex;align-items:center;justify-content:center;font-size:54px;background:linear-gradient(135deg,#3b2a63,#1f1736);border:3px solid var(--acc);overflow:hidden}
+  .selfie img{width:100%;height:100%;object-fit:cover}
+  .place{display:flex;align-items:center;gap:10px;color:var(--t2);font-size:13px;margin-bottom:6px}
+  .stat{display:flex;gap:10px;margin:8px 0 4px} .stat div{flex:1;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}
+  .stat b{font-size:22px;display:block} .stat small{color:var(--t2);font-size:12px}
+  .person{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin:10px 0;cursor:pointer}
+  .av{width:58px;height:58px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:700;position:relative}
+  .av i{position:absolute;right:-1px;bottom:-1px;width:16px;height:16px;border-radius:50%;border:3px solid var(--card)}
+  .person .info{flex:1;min-width:0} .person b{font-size:16px} .person .meta{color:var(--t2);font-size:13px}
+  .tag{display:inline-block;font-size:12px;padding:3px 8px;border-radius:999px;margin:4px 4px 0 0;background:#2a2142;color:#d9ccff}
+  .tag.go{background:#123a25;color:#7ff0b1} .tag.mid{background:#3d3112;color:#ffe08a}
+  .heart{font-size:22px;opacity:.5} .heart.on{opacity:1}
+  .sheet{position:fixed;inset:0;background:rgba(5,3,10,.72);display:none;align-items:flex-end;justify-content:center;z-index:9}
+  .sheet.open{display:flex}
+  .sheet .in{width:100%;max-width:430px;background:#160f25;border-radius:22px 22px 0 0;padding:20px 18px 28px;border-top:1px solid var(--line);max-height:92vh;overflow-y:auto}
+  .big{width:110px;height:110px;margin:0 auto 10px;font-size:42px}
+  .center{text-align:center}
+  .match{background:radial-gradient(circle at 50% 0,#5b2a8c,#160f25 70%)}
+  .color{width:70px;height:70px;border-radius:50%;margin:12px auto;box-shadow:0 0 30px currentColor}
+  .tip{background:#120e1d;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;color:#e7defa}
+  nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:430px;display:flex;background:#120d1e;border-top:1px solid var(--line);padding:8px 0 calc(8px + env(safe-area-inset-bottom))}
+  nav button{flex:1;background:none;border:0;color:var(--t2);font-size:12px;cursor:pointer;padding:4px}
+  nav button.sel{color:var(--tx)} nav button span{display:block;font-size:20px}
+  .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#2b2147;color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;display:none;z-index:20;max-width:90%;text-align:center}
+  .row{display:flex;gap:8px} .row .btn{margin-top:8px}
+  .hide{display:none}
+  .seg{display:flex;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:3px;margin:6px 0 4px}
+  .seg button{flex:1;border:0;background:none;color:var(--t2);padding:9px;border-radius:11px;font-size:14px;cursor:pointer}
+  .seg button.sel{background:var(--acc);color:#fff}
+  .ctx{display:flex;gap:8px;margin:8px 0 2px}
+  .radar{position:relative;width:100%;aspect-ratio:1;margin:8px 0}
+  .radar svg{width:100%;height:100%;display:block}
+  .rd{cursor:pointer;transition:transform 2.6s ease}
+  .lbl{font-size:11px;fill:#f3effa;paint-order:stroke;stroke:#0d0a14;stroke-width:3px}
+  @keyframes pulse{0%{r:9;opacity:.9}100%{r:26;opacity:0}}
+  .pulse{animation:pulse 1.4s ease-out infinite}
+  .legend{display:flex;gap:14px;justify-content:center;color:var(--t2);font-size:12px}
+  .legend span{display:flex;align-items:center;gap:6px} .legend i{width:10px;height:10px;border-radius:50%;display:inline-block}
+  .near{background:#2a1846;border:1px solid var(--acc);border-radius:14px;padding:10px 12px;margin:6px 0;font-size:14px}
+  .mini{color:var(--t2);font-size:12px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="proto">DEMONSTRAÇÃO · pessoas fictícias · nada sai deste celular · <a href="./" style="color:#fff">voltar</a></div>
+  <header><b>EsquemaOn</b><span id="hdr"></span></header>
+  <main id="view"></main>
+  <nav id="nav" class="hide">
+    <button data-t="here" class="sel"><span>📍</span>Aqui</button>
+    <button data-t="esq"><span>💜</span>Esquemas</button>
+    <button data-t="gal"><span>👥</span>Galera</button>
+    <button data-t="me"><span>🙂</span>Eu</button>
+  </nav>
+</div>
+<div class="sheet" id="sheet"><div class="in" id="sheetIn"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const S = { step: 'cad', who: '', nick: '', age: '', want: [], seek: [], partner: false, signal: '', photo: '', tab: 'here', likes: new Set(), matches: [], waiting: new Set(), intro: false, mode: 'list', ctx: 'festa', going: {} };
+
+// Pessoas fictícias da festa. "back" = já marcou interesse em você (em segredo).
+const PEOPLE = [
+  { id: 1, e: 18, n: 22, nick: 'Camila', who: 'Mulher', age: 27, sig: 'g', wants: ['Conversar', 'Dançar'], seek: ['Homem'], look: 'vestido vermelho, perto do bar', c: '#ff6b8b', back: true },
+  { id: 2, e: -25, n: 30, nick: 'Bia', who: 'Mulher', age: 24, sig: 'y', wants: ['Dançar', 'Ficar'], seek: ['Homem', 'Mulher'], look: 'jaqueta jeans, na pista', c: '#ffb347', back: true },
+  { id: 3, e: 40, n: -12, nick: 'Rafael', who: 'Homem', age: 31, sig: 'g', wants: ['Conversar', 'Amizade'], seek: ['Mulher'], look: 'camisa azul, mesa do fundo', c: '#5fb0ff', back: false },
+  { id: 4, e: -12, n: -35, nick: 'Lu & Dani', who: 'Casal', age: 34, sig: 'y', wants: ['Conhecer casal'], seek: ['Casal'], look: 'os dois de preto, perto do palco', c: '#c18cff', back: true, couple: true },
+  { id: 5, e: 55, n: 40, nick: 'Marina', who: 'Mulher', age: 35, sig: 'y', wants: ['Algo sério', 'Conversar'], seek: ['Homem'], look: 'blusa verde, área externa', c: '#4fd1a5', back: false },
+  { id: 6, e: -45, n: -5, nick: 'Júlia', who: 'Mulher', age: 29, sig: 'g', wants: ['Conversar', 'Dançar'], seek: ['Homem', 'Mulher'], look: 'saia florida, na fila do bar', c: '#ffd166', back: false },
+  { id: 7, e: 28, n: -48, nick: 'Thiago & Re', who: 'Casal', age: 38, sig: 'g', wants: ['Conhecer casal', 'Conversar'], seek: ['Casal', 'Mulher'], look: 'ele de boné, ela de prata', c: '#7aa2ff', back: false, couple: true },
+];
+const HIDDEN = 23; // quem está na festa mas marcou "só com meus amigos" ou não usa: ninguém sabe quem é
+const COLORS = ['#ffd166', '#ff6b8b', '#3cc8ff', '#ff8cf0', '#7aa2ff'];
+const ICE = {
+  Conversar: ['"Oi! Vi que deu esquema. Tudo bem? Eu sou o(a) ' + '{me}' + '."', '"Essa música é boa ou é só eu?"'],
+  Dançar: ['"Bora pra pista?"', '"Me salva, não sei dançar essa."'],
+  'Conhecer casal': ['"Oi, a gente é o casal do esquema. Vamos pegar uma bebida juntos?"'],
+  'Algo sério': ['"Oi! Curti teu perfil. Vem sempre aqui?"'],
+};
+
+function pr(p, a, b, c) { return p.couple ? c : p.who === 'Mulher' ? a : b; }
+function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', 2600); }
+function chips(list, sel, key, multi = true) {
+  return '<div class="chips">' + list.map((x) => `<button class="chip ${sel.includes(x) ? 'sel' : ''}" data-k="${key}" data-v="${x}" data-m="${multi ? 1 : 0}">${x}</button>`).join('') + '</div>';
+}
+function av(p, big) { return `<div class="av ${big ? 'big' : ''}" style="background:${p.c}33;color:${p.c}">${p.nick[0]}<i style="background:#b06cff"></i></div>`; }
+function sigTag(p) { return '<span class="tag" style="background:#2b1a47;color:#e2c8ff">💜 Aberto' + pr(p, 'a', '', 's') + ' a conhecer</span>'; }
+// Só aparece quem combina comigo e com quem eu combino (o que eu sou × o que a pessoa procura).
+function fits(p) {
+  const me = S.who === 'Casal' ? 'Casal' : S.who;
+  const iSeek = S.seek.length ? S.seek : ['Homem', 'Mulher', 'Casal'];
+  return p.seek.includes(me) && iSeek.includes(p.who);
+}
+
+// Antes do esquema: ponto aproximado (desvio fixo + tremida a cada 3 s). Depois do esquema: ponto preciso, só para os dois.
+const FIX = {}; PEOPLE.forEach((p) => FIX[p.id] = [(Math.random() * 2 - 1) * 15, (Math.random() * 2 - 1) * 15]);
+function where(p) {
+  const g = S.going[p.id]; const k = g ? Math.max(0.12, 1 - (Date.now() - g) / 40000) : 1;       // "estou indo": a distância cai
+  const e = p.e * k, n = p.n * k;
+  if (S.matches.includes(p.id)) return [e, n, true];
+  return [e + FIX[p.id][0] + (Math.random() * 2 - 1) * 8, n + FIX[p.id][1] + (Math.random() * 2 - 1) * 8, false];
+}
+function dirTxt(e, n) {
+  const d = Math.round(Math.hypot(e, n)); const a = (Math.atan2(e, n) * 180 / Math.PI + 360) % 360;
+  const dir = ['à sua frente', 'à frente, à direita', 'à sua direita', 'atrás, à direita', 'atrás de você', 'atrás, à esquerda', 'à sua esquerda', 'à frente, à esquerda'][Math.round(a / 45) % 8];
+  return `a ~${d} m, ${dir}`;
+}
+function radarSvg(list) {
+  const R = 160, sc = R / 100;     // 100 m = borda
+  let g = `<svg viewBox="-180 -180 360 360"><defs><radialGradient id="bg"><stop offset="0" stop-color="#21183a"/><stop offset="1" stop-color="#0d0a14"/></radialGradient></defs>
+  <circle r="${R}" fill="url(#bg)" stroke="#2c2445"/>`;
+  [25, 50, 100].forEach((m) => g += `<circle r="${m * sc}" fill="none" stroke="#2c2445" stroke-dasharray="${m === 100 ? '0' : '3 4'}"/><text x="4" y="${-m * sc + 12}" font-size="10" fill="#6f6688">${m} m</text>`);
+  for (const p of list) {
+    const [e, n, exact] = where(p); const x = Math.max(-R, Math.min(R, e * sc)), y = Math.max(-R, Math.min(R, -n * sc));
+    const col = exact ? COLORS[p.id % COLORS.length] : '#b06cff';
+    if (exact) g += `<line x1="0" y1="0" x2="${x}" y2="${y}" stroke="${col}" stroke-width="2" stroke-dasharray="4 4" opacity=".7"/><circle class="pulse" cx="${x}" cy="${y}" r="9" fill="${col}"/>`;
+    else g += `<circle cx="${x}" cy="${y}" r="16" fill="${col}" opacity=".13"/>`;
+    g += `<g class="rd" data-p="${p.id}"><circle cx="${x}" cy="${y}" r="${exact ? 10 : 8}" fill="${col}" stroke="#0d0a14" stroke-width="2"/>${exact ? `<text class="lbl" x="${x + 13}" y="${y + 4}">${p.nick} 💜</text>` : ''}<circle cx="${x}" cy="${y}" r="20" fill="transparent"/></g>`;
+  }
+  g += `<circle r="9" fill="#fff" stroke="#b06cff" stroke-width="3"/><text class="lbl" x="0" y="24" text-anchor="middle">você</text></svg>`;
+  return `<div class="radar">${g}</div><div class="legend"><span><i style="background:#b06cff"></i>aberto(a) a conhecer</span><span><i style="background:#ff6b8b"></i>deu esquema (pisca na cor de vocês)</span></div>
+  <p class="mini center">Antes do esquema, os pontos são aproximados (mudam um pouco a cada 3 s). Depois que dá esquema, o ponto fica preciso só para vocês dois.</p>`;
+}
+
+function render() {
+  const v = $('#view'); $('#nav').classList.toggle('hide', !['app'].includes(S.step));
+  $('#hdr').textContent = S.step === 'app' ? (S.ctx === 'festa' ? 'Festa da Vila · agora' : 'Praça XV · agora') : '';
+  if (S.step === 'cad') {
+    v.innerHTML = `<h1>Cadastro básico</h1><p class="sub">Só uma vez. Fica guardado. Fotos não: essas são sempre da hora.</p>
+    <div class="card"><label>Como quer ser chamado(a)</label><input id="nick" value="${S.nick}" placeholder="Apelido">
+    <label>Idade</label><input id="age" type="number" inputmode="numeric" value="${S.age}" placeholder="18+">
+    <label>Eu sou</label>${chips(['Homem', 'Mulher', 'Casal', 'Outro'], [S.who], 'who', false)}
+    <label>Topo</label>${chips(S.who === 'Casal' ? ['Conhecer casal', 'Conversar', 'Dançar'] : ['Conversar', 'Dançar', 'Ficar', 'Algo sério', 'Amizade'], S.want, 'want')}
+    <label>Quero conhecer</label>${chips(['Mulher', 'Homem', 'Casal'], S.seek, 'seek')}
+    ${S.who === 'Casal' ? `<div class="tip">💑 Casal só fica aberto quando <b>os dois</b> confirmam no próprio celular. <button class="chip ${S.partner ? 'sel' : ''}" id="partner" style="margin-top:8px">${S.partner ? '✓ Parceiro(a) confirmou' : 'Simular: parceiro(a) confirma'}</button></div>` : ''}
+    </div>
+    <button class="btn" id="go1">Continuar</button>
+    <p class="mini">No app de verdade: entra sem senha (rosto ou digital do celular). Idade e selfie verificadas para mandar esquema.</p>`;
+  }
+  if (S.step === 'photo') {
+    v.innerHTML = `<h1>Sua foto de hoje</h1><p class="sub">Só pela câmera, na hora. Assim reconhecem você no lugar, e ninguém usa foto antiga. Some no fim da noite.</p>
+    <div class="selfie" id="selfie">${S.photo ? `<img src="${S.photo}">` : '🤳'}</div>
+    <label class="btn ghost" style="text-align:center">📷 Tirar selfie agora<input id="cam" type="file" accept="image/*" capture="user" hidden></label>
+    <button class="btn" id="go2">${S.photo ? 'Continuar' : 'Pular (só no protótipo)'}</button>`;
+  }
+  if (S.step === 'signal') {
+    v.innerHTML = `<div class="place">📍 Você chegou: <b style="color:var(--tx)">Festa da Vila</b></div><h1>Qual é o seu sinal hoje?</h1>
+    <p class="sub">Todo mundo aqui escolhe um. Quem não quer nada simplesmente não aparece: o que você vê é só quem está aberto de verdade.</p>
+    ${[['y', 'Aberto(a) a conhecer', 'Apareço para quem combina comigo. Só chega quem eu também quis: os dois veem a foto e dizem sim.'], ['w', 'Só com meus amigos', 'Não apareço para ninguém. Vejo só minha galera.']]
+      .map(([k, t, d]) => `<div class="sig ${S.signal === k ? 'sel' : ''}" data-s="${k}"><div class="dot ${k}"></div><div><b>${t}</b><small>${d}</small></div></div>`).join('')}
+    <button class="btn" id="go3" ${S.signal ? '' : 'disabled'}>Entrar</button>`;
+  }
+  if (S.step === 'app') renderApp(v);
+  bind();
+}
+
+function renderApp(v) {
+  if (S.tab === 'here') {
+    const list = S.signal === 'w' ? [] : PEOPLE.filter(fits);
+    const open = PEOPLE.length;
+    const ctxBar = `<div class="ctx"><button class="chip ${S.ctx === 'festa' ? 'sel' : ''}" id="cFesta">🎉 Dentro: Festa da Vila</button><button class="chip ${S.ctx === 'rua' ? 'sel' : ''}" id="cRua">🌳 Na rua: Praça XV</button></div>`;
+    const seg = `<div class="seg"><button id="mList" class="${S.mode === 'list' ? 'sel' : ''}">☰ Lista</button><button id="mRadar" class="${S.mode === 'radar' ? 'sel' : ''}">◎ Radar</button></div>`;
+    const mt = PEOPLE.filter((p) => S.matches.includes(p.id));
+    const nearBox = mt.map((p) => { const [e, n] = where(p); return `<div class="near">💜 <b>${p.nick}</b> ${dirTxt(e, n)} · ${p.look}</div>`; }).join('');
+    if (S.mode === 'radar' && S.signal !== 'w') { v.innerHTML = ctxBar + seg + nearBox + radarSvg(list); return; }
+    v.innerHTML = ctxBar + seg + nearBox + `<div class="stat"><div><b>${open + HIDDEN}</b><small>pessoas aqui</small></div><div><b style="color:var(--on)">${open}</b><small>abertas a conhecer</small></div><div><b style="color:var(--acc)">${list.length}</b><small>combinam com você</small></div></div>
+    <p class="mini">Comprometido(a) ou fechado(a) não aparece. Quem você vê está disponível e quer conhecer alguém como você.</p>
+    ${S.signal === 'w' ? '<div class="card center">Você está em <b>Só com meus amigos</b>. Ninguém te vê e você não vê ninguém. <button class="btn ghost" id="chg">Mudar sinal</button></div>' : ''}
+    ${list.map((p) => `<div class="person" data-p="${p.id}">${av(p)}<div class="info"><b>${p.nick}</b> <span class="meta">· ${p.who}${p.couple ? '' : ', ' + p.age}</span><div>${sigTag(p)}${p.wants.map((w) => `<span class="tag">${w}</span>`).join('')}</div></div><div class="heart ${S.likes.has(p.id) ? 'on' : ''}">${S.matches.includes(p.id) ? '💜' : S.likes.has(p.id) ? '🤍' : '♡'}</div></div>`).join('')}`;
+  }
+  if (S.tab === 'esq') {
+    const m = PEOPLE.filter((p) => S.matches.includes(p.id)); const w = PEOPLE.filter((p) => S.likes.has(p.id) && !S.matches.includes(p.id));
+    v.innerHTML = `<h2>Deu esquema 💜</h2>${m.length ? m.map((p) => `<div class="person" data-m="${p.id}">${av(p)}<div class="info"><b>${p.nick}</b><div class="meta">${p.look}</div></div><div>›</div></div>`).join('') : '<p class="sub">Ainda nenhum. Marque interesse em quem você curtir: só aparece aqui se for dos dois.</p>'}
+    <h2>Esperando (só você sabe)</h2>${w.length ? w.map((p) => `<div class="person">${av(p)}<div class="info"><b>${p.nick}</b><div class="meta">Se ${pr(p, 'ela', 'ele', 'eles')} também marcar, vira esquema. Se não, ninguém fica sabendo.</div></div></div>`).join('') : '<p class="sub">Nada esperando.</p>'}`;
+  }
+  if (S.tab === 'gal') {
+    v.innerHTML = `<h2>Galera da noite</h2><div class="card"><b>Os de sempre</b><div class="meta" style="color:var(--t2)">Rafa (no lugar) · Nina (a caminho)</div>
+    <div class="tip">📍 Ponto: perto do bar, às 23h</div></div>
+    <h2>Amigo faz o esquema</h2><div class="card">${S.intro ? '<b>Rafa te apresentou para a Júlia.</b><div class="mini">"Ela é gente boa, curte conversar. Acho que vocês combinam." Ela aceitou conhecer você.</div><button class="btn green" id="introGo">Ver como chegar</button>'
+      : '<p class="sub" style="margin:0">Como na praça: um amigo pode te apresentar para alguém. Você nem precisa dar o primeiro passo.</p><button class="btn ghost" id="introSim">Simular: Rafa me apresenta</button>'}</div>
+    <button class="btn ghost" onclick="toast('No app: manda um link pelo WhatsApp e a galera entra sem instalar nada.')">Chamar alguém para a galera (link)</button>`;
+  }
+  if (S.tab === 'me') {
+    v.innerHTML = `<h2>Eu</h2><div class="card center"><div class="selfie" style="width:96px;height:96px;font-size:36px">${S.photo ? `<img src="${S.photo}">` : '🙂'}</div><b>${S.nick || 'Você'}</b><div class="mini">${S.who}${S.age ? ', ' + S.age : ''} · ${S.want.join(', ') || '—'}</div></div>
+    <div class="card"><b>Meu sinal agora</b><div class="mini">${{ y: '💜 Aberto(a) a conhecer', w: '⚪ Só com meus amigos' }[S.signal]}</div><button class="btn ghost" id="chg">Mudar sinal</button></div>
+    <div class="card"><b>Segurança</b><div class="mini">Bloquear e denunciar em 1 toque · ninguém vê sua distância exata · tudo some no fim da noite · botão "preciso de ajuda" chama a equipe do lugar.</div></div>
+    <button class="btn ghost" id="restart">Recomeçar protótipo</button>`;
+  }
+}
+
+function openPerson(id) {
+  const p = PEOPLE.find((x) => x.id === id); const liked = S.likes.has(id);
+  $('#sheetIn').innerHTML = `<div class="center">${av(p, true)}<h2 style="margin-top:4px">${p.nick}</h2><div class="mini">${p.who}${p.couple ? '' : ', ' + p.age} · procura ${p.seek.join(' ou ').toLowerCase()}</div><div style="margin:8px 0">${sigTag(p)}${p.wants.map((w) => `<span class="tag">${w}</span>`).join('')}</div></div>
+  <div class="tip">💜 <b>Como funciona:</b> marque interesse em segredo. Se ${pr(p, 'ela', 'ele', 'eles')} também marcar você, deu esquema e os dois ficam sabendo. Se não, nada acontece e ninguém fica sabendo. Ninguém chega sem os dois terem visto a foto e dito sim.</div>
+  ${S.matches.includes(id) ? '<button class="btn green" id="seeMatch">Deu esquema! Ver como chegar</button>' : liked ? '<button class="btn ghost" disabled>Interesse marcado (em segredo)</button>' : '<button class="btn" id="like">💜 Marcar interesse (em segredo)</button>'}
+  <div class="row"><button class="btn ghost" id="block">Bloquear</button><button class="btn ghost" id="close">Fechar</button></div>`;
+  $('#sheet').classList.add('open');
+  const like = $('#like'); if (like) like.onclick = () => {
+    S.likes.add(id); close(); render();
+    if (p.back) setTimeout(() => { S.matches.push(id); render(); showMatch(id); }, 1800);
+    else toast('Interesse marcado. Só você sabe. Se for dos dois, avisamos.');
+  };
+  const sm = $('#seeMatch'); if (sm) sm.onclick = () => showMatch(id);
+  $('#close').onclick = close; $('#block').onclick = () => { close(); toast(p.nick + ' bloqueado(a). Não vê mais você.'); };
+}
+
+function showMatch(id) {
+  const p = PEOPLE.find((x) => x.id === id); const color = COLORS[id % COLORS.length];
+  const ice = (ICE[p.wants[0]] || ICE.Conversar).map((t) => t.replace('{me}', S.nick || 'você'));
+  $('#sheetIn').className = 'in match';
+  $('#sheetIn').innerHTML = `<div class="center"><div style="font-size:15px;color:#e5d2ff">Deu esquema 💜</div><h1>Você e ${p.nick}</h1>
+  <p class="sub" style="margin:4px 0">${pr(p, 'Ela sabe', 'Ele sabe', 'Eles sabem')} que você vai chegar. Os dois querem.</p>
+  <div class="color" style="background:${color};color:${color}"></div><div class="mini">A cor de vocês: os dois veem a mesma na tela. Mostre o celular para se reconhecer.</div></div>
+  <div class="tip">👀 <b>Onde:</b> ${p.look}</div>
+  <div class="tip">💬 <b>Para quebrar o gelo:</b><br>${ice.join('<br>')}</div>
+  <button class="btn green" id="going">Estou indo</button>
+  <div class="row"><button class="btn ghost" id="come">Vem você (fico onde estou)</button></div>
+  <div class="row"><button class="btn ghost" id="nope">Desisti (sem aviso chato)</button></div>`;
+  $('#sheet').classList.add('open');
+  $('#going').onclick = () => { S.going[id] = Date.now(); S.mode = 'radar'; S.tab = 'here'; close(); render(); toast(p.nick + ' recebeu: "está indo até você". Boa! 💜'); };
+  $('#come').onclick = () => { S.going[id] = Date.now(); S.mode = 'radar'; S.tab = 'here'; close(); render(); toast('Pedimos para ' + p.nick + ' vir até você. Fique onde está.'); };
+  $('#nope').onclick = () => { close(); toast('Tudo bem. ' + p.nick + ' só vê que o esquema terminou.'); };
+}
+function close() { $('#sheet').classList.remove('open'); $('#sheetIn').className = 'in'; }
+
+function bind() {
+  document.querySelectorAll('.chip[data-k]').forEach((b) => b.onclick = () => {
+    const k = b.dataset.k, val = b.dataset.v;
+    if (b.dataset.m === '1') { const a = S[k]; const i = a.indexOf(val); i >= 0 ? a.splice(i, 1) : a.push(val); }
+    else { S[k] = val; if (k === 'who') S.want = []; }
+    S.nick = $('#nick')?.value ?? S.nick; S.age = $('#age')?.value ?? S.age; render();
+  });
+  const pt = $('#partner'); if (pt) pt.onclick = () => { S.partner = !S.partner; S.nick = $('#nick').value; S.age = $('#age').value; render(); };
+  const g1 = $('#go1'); if (g1) g1.onclick = () => {
+    S.nick = $('#nick').value.trim(); S.age = $('#age').value;
+    if (!S.nick) return toast('Escolha um apelido.');
+    if (!(+S.age >= 18)) return toast('Só para maiores de 18.');
+    if (!S.who) return toast('Escolha: homem, mulher, casal ou outro.');
+    if (S.who === 'Casal' && !S.partner) return toast('O casal só abre com a confirmação dos dois.');
+    S.step = 'photo'; render();
+  };
+  const cam = $('#cam'); if (cam) cam.onchange = () => { const f = cam.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { S.photo = r.result; render(); }; r.readAsDataURL(f); };
+  const g2 = $('#go2'); if (g2) g2.onclick = () => { S.step = 'signal'; render(); };
+  document.querySelectorAll('.sig').forEach((b) => b.onclick = () => { S.signal = b.dataset.s; render(); });
+  const g3 = $('#go3'); if (g3) g3.onclick = () => { S.step = 'app'; S.tab = 'here'; render(); toast('Você entrou. Quem combina com você aparece aqui.'); };
+  const ml = $('#mList'); if (ml) ml.onclick = () => { S.mode = 'list'; render(); };
+  const mr = $('#mRadar'); if (mr) mr.onclick = () => { S.mode = 'radar'; render(); };
+  const cf = $('#cFesta'); if (cf) cf.onclick = () => { S.ctx = 'festa'; S.mode = 'list'; render(); toast('Dentro de um lugar: abre na lista.'); };
+  const cr = $('#cRua'); if (cr) cr.onclick = () => { S.ctx = 'rua'; S.mode = 'radar'; render(); toast('Na rua: abre no radar.'); };
+  document.querySelectorAll('.rd').forEach((b) => b.onclick = () => openPerson(+b.dataset.p));
+  document.querySelectorAll('.person[data-p]').forEach((b) => b.onclick = () => openPerson(+b.dataset.p));
+  document.querySelectorAll('.person[data-m]').forEach((b) => b.onclick = () => showMatch(+b.dataset.m));
+  const chg = $('#chg'); if (chg) chg.onclick = () => { S.step = 'signal'; render(); };
+  const rs = $('#restart'); if (rs) rs.onclick = () => location.reload();
+  const is = $('#introSim'); if (is) is.onclick = () => { S.intro = true; render(); };
+  const ig = $('#introGo'); if (ig) ig.onclick = () => { if (!S.matches.includes(6)) S.matches.push(6); showMatch(6); };
+}
+document.querySelectorAll('nav button').forEach((b) => b.onclick = () => {
+  S.tab = b.dataset.t; document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('sel', x === b)); render(); window.scrollTo(0, 0);
+});
+$('#sheet').onclick = (e) => { if (e.target.id === 'sheet') close(); };
+render();
+setInterval(() => { if (S.step === 'app' && S.tab === 'here' && !$('#sheet').classList.contains('open')) render(); }, 3000);
+</script>
+</body>
+</html>

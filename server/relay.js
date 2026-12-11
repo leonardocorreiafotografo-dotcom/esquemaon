@@ -19,6 +19,13 @@
  *   POST /v1/radar/on?p&t  corpo JSON {x,y,acc,nick,thumb,adult}: entra no radar local (só memória, 3 min)
  *   POST /v1/radar/off?p&t  sai do radar
  *   GET  /v1/radar/near?p&t&x&y  quem está a até 100 m (ponto borrado; nome e foto só para quem está ON)
+ *        versão por link: o corpo do /on leva sg={w,a,tp,sk,rc} (quem sou, idade, o que topo, quem quero, como me
+ *        reconhecer). Só aparece quem combina dos dois lados; quem deu esquema se vê no ponto exato (m=1).
+ *   POST /v1/radar/like?p&t&to    interesse em segredo (só o servidor sabe); se for dos dois, avisa os dois
+ *   POST /v1/radar/unlike?p&t&to  tira o interesse (e desfaz o esquema)
+ *   POST /v1/radar/act?p&t&to&a=going|come|here|bye   recado entre quem deu esquema
+ *   POST /v1/radar/block?p&t&to   bloqueia: um some para o outro
+ *   GET  /v1/radar/mine?p&t       meus interesses e meus esquemas da noite
  *   GET  /app/             o PWA (instalável): index.html, manifest, sw.js
  *   GET  /health
  * Lugares, ondas e pedidos ficam em STATE_DIRECTORY/places.json (nunca pessoas nem mensagens).
@@ -29,12 +36,15 @@ const fs = require('fs');
 const path = require('path');
 const { createPlaces } = require('./places.js');
 const { createRadar } = require('./radar.js');
+const { createEsquema } = require('./esquema.js');
 const { panels: makePanels } = require('./panels.js');
 
 const places = createPlaces({ dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null, adminKey: process.env.ADMIN_KEY || null });
-const radar = createRadar();
+// Esquema (versão por link): o aviso vai pelo mesmo fluxo de eventos, como JSON em base64 (o app Android ignora).
+const esquema = createEsquema({ notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')) });
+const radar = createRadar({ rel: esquema });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
-const STATIC = { 'index.html': 'text/html; charset=utf-8', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
+const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
 const PLACE_ID = /^[0-9a-f]{12}$/;
 
 const PORT = parseInt(process.env.PORT || '8787', 10);
@@ -188,7 +198,7 @@ const server = http.createServer((req, res) => {
     if (!Object.prototype.hasOwnProperty.call(STATIC, name)) return bad(res, 404, 'nao');
     fs.readFile(path.join(PWA_DIR, name), (err, buf) => {
       if (err) return bad(res, 404, 'nao');
-      res.writeHead(200, { 'content-type': STATIC[name], 'cache-control': name === 'sw.js' || name === 'index.html' ? 'no-cache' : 'public, max-age=86400', 'x-content-type-options': 'nosniff' });
+      res.writeHead(200, { 'content-type': STATIC[name], 'cache-control': name === 'sw.js' || name.endsWith('.html') ? 'no-cache' : 'public, max-age=86400', 'x-content-type-options': 'nosniff' });
       res.end(buf);
     });
     return;
@@ -204,6 +214,18 @@ const server = http.createServer((req, res) => {
       return l ? json(res, 200, l) : bad(res, 400, 'parametros');
     }
     if (req.method === 'POST' && u.pathname === '/v1/radar/off') { res.writeHead(radar.off(p)); return res.end(); }
+    if (req.method === 'GET' && u.pathname === '/v1/radar/mine') return json(res, 200, esquema.mine(p));
+    if (req.method === 'POST' && ['/v1/radar/like', '/v1/radar/unlike', '/v1/radar/act', '/v1/radar/block'].includes(u.pathname)) {
+      const to = u.searchParams.get('to') || '';
+      if (!PSEUDO.test(to)) return bad(res, 400, 'parametros');
+      if (u.pathname === '/v1/radar/like') {
+        const r = esquema.like(p, to, radar.sees(p, to));
+        return r.code === 200 ? json(res, 200, { match: r.match }) : bad(res, r.code, 'nao');
+      }
+      if (u.pathname === '/v1/radar/unlike') { esquema.unlike(p, to); res.writeHead(204); return res.end(); }
+      if (u.pathname === '/v1/radar/act') { res.writeHead(esquema.act(p, to, u.searchParams.get('a'))); return res.end(); }
+      res.writeHead(esquema.block(p, to)); return res.end();
+    }
     if (req.method === 'POST' && u.pathname === '/v1/radar/on') {
       const chunks = []; let n = 0; let dead = false;
       req.on('data', (c) => { n += c.length; if (n > MAX_BODY) { dead = true; bad(res, 413, 'grande'); req.destroy(); } else chunks.push(c); });
@@ -287,7 +309,7 @@ setInterval(() => {                                // bate-coração e limpeza
   for (const [p, o] of owners) if (now - o.at > OWNER_TTL_MS) owners.delete(p);
   for (const [p, r] of rate) if (now - r.t > RATE_WINDOW_MS) rate.delete(p);
   for (const [k, r] of ipRate) if (now - r.t > 60_000) ipRate.delete(k);
-  places.tick(); radar.tick();
+  places.tick(); radar.tick(); esquema.tick();
 }, 20_000).unref();
 
 panels = makePanels({ places, json, bad, ipLimited });
@@ -296,4 +318,4 @@ if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`relay ouvindo em ${HOST}:${PORT}`));
 }
 process.on('SIGTERM', () => { places.save(); process.exit(0); });
-module.exports = { server, stats, places, radar, topics };
+module.exports = { server, stats, places, radar, topics, esquema };

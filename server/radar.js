@@ -25,8 +25,26 @@ function meters(aLat, aLng, bLat, bLng) {
 const move = (lat, lng, north, east) => [lat + north / 111320, lng + east / (111320 * Math.cos((lat * Math.PI) / 180))];
 const offset = (aLat, aLng, bLat, bLng) => [((bLng - aLng) * 111320 * Math.cos(((aLat + bLat) / 2) * Math.PI / 180)), (bLat - aLat) * 111320];
 
+// Perfil da versão por link ("sinal"): quem eu sou, o que topo, quem quero conhecer, e como me reconhecer hoje.
+const WHO = new Set(['h', 'm', 'c', 'o']);
+const WANTS = new Set(['cv', 'dc', 'fc', 'sr', 'am', 'cs']);   // conversar, dançar, ficar, algo sério, amizade, conhecer casal
+function profile(o) {
+  if (o == null) return null;
+  if (typeof o !== 'object') return undefined;
+  const w = String(o.w || ''); const a = Math.floor(Number(o.a));
+  if (!WHO.has(w) || !(a >= 18 && a <= 99)) return undefined;
+  const tp = [...new Set((Array.isArray(o.tp) ? o.tp : []).map(String).filter((x) => WANTS.has(x)))].slice(0, 6);
+  const sk = [...new Set((Array.isArray(o.sk) ? o.sk : []).map(String).filter((x) => WHO.has(x)))].slice(0, 4);
+  if (!sk.length) return undefined;
+  const rc = String(o.rc || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 40);
+  return { w, a, tp, sk, rc };
+}
+/** Os dois combinam: cada um é o que o outro quer conhecer. */
+const fits = (x, y) => x.sk.includes(y.w) && y.sk.includes(x.w);
+
 function createRadar(opts = {}) {
   const now = opts.now || (() => Date.now());
+  const rel = opts.rel || { matched: () => false, blocked: () => false };
   const ppl = new Map();       // apelido -> { lat, lng, at, nick, thumb, fn, fe, seed }
 
   function clean(s, n) { return String(s || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, n); }
@@ -46,13 +64,15 @@ function createRadar(opts = {}) {
     if (o.adult !== true) return 403;                                      // só maiores de 18
     const pl = o.pl == null ? null : String(o.pl);
     if (pl !== null && !/^[0-9a-f]{12}$/.test(pl)) return 400;
+    const sg = profile(o.sg); if (sg === undefined) return 400;
+    if (sg && !vis) return 400;                                            // na versão por link, quem aparece aparece com foto
     let e = ppl.get(p);
     if (!e) {
       if (ppl.size >= MAX_PEOPLE) return 503;
       e = { fn: (rnd() * 2 - 1) * FIXED_M, fe: (rnd() * 2 - 1) * FIXED_M, seed: crypto.randomBytes(8).toString('hex') };
       ppl.set(p, e);
     }
-    Object.assign(e, { lat, lng, at: now(), nick, thumb, pl, vis, r, pub: pl === null ? true : o.pub !== false });
+    Object.assign(e, { lat, lng, at: now(), nick, thumb, pl, vis, r, sg, pub: pl === null ? true : o.pub !== false });
     return 204;
   }
   function off(p) { ppl.delete(p); return 204; }
@@ -71,15 +91,23 @@ function createRadar(opts = {}) {
     for (const [q, e] of ppl) {
       if (t - e.at > TTL_MS) { ppl.delete(q); continue; }
       if (q === p) continue;
+      if (rel.blocked(p, q)) continue;
       const mine = me && t - me.at <= TTL_MS ? me : null;
+      // versão por link: só aparece quem combina dos dois lados; quem não tem perfil de sinal não vê nem é visto por quem tem
+      if (mine && mine.sg && !(e.sg && fits(mine.sg, e.sg))) continue;
+      if (e.sg && !(mine && mine.sg)) continue;
+      const esq = !!(mine && rel.matched(p, q));
       const same = !!(mine && e.pl && mine.pl === e.pl);                   // os dois dentro do mesmo lugar: todos se veem
       // fora de um lugar, só dentro do menor alcance entre os dois (quem não está ON vê pontos a até 50 m)
       const lim = same ? VIEW_M : Math.min(mine ? mine.r : 50, e.r);
       if (meters(lat, lng, e.lat, e.lng) > lim) continue;
       // privado dentro de um lugar: só quem está no mesmo lugar vê
       if (e.pl && e.pub === false && !(me && t - me.at <= TTL_MS && me.pl === e.pl)) continue;
-      const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
+      // deu esquema: os dois se veem no ponto exato; para todo o resto, o ponto borrado
+      const [bl, bo] = esq ? [e.lat, e.lng] : blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
       const o = { id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0 };
+      if (esq) o.m = 1;
+      if (e.sg && mine && mine.sg) { o.w = e.sg.w; o.a = e.sg.a; o.tp = e.sg.tp; o.sk = e.sg.sk; if (esq) o.rc = e.sg.rc; }   // a roupa, só depois do esquema
       // quem vê é visto: foto e nome só entre quem aparece com foto (ou está no mesmo lugar)
       if (same || (mine && mine.vis && e.vis)) { o.nick = e.nick; o.th = e.thumb; o.ph = 1; } else o.ph = 0;
       out.push(o);
@@ -88,7 +116,12 @@ function createRadar(opts = {}) {
   }
   function tick() { const t = now(); for (const [q, e] of ppl) if (t - e.at > TTL_MS) ppl.delete(q); }
   function count() { return ppl.size; }
-  return { on, off, near, tick, count, _ppl: ppl, _blurred: blurred };
+  /** Está no radar agora (para só aceitar interesse em quem existe e combina). */
+  function sees(p, q) {
+    const t = now(); const a = ppl.get(p), b = ppl.get(q);
+    return !!(a && b && t - a.at <= TTL_MS && t - b.at <= TTL_MS && a.sg && b.sg && fits(a.sg, b.sg) && meters(a.lat, a.lng, b.lat, b.lng) <= 2 * VIEW_M);
+  }
+  return { on, off, near, tick, count, sees, _ppl: ppl, _blurred: blurred };
 }
 
 module.exports = { createRadar, VIEW_M, HOP_M, FIXED_M };
