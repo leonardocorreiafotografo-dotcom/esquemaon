@@ -281,7 +281,10 @@ internal fun LocalRadar(
     var pan by remember { mutableStateOf(Offset.Zero) }                 // quanto o mapa foi arrastado (metros), no máximo 100 m de mim
     val ppmRef = remember { floatArrayOf(1f) }
     val base = Places.loc ?: (-27.5954 to -48.5480)
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "p")
+    // o pulso só roda se existe lugar "quente"; parado, o radar não é redesenhado a cada quadro (deixava o toque dos botões lento)
+    val anyHot = Places.view.any { it.lvl == 2 && it.total >= Geo.HOT_MIN }
+    val pulse by (if (anyHot) rememberInfiniteTransition(label = "pulse").animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing), RepeatMode.Restart), label = "p")
+                  else remember { mutableStateOf(0f) })
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); nowMs = System.currentTimeMillis() } }
     // entrou num lugar: o zoom vem automático para perto
