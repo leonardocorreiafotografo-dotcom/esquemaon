@@ -182,4 +182,42 @@ T += 13 * 3600_000; esq.tick();
 assert.strictEqual(esq.like('f0000000', 'ffffffff', true).code, 200);     // noite nova
 assert.deepStrictEqual(esq.mine('1eo00000'), { likes: [], par: [], matches: [] });
 
+// ================================================================ dentro e fora de um lugar
+['1eo00000', 'ca000000', 'b1a00000', 'd0000000', 'a0000000'].forEach((p) => r.off(p));
+const PL = 'aaaaaaaaaaaa', PL2 = 'bbbbbbbbbbbb';
+const at = (p, n, e, sg, pl, pub, vis = true) => { const [x, y] = mv(n, e); return r.on(p, { x, y, acc: 10, nick: p.slice(0, 3), thumb: vis ? JPG : '', adult: true, r: 100, sg: vis ? sg : undefined, vis, pl, pub }); };
+const H1 = { w: 'h', a: 30, tp: ['cv'], sk: ['m'] }, M1 = { w: 'm', a: 28, tp: ['cv'], sk: ['h'] };
+// dentro (padrão: só dentro) x fora
+assert.strictEqual(at('d1000000', 0, 0, H1, PL), 204);
+assert.strictEqual(at('d2000000', 5, 5, M1, PL), 204);
+assert.strictEqual(at('f1000000', 40, 0, M1, null), 204);
+assert.deepStrictEqual(ids(near('d1000000')), ['d2000000']);                  // dentro vê dentro, não vê fora
+assert.deepStrictEqual(ids(near('f1000000', 40, 0)), []);                     // fora não vê quem está só dentro
+assert.strictEqual(near('d2000000', 5, 5).find((o) => o.id === 'd1000000').pl, PL);
+assert.ok(!r.sees('f1000000', 'd1000000') && !r.sees('d1000000', 'f1000000'));   // e nem dá para curtir
+// dentro liga "ver e ser visto por quem está fora"
+assert.strictEqual(at('d1000000', 0, 0, H1, PL, true), 204);
+assert.deepStrictEqual(ids(near('d1000000')), ['d2000000', 'f1000000']);
+assert.deepStrictEqual(ids(near('f1000000', 40, 0)), ['d1000000']);           // fora vê só quem ligou
+assert.ok(r.sees('f1000000', 'd1000000'));
+// outro lugar: os dois precisam ter ligado
+assert.strictEqual(at('f1000000', 40, 0, M1, PL2), 204);
+assert.deepStrictEqual(ids(near('d1000000')), ['d2000000']);
+assert.strictEqual(at('f1000000', 40, 0, M1, PL2, true), 204);
+assert.deepStrictEqual(ids(near('d1000000')), ['d2000000', 'f1000000']);
+// invisível dentro (só dentro): ponto só para quem está dentro
+assert.strictEqual(at('i1000000', 3, 3, null, PL, false, false), 204);
+assert.ok(near('d2000000', 5, 5).some((o) => o.id === 'i1000000' && !o.ph));
+assert.strictEqual(at('f2000000', 50, 0, H1, null), 204);
+assert.ok(!near('f2000000', 50, 0).some((o) => o.id === 'i1000000'));
+assert.ok(!near('i1000000', 3, 3).some((o) => o.id === 'f2000000'));          // e não vê os de fora
+assert.ok(near('i1000000', 3, 3).some((o) => o.id === 'd2000000'));
+// esquema feito continua se vendo mesmo com um entrando num lugar
+assert.strictEqual(at('f1000000', 40, 0, M1, null), 204);
+assert.ok(esq.like('d1000000', 'f1000000', true).code === 200 && esq.like('f1000000', 'd1000000', true).match);
+assert.strictEqual(at('d1000000', 0, 0, H1, PL), 204);                        // desligou: só dentro
+assert.strictEqual(near('d1000000').find((o) => o.id === 'f1000000').m, 1);   // o esquema continua
+assert.strictEqual(near('f1000000', 40, 0).find((o) => o.id === 'd1000000').m, 1);
+['d1000000', 'd2000000', 'f1000000', 'f2000000', 'i1000000'].forEach((p) => r.off(p));
+
 console.log('esquema e casal: todos os testes passaram');
