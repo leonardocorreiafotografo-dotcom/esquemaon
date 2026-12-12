@@ -154,13 +154,20 @@ function createAccounts(opts = {}) {
     return { code: 200, id: r.id };
   }
 
-  function approveClaim(cid) {
+  /** O dono do app aprova o pedido. Com [grant] = { plan, days }, libera o local com 100% de desconto (plano pago por ele, sem cobrança). */
+  function approveClaim(cid, grant) {
     const c = claims.find((x) => x.cid === cid && x.st === 'novo'); if (!c) return null;
     const pl = places.get(c.id); if (!pl) return null;
+    let gp = null;
+    if (grant) {                                                     // confere antes de mexer em qualquer coisa
+      const pid = grant.plan || (subs.get(pl.id) || {}).want || DEFAULT_PLAN; gp = plan(pid);
+      if (!gp || (gp.unica && !pl.ev)) return { code: 400 };
+    }
     pl.acct = c.uid; pl.k = 'v'; pl.fx = true; pl.at = now(); c.st = 'aprovado'; dirty = true; places.touch();
     const cp = [...coupons.values()].find((x) => x.used && x.pend === pl.id);   // cupom resgatado antes da aprovação: o plano já vale
     if (cp) { markPaid(pl.id, cp.plan || (subs.get(pl.id) || {}).want || DEFAULT_PLAN, cp.days); cp.pend = null; }
-    return { id: pl.id };
+    if (gp && !cp) { markPaid(pl.id, gp.id, Math.max(1, Math.min(366, parseInt(grant.days, 10) || 30))); const s = subs.get(pl.id); if (s) s.free = 1; dirty = true; }
+    return { id: pl.id, ...(gp ? { free: 1 } : {}) };
   }
   function rejectClaim(cid) { const c = claims.find((x) => x.cid === cid && x.st === 'novo'); if (!c) return false; c.st = 'recusado'; dirty = true; return true; }
 
@@ -336,7 +343,7 @@ function createAccounts(opts = {}) {
       claims: claims.slice(-100).reverse().map((c) => ({ ...c, email: email(c.uid), user: (users.get(c.uid) || {}).user })),
       pagar: [...subs.entries()].filter(([, s]) => s.want).map(([id, s]) => ({ id, n: (places.get(id) || {}).n, want: s.want, user: (users.get([...places.all()].find((p) => p.id === id)?.acct) || {}).user })),
       logos: [...brand.entries()].filter(([, b]) => b.logo && !b.ok).map(([id, b]) => ({ id, n: (places.get(id) || {}).n, mime: b.mime, img: `data:${b.mime};base64,${b.logo}` })),
-      ativos: [...subs.entries()].filter(([, s]) => s.until).map(([id, s]) => ({ id, n: (places.get(id) || {}).n, plan: s.plan, until: s.until })),
+      ativos: [...subs.entries()].filter(([, s]) => s.until).map(([id, s]) => ({ id, n: (places.get(id) || {}).n, plan: s.plan, until: s.until, free: s.free ? 1 : 0 })),
     };
   }
 
