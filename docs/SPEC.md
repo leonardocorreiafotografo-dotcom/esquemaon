@@ -60,6 +60,12 @@ convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido 
   grupo passa para o membro mais antigo; se não sobra ninguém, o grupo acaba.
 - Até 3 grupos por criador, 30 membros. Tudo em memória; some 12 h depois do horário.
 
+## Faixas de idade
+
+Você informa a idade exata; ela fica só no servidor e **nunca sai**. Os outros veem só a faixa:
+**18–24 · 25–29 · 30–34 · 35–44 · 45–54 · 55+**. Faixas de 5 anos onde a diferença pesa mais (jovem adulto, início de
+carreira e de relação) e de 10 anos depois; sempre com bastante gente em cada faixa, o que também protege a identidade.
+
 ## Em esquema: só você e a pessoa no mapa
 
 Enquanto há um esquema em andamento, todo o resto do radar vira **ponto** (sem foto, sem nome); só você e a pessoa do esquema

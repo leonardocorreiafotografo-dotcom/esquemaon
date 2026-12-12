@@ -35,6 +35,11 @@ server.listen(0, '127.0.0.1', async () => {
 
     // Esquematizadora aparece para os outros, com a marca, sem dados e sem poder ser chamada
     const vb = (await near('T', 20, 10)).j.find((o) => o.id === U.A[0]);
+    {   // a idade exata nunca sai: só a faixa
+      const { ageBand } = require('./radar.js');
+      assert.deepStrictEqual([17, 18, 24, 25, 29, 30, 34, 35, 44, 45, 54, 55, 99].map(ageBand), ['', '18–24', '18–24', '25–29', '25–29', '30–34', '30–34', '35–44', '35–44', '45–54', '45–54', '55+', '55+']);
+      const vt = (await near('T', 20, 10)).j.find((o) => o.id === U.B[0]); assert.strictEqual(vt.a, '25–29');   // Bia tem 27
+    }
     assert.ok(vb && vb.ex === 1 && vb.th && !vb.nick && !vb.w && !vb.a && !vb.tp);
     assert.strictEqual((await call('T', 'POST', `/v1/radar/like?to=${U.A[0]}&m=10`)).code, 400);
     assert.strictEqual((await call('T', 'GET', `/v1/radar/pics?to=${U.A[0]}`)).code, 403);
