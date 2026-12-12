@@ -66,16 +66,18 @@ O app abre o endereço `https://srv2189090.hstgr.cloud/app/` dentro de um WebVie
 próxima abertura, como no navegador. Tem GPS (permissão do Android), câmera (prova de rosto), avisos nativos e abre os links de
 convite (`/app/...#grupo=` etc.) dentro do app. A versão nativa antiga continua no APK, sem ser a porta de entrada.
 
-## Tela apagada e segundo plano
+## Visibilidade, tela apagada e segundo plano
 
-- **Navegador (link / PWA):** o celular congela a página com a tela apagada. Ao apagar, o app avisa o servidor (`POST /v1/radar/bg`):
-  a pessoa fica **visível por até 10 min** no último lugar e **ativa por até 30 min** (esquema, interesses e avisos valem);
-  depois sai do radar. Os chamados chegam por **notificação (Web Push)**, com conteúdo cifrado que leva só o tipo do aviso; o texto
-  é montado no aparelho. Ao voltar ao app, tudo se normaliza e ela(e) volta a ser visível.
-- **App Android:** um serviço (aviso fixo discreto) mantém o GPS e a página rodando com a tela apagada, também por no máximo
-  **30 min**, com visibilidade de no máximo **10 min** (regra do servidor). Depois o serviço e a página param e um aviso diz
-  "Radar pausado: abra o app para voltar".
-- A visibilidade é limitada de propósito: ninguém fica sendo visto sem estar interagindo.
+- **Visível** (com nome e foto, como "Aberto(a)") só enquanto a pessoa **interage com o app e o GPS manda a localização**, e por até
+  **30 min depois da última interação** (tela apagada ou app inativo).
+- Passou disso e o GPS ainda manda posição: vira **ponto invisível**, com as regras do botão Invisível (os outros veem só um ponto sem
+  nome e sem foto, e ela(e) vê só pontos). Voltar ao app normaliza na hora (e avisa "Você ficou invisível por inatividade").
+- **Navegador (link / PWA):** o celular congela a página com a tela apagada; sem GPS chegando a pessoa **some do mapa em 3 min**, mas
+  segue **ativa** (esquema, interesses e avisos valem) até 2 h. Ao apagar a tela o app avisa o servidor (`POST /v1/radar/bg`).
+  Os chamados chegam por **notificação (Web Push)**, com conteúdo cifrado que leva só o tipo do aviso; o texto é montado no aparelho.
+- **App Android:** um serviço (aviso fixo discreto) mantém o GPS e a página rodando com a tela apagada: visível até 30 min depois da
+  última interação, depois ponto invisível; **teto de 2 h** sem uso, quando serviço e página param ("Radar pausado: abra o app").
+- O limite existe para ninguém ficar sendo visto sem estar interagindo.
 
 ## Links para divulgar e convidar
 

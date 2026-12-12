@@ -23,8 +23,8 @@ import androidx.core.app.NotificationCompat
 
 /**
  * Mantém o processo vivo e o GPS ligado com a tela apagada (aviso fixo e discreto), para o radar, os chamados e as
- * atualizações continuarem. Limite de 30 min com a tela apagada: depois disso o serviço para sozinho e é preciso abrir o app
- * de novo (a página também para antes, e o servidor tira a pessoa do radar). A visibilidade tem limite ainda menor, no servidor.
+ * atualizações continuarem. Visível por até 30 min depois da última interação (regra do servidor, com o GPS mandando posição); depois vira ponto invisível.
+ * Teto de 2 h com a tela apagada: o serviço para sozinho e é preciso abrir o app de novo.
  */
 class WebService : Service() {
     private var lm: LocationManager? = null
@@ -38,7 +38,7 @@ class WebService : Service() {
     private val check = object : Runnable {
         override fun run() {
             val since = WebHolder.hiddenSince
-            if (since > 0 && System.currentTimeMillis() - since > LIMIT_MS) { stopSelf(); return }   // passou de 30 min com a tela apagada
+            if (since > 0 && System.currentTimeMillis() - since > LIMIT_MS) { stopSelf(); return }   // passou de 2 h com a tela apagada
             h.postDelayed(this, 30_000)
         }
     }
@@ -83,7 +83,7 @@ class WebService : Service() {
     companion object {
         const val CH = "lugar"
         const val ACTION_STOP = "stop"
-        const val LIMIT_MS = 31 * 60_000L
+        const val LIMIT_MS = 121 * 60_000L
         fun start(c: Context) {
             val i = Intent(c, WebService::class.java)
             try { if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i) else c.startService(i) } catch (_: Exception) { }

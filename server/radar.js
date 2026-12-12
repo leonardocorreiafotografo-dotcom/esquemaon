@@ -7,10 +7,12 @@
 const crypto = require('crypto');
 
 const TTL_MS = 3 * 60_000;
-// Tela apagada / app em segundo plano: a pessoa continua no radar (no último lugar) por pouco tempo e só então some;
-// continua "viva" (esquema, interesses, avisos) até BG_LIFE_MS. Quem volta ao app (ou renova sem bg) volta ao normal.
-const BG_VISIBLE_MS = 10 * 60_000;     // quanto tempo VISÍVEL depois que a tela apagou (para não ficar gente vista sem interagir)
-const BG_LIFE_MS = 30 * 60_000;        // até quando ainda vale como "ativa" (depois disso sai do radar de vez)
+// Visibilidade: só enquanto a posição (GPS) continua chegando (TTL_MS) e a pessoa interagiu com o app há menos de BG_VISIBLE_MS.
+// Passou disso (tela apagada / inativa) e o GPS ainda manda posição: vira "invisível" (ponto sem nome e sem foto, como o botão
+// Invisível). Sem GPS (navegador com a tela apagada) a posição vence em TTL_MS e a pessoa some do mapa; segue ativa (esquema,
+// interesses e avisos) até BG_LIFE_MS. Voltar ao app (renovar sem bg) normaliza tudo na hora.
+const BG_VISIBLE_MS = 30 * 60_000;     // quanto tempo VISÍVEL depois da última interação (tela apagada)
+const BG_LIFE_MS = 2 * 3600_000;       // teto de vida em segundo plano (ponto invisível e avisos); depois sai de vez
 const VIEW_M = 100;
 const HOP_M = 20;
 const FIXED_M = 35;
@@ -107,7 +109,8 @@ function createRadar(opts = {}) {
       ppl.set(p, e);
     }
     if (o.bg === true) { if (e.bg && now() - e.bg > BG_LIFE_MS) return 410; if (!e.bg) e.bg = now(); } else e.bg = 0;   // renovou com o app aberto: volta ao normal (410: passou de 30 min em segundo plano)
-    Object.assign(e, { lat, lng, at: now(), nick, thumb, pl, vis, r, sg, pub: pl === null ? true : sg ? o.pub === true : o.pub !== false });
+    const idle = o.bg === true && now() - e.bg > BG_VISIBLE_MS;            // inativo há mais de 30 min: vira ponto invisível (regras do botão Invisível)
+    Object.assign(e, { lat, lng, at: now(), nick: idle ? 'x' : nick, thumb: idle ? '' : thumb, pl, vis: idle ? false : vis, r, sg: idle ? null : sg, pub: pl === null ? true : (!idle && sg) ? o.pub === true : o.pub !== false });
     return 204;
   }
   function off(p) { ppl.delete(p); return 204; }
@@ -121,7 +124,7 @@ function createRadar(opts = {}) {
 
   /** Quem está a até 100 m de ([lat],[lng]). Só quem está ON recebe nome e foto. */
   // ----- versão por link: "entidades" (uma pessoa, ou um casal com os dois ON)
-  const fresh = (e, t) => !!e && (e.bg ? t - e.bg <= BG_VISIBLE_MS : t - e.at <= TTL_MS);
+  const fresh = (e, t) => !!e && t - e.at <= TTL_MS;                      // a posição precisa continuar chegando
   const dead = (e, t) => (e.bg ? t - e.bg > BG_LIFE_MS : t - e.at > TTL_MS);
   function entities(t) {
     const out = []; const cps = new Map();
@@ -328,7 +331,7 @@ function createRadar(opts = {}) {
     if (fresh(me, t) && me.sg) return groupLayer(p, lat, lng, t, exLayer(p, lat, lng, t, blockLayer(p, lat, lng, t, nearSg(p, lat, lng, t))));
     for (const [q, e] of ppl) {
       if (dead(e, t)) { ppl.delete(q); continue; }
-      if (!fresh(e, t)) continue;                                           // em segundo plano há mais de 10 min: ativa, mas não visível
+      if (!fresh(e, t)) continue;                                           // sem GPS chegando: não aparece
       if (q === p) continue;
       if (rel.blocked(p, q)) continue;
       const mine = fresh(me, t) ? me : null;

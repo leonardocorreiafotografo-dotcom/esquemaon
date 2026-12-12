@@ -577,20 +577,20 @@ async function doHide(id, msg) {
 
 
 // ---------------------------------------------------------------- segundo plano e avisos
-// Tela apagada: no navegador o celular congela o app; o servidor mantém você no radar por 10 min (visível) e ativo por 30 min,
-// e os AVISOS chegam por notificação (Web Push). No app Android o radar continua rodando até 30 min com a tela apagada.
-// Depois disso você precisa abrir o app de novo. Visível é só por pouco tempo, para não ficar gente vista sem interagir.
-const BG_MAX_MS = 30 * 60_000, BG_SEEN_MS = 10 * 60_000;
+// Você é visível enquanto interage com o app e o GPS manda a localização; até 30 min depois da última interação (tela apagada).
+// Passou disso, vira ponto invisível (regras do botão Invisível) e o app para de vez em 2 h. No navegador o celular congela a página
+// com a tela apagada (sem GPS você sai do mapa em 3 min) e os AVISOS chegam por notificação (Web Push). Abrir o app normaliza tudo.
+const BG_MAX_MS = 120 * 60_000, BG_SEEN_MS = 30 * 60_000;
 S.native = !!window.EsquemaOnAndroid; S.bgAt = 0; S.bgStop = false;
 const hidden = () => document.visibilityState !== 'visible';
 const nat = (f, ...a) => { try { return window.EsquemaOnAndroid && window.EsquemaOnAndroid[f] ? window.EsquemaOnAndroid[f](...a) : undefined; } catch (_) { return undefined; } };
 function goBackground() {
   if (S.bgAt || S.step !== 'app' || S.sim) return; S.bgAt = Date.now();
-  try { navigator.sendBeacon(`/v1/radar/bg?${q()}`, ''); } catch (_) { api('POST', '/v1/radar/bg'); }     // avisa o servidor: visível por até 10 min, ativo por até 30
+  try { navigator.sendBeacon(`/v1/radar/bg?${q()}`, ''); } catch (_) { api('POST', '/v1/radar/bg'); }     // avisa o servidor: visível até 30 min (com GPS chegando), depois ponto invisível
 }
 function backForeground() {
   const was = S.bgAt; S.bgAt = 0; S.bgStop = false; S.lastOn = 0; S.mineAt = 0;
-  if (was && Date.now() - was > BG_SEEN_MS && !S.sim) toast('Você ficou invisível enquanto a tela estava apagada. Voltou ao radar.');
+  if (was && Date.now() - was > BG_SEEN_MS && !S.sim) toast('Você ficou invisível por inatividade. Voltou a aparecer no radar.');
   if (S.native) nat('keepAlive', true);
 }
 document.addEventListener('visibilitychange', () => { if (hidden()) goBackground(); else backForeground(); });
@@ -712,7 +712,7 @@ async function beOn() {
     ? { x: S.loc[0], y: S.loc[1], acc: S.acc, nick: pf.nick, thumb: tn.photo, adult: true, r: 100, vis: true, pl, pub: !pl || S.out,
       sg: pf.who === 'c' ? { w: 'c', a: +pf.age, tp: pf.tp, sk: pf.sk, rc: tn.rc, g: pf.g, rl: pf.rl, ck: S.ck } : { w: pf.who, a: +pf.age, tp: pf.tp, sk: pf.sk, rc: tn.rc, cr: pf.sk.includes('c') ? pf.cr : [] } }
     : { x: S.loc[0], y: S.loc[1], acc: S.acc, nick: 'x', adult: true, r: 100, vis: false, pl, pub: !pl || S.out };     // invisível: só um ponto
-  if (hidden()) body.bg = true;                                    // em segundo plano: o servidor limita a visibilidade a 10 min e a vida a 30
+  if (hidden()) body.bg = true;                                    // em segundo plano: o servidor limita a visibilidade a 30 min e a vida a 2 h
   const r = await api('POST', '/v1/radar/on', body);
   if (r && r.status === 204) { S.lastOn = Date.now(); S.onAt = S.loc; S.onErr = ''; }
   else if (r && r.status === 422) S.onErr = 'GPS fraco: vá para um lugar mais aberto ou espere uns segundos.';
@@ -725,7 +725,7 @@ async function tick() {
     if (S.step !== 'app' || !S.loc) return;
     if (hidden()) {                                                  // tela apagada
       if (!S.native || S.sim || S.bgStop) return;                    // no navegador o celular congela o app: os avisos chegam por notificação
-      if (Date.now() - S.bgAt > BG_MAX_MS) { S.bgStop = true; nat('keepAlive', false); nat('notify', 'Radar pausado', 'Passaram 30 min com a tela apagada. Abra o app para voltar.', 'pausa'); return; }
+      if (Date.now() - S.bgAt > BG_MAX_MS) { S.bgStop = true; nat('keepAlive', false); nat('notify', 'Radar pausado', 'O app ficou 2 h sem uso. Abra para voltar.', 'pausa'); return; }
       if (!S.lastOn || Date.now() - S.lastOn > 30_000) await beOn();   // só mantém a posição e a presença (bg), sem desenhar nada
       return;
     }
@@ -1615,7 +1615,7 @@ function renderApp(v) {
     <div class="card"><b>Fotos de corpo inteiro</b><div class="mini">Opcional. Só pela câmera; aparecem no seu perfil para quem combina com você.</div>${bodySlots()}</div>
     <div class="card"><b>Como estou agora</b><div class="mini">${open() ? '💜 Aberto(a) a conhecer' : '👻 Invisível (um ponto sem nome)'}${S.inPlace ? ' · dentro de ' + esc(S.inPlace.name) : ''}</div><button class="btn ghost" id="chg">Mudar</button><button class="btn ghost" id="newPhoto">Tirar outra foto</button><button class="btn ghost" id="editCad">Mudar cadastro</button></div>
     ${inst ? '' : `<div class="card"><b>Deixe na tela de início</b><div class="mini">${ios ? 'No Safari: toque em Compartilhar (□↑) › Adicionar à Tela de Início. Assim você recebe os avisos e não perde seu cadastro.' : 'Toque no menu do navegador (⋮) › Adicionar à tela inicial. Abre direto, como um app.'}</div>${S.installEvt ? '<button class="btn" id="install">Adicionar agora</button>' : ''}</div>`}
-    ${S.native ? '' : `<div class="card"><b>🔔 Avisos</b><div class="mini">${!pushOk() ? 'Este navegador não recebe avisos com a tela apagada. No iPhone, deixe o app na Tela de Início.' : Notification.permission === 'granted' ? 'Ligados: você é chamado(a) quando alguém quer te conhecer, dá esquema ou escreve, mesmo com a tela apagada. Você fica visível por até 10 min depois de apagar a tela e ativo por até 30 min.' : Notification.permission === 'denied' ? 'Bloqueados neste navegador. Libere no cadeado ao lado do endereço.' : 'Ligue para ser chamado(a) mesmo com a tela apagada. Você fica visível por até 10 min depois de apagar a tela e ativo por até 30 min.'}</div>${pushOk() && Notification.permission === 'granted' ? '<button class="btn ghost" id="pushOff">Desligar avisos</button>' : pushOk() && Notification.permission !== 'denied' ? '<button class="btn" id="pushOn">Ligar avisos</button>' : ''}</div>`}
+    ${S.native ? '' : `<div class="card"><b>🔔 Avisos</b><div class="mini">${!pushOk() ? 'Este navegador não recebe avisos com a tela apagada. No iPhone, deixe o app na Tela de Início.' : Notification.permission === 'granted' ? 'Ligados: você é chamado(a) quando alguém quer te conhecer, dá esquema ou escreve, mesmo com a tela apagada. Você fica visível por até 30 min depois da última vez que usou o app, com o GPS mandando posição; depois vira ponto invisível.' : Notification.permission === 'denied' ? 'Bloqueados neste navegador. Libere no cadeado ao lado do endereço.' : 'Ligue para ser chamado(a) mesmo com a tela apagada. Você fica visível por até 30 min depois da última vez que usou o app (com o GPS mandando posição); depois vira ponto invisível.'}</div>${pushOk() && Notification.permission === 'granted' ? '<button class="btn ghost" id="pushOff">Desligar avisos</button>' : pushOk() && Notification.permission !== 'denied' ? '<button class="btn" id="pushOn">Ligar avisos</button>' : ''}</div>`}
     <div class="card"><b>📣 Convidar para o EsquemaOn</b><div class="mini">Mande o link para amigos e conhecidos. Abre no navegador, sem baixar nada, só para maiores de 18 anos.</div><div class="row"><button class="btn" id="appShare">Enviar no WhatsApp</button><button class="btn ghost" id="appCopy">Copiar link</button></div></div>
     <div class="card"><b>🚫 Bloqueados</b><div class="mini">Quem você bloqueou não vê você e você não vê a pessoa, em nenhuma noite. Só você desbloqueia.</div><button class="btn ghost" id="blList">Ver bloqueados</button></div>
     <div class="card"><b>Segurança</b><div class="mini">Ninguém vê sua distância exata antes do esquema · bloquear e denunciar em 1 toque · interesse é em segredo · tudo da noite some em 12 h.</div></div>

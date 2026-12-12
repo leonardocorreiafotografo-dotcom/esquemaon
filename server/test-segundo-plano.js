@@ -1,5 +1,5 @@
 'use strict';
-// Tela apagada / segundo plano: visível por pouco tempo, ativa até 30 min, depois sai; voltar ao app normaliza.
+// Visível só com GPS chegando e interação há menos de 30 min; depois vira ponto invisível; sem GPS some; teto de 2 h; voltar normaliza.
 const assert = require('assert');
 const { createRadar } = require('./radar.js');
 let T = 5_000_000;
@@ -9,34 +9,35 @@ const LAT = -27.5954, LNG = -48.548; const mv = (n, e) => [LAT + n / 111320, LNG
 const base = { acc: 10, nick: 'Ana', thumb: JPG, adult: true, r: 100 };
 const put = (p, n, e, extra = {}) => { const [x, y] = mv(n, e); return r.on(p, { ...base, x, y, ...extra }); };
 const [x0, y0] = mv(0, 0); const MIN = 60_000;
-const sees = (viewer, id) => !!(r.near(viewer, x0, y0) || []).some((o) => o.id === id);
+const view = (viewer, id) => (r.near(viewer, x0, y0) || []).find((o) => o.id === id);
+const person = (v) => !!(v && v.ph === 1 && v.nick);       // aparece com nome e foto
+const dot = (v) => !!(v && v.ph === 0 && !v.nick && !v.th); // aparece só como ponto
 
 assert.strictEqual(put('aaaaaaaa', 0, 0), 204); assert.strictEqual(put('bbbbbbbb', 40, 0, { nick: 'Bia' }), 204);
-assert.ok(sees('aaaaaaaa', 'bbbbbbbb'));
-assert.strictEqual(r.background('zzzzzzzz'), 404);                       // quem não está no radar não entra em segundo plano
+assert.ok(person(view('aaaaaaaa', 'bbbbbbbb')));
+assert.strictEqual(r.background('zzzzzzzz'), 404);
 assert.strictEqual(put('cccccccc', 0, 0, { bg: true }), 410);            // segundo plano nunca cria presença nova
 
-// B apaga a tela: o app dela(e) para de renovar. Continua visível no último lugar por até 10 min, então some
+// ---- app com GPS rodando na tela apagada (Android): visível até 30 min depois da última interação
 assert.strictEqual(r.background('bbbbbbbb'), 204);
-T += 5 * MIN; assert.strictEqual(put('aaaaaaaa', 0, 0), 204);              // A segue com o app aberto
-assert.ok(sees('aaaaaaaa', 'bbbbbbbb'), 'ainda visível aos 5 min');
-T += 6 * MIN; assert.strictEqual(put('aaaaaaaa', 0, 0), 204);
-assert.ok(!sees('aaaaaaaa', 'bbbbbbbb'), 'não visível aos 11 min');
-assert.ok(r.entityId('bbbbbbbb') !== undefined && r.count() === 2, 'mas ainda ativa (esquema, avisos) até 30 min');
-// quem está em segundo plano e some do radar também não vê ninguém
-T += 20 * MIN; r.tick(); assert.strictEqual(r.count() <= 1, true, 'aos 31 min sai de vez');
-assert.strictEqual(put('bbbbbbbb', 40, 0, { nick: 'Bia', bg: true }), 410);
-
-// app nativo em segundo plano renovando a posição: a visibilidade ainda acaba aos 10 min (a posição continua atualizando)
-assert.strictEqual(put('bbbbbbbb', 40, 0, { nick: 'Bia' }), 204);
-assert.strictEqual(r.background('bbbbbbbb'), 204);
-for (let i = 0; i < 8; i++) { T += MIN; assert.strictEqual(put('bbbbbbbb', 40, 0, { nick: 'Bia', bg: true }), 204); assert.strictEqual(put('aaaaaaaa', 0, 0), 204); }
-// ... visível aos 8 min, invisível depois dos 10
-const T0 = T;
-assert.ok(sees('aaaaaaaa', 'bbbbbbbb'), 'visível aos 8 min em segundo plano');
+for (let i = 1; i <= 29; i++) { T += MIN; assert.strictEqual(put('bbbbbbbb', 40, 0, { nick: 'Bia', bg: true }), 204); assert.strictEqual(put('aaaaaaaa', 0, 0), 204); }
+assert.ok(person(view('aaaaaaaa', 'bbbbbbbb')), 'aos 29 min ainda visível, com nome e foto');
 for (let i = 0; i < 3; i++) { T += MIN; put('bbbbbbbb', 40, 0, { nick: 'Bia', bg: true }); put('aaaaaaaa', 0, 0); }
-assert.ok(!sees('aaaaaaaa', 'bbbbbbbb'), 'invisível aos 11 min mesmo renovando');
-// voltou ao app (renovou sem bg): volta ao normal
+assert.ok(dot(view('aaaaaaaa', 'bbbbbbbb')), 'aos 32 min: vira ponto invisível (sem nome, sem foto)');
+assert.ok(!(r.near('bbbbbbbb', x0, y0) || []).some(person), 'e quem está invisível também vê só pontos');
+// continua como ponto enquanto o GPS manda posição; no teto de 2 h sai de vez
+for (let i = 0; i < 80; i++) { T += MIN; put('bbbbbbbb', 40, 0, { nick: 'Bia', bg: true }); put('aaaaaaaa', 0, 0); }
+assert.ok(dot(view('aaaaaaaa', 'bbbbbbbb')), 'aos ~1h55: ainda ponto');
+T += 10 * MIN; assert.strictEqual(put('bbbbbbbb', 40, 0, { nick: 'Bia', bg: true }), 410, 'passou de 2 h: o servidor manda parar');
+// voltar ao app (renovar sem bg): volta ao normal na hora
 assert.strictEqual(put('bbbbbbbb', 40, 0, { nick: 'Bia' }), 204);
-assert.ok(sees('aaaaaaaa', 'bbbbbbbb'), 'voltou ao app: visível de novo');
+put('aaaaaaaa', 0, 0); assert.ok(person(view('aaaaaaaa', 'bbbbbbbb')), 'voltou ao app: visível de novo');
+
+// ---- navegador com a tela apagada: sem GPS chegando, some do mapa em 3 min, mas segue ativa
+assert.strictEqual(r.background('bbbbbbbb'), 204);
+T += 2 * MIN; put('aaaaaaaa', 0, 0); assert.ok(person(view('aaaaaaaa', 'bbbbbbbb')), 'aos 2 min ainda aparece');
+T += 2 * MIN; put('aaaaaaaa', 0, 0); assert.ok(!view('aaaaaaaa', 'bbbbbbbb'), 'aos 4 min sem GPS: não aparece');
+assert.ok(r.entityId('bbbbbbbb') !== undefined && r.count() === 2, 'mas segue ativa para esquema e avisos');
+for (let i = 0; i < 20; i++) { T += MIN; put('aaaaaaaa', 0, 0); } r.tick(); assert.strictEqual(r.count(), 2, 'aos 24 min ainda ativa');
+for (let i = 0; i < 100; i++) { T += MIN; put('aaaaaaaa', 0, 0); } r.tick(); assert.strictEqual(r.count(), 1, 'passou de 2 h: sai de vez');
 console.log('segundo plano: todos os testes passaram');
