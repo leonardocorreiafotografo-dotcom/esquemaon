@@ -77,6 +77,10 @@ function dono(opts) {
     if (req.method !== 'POST') return bad(res, 404, 'nao');
     return readJson(req, res, (b) => {
       const done = (code, extra) => { acct.save(); places.save(); res.writeHead(code, { 'cache-control': 'no-store' }); res.end(); return extra; };
+      if (sub === 'cupom') {
+        const c = acct.redeem(me, String(b.id || ''), b.codigo);
+        return c === 204 ? done(204) : fail(res, c, { 404: 'cupom', 409: 'cupom_usado', 410: 'cupom_vencido', 429: 'devagar', 400: 'cupom_festa' }[c] || 'pedido');
+      }
       if (sub === 'reivindicar') { const c = acct.claimPlace(me, String(b.id || ''), b.contato); return c === 204 ? done(204) : fail(res, c, 'pedido'); }
       if (sub === 'local') {
         const ev = b.from != null ? { from: num(b.from), until: num(b.until), plan: String(b.plano || 'festa'), info: b.info, link: b.link } : null;

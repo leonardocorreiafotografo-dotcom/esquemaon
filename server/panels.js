@@ -49,7 +49,15 @@ for(const x of j.claims.filter(x=>x.st==='novo')){const d=add([tx('Reivindicaç�
 for(const x of j.pagar){const fe=x.want==='festa';const d=add([tx('Plano escolhido: '+x.want+' — '+(x.n||x.id)+(x.user?' ('+x.user+')':''),'b'),tx(fe?'Depois de receber o Pix, registre: a festa aparece no mapa até 6 h depois do fim.':'Depois de receber o Pix, registre o pagamento: vale 30 dias.')]);d.append(bt(fe?'Registrar pagamento da festa':'Registrar pagamento (30 dias)',()=>P('/v1/admin/pago?id='+x.id+'&plan='+x.want+'&dias=30')))}
 for(const x of j.logos){const d=add([tx('Logo para aprovar: '+(x.n||x.id),'b')]);const im=document.createElement('img');im.src=x.img;im.style='max-width:160px;max-height:160px;background:#222;border-radius:12px;display:block;margin:8px 0';d.append(im,bt('Aprovar logo',()=>P('/v1/admin/logo?id='+x.id+'&ok=1')),bt('Recusar',()=>P('/v1/admin/logo?id='+x.id+'&ok=0'),1))}
 for(const x of j.ativos){add([tx((x.n||x.id)+' — plano '+x.plan+' até '+new Date(x.until).toLocaleDateString('pt-BR'))]).append(bt('Renovar +30 dias',()=>P('/v1/admin/pago?id='+x.id+'&plan='+x.plan+'&dias=30'),1))}
-if(!c.children.length)c.innerHTML='<p class="mut">Nada pendente.</p>'}
+if(!c.children.length)c.innerHTML='<p class="mut">Nada pendente.</p>'
+{const cp=document.createElement('div');cp.className='card';cp.append(tx('Cupons de 100% de desconto (uso unico)','b'),tx('Gere um codigo e passe ao dono do local. Ele digita no painel dele e o plano vale na hora, sem pagamento. Funciona para local ja aprovado e para pedido de reivindicacao ou novo local (vale quando voce aprovar).'));
+const sel=document.createElement('select');sel.innerHTML='<option value="">Qualquer plano mensal</option>'+j.planos.map(p=>'<option value="'+p.id+'">'+p.n+'</option>').join('');
+const dias=document.createElement('input');dias.type='number';dias.value=30;dias.min=1;dias.max=366;dias.placeholder='Dias de uso do plano';
+const nota=document.createElement('input');nota.placeholder='Para quem (nota)';nota.maxLength=60;
+const val=document.createElement('input');val.type='number';val.min=1;val.max=366;val.placeholder='O codigo vale por quantos dias (opcional)';
+cp.append(sel,dias,nota,val,bt('Gerar cupom',async()=>{const r=await P('/v1/admin/cupom?plan='+encodeURIComponent(sel.value)+'&dias='+encodeURIComponent(dias.value)+'&nota='+encodeURIComponent(nota.value)+'&valido='+encodeURIComponent(val.value));const x=await r.json().catch(()=>({}));alert(x.cupom?'Cupom criado: '+x.cupom:'Nao deu para criar.')}));
+for(const x of j.cupons||[]){const d=document.createElement('div');d.append(tx(x.code+' · '+(x.plan||'qualquer plano')+' · '+x.days+' dias'+(x.note?' · '+x.note:'')+(x.exp?' · vale ate '+new Date(x.exp).toLocaleDateString('pt-BR'):'')+' · '+(x.used?'USADO por '+(x.used.user||'?')+' em '+(x.used.n||x.used.id)+(x.used.espera?' (esperando aprovar)':''):'disponivel'),x.used?'mut':'b'));if(!x.used)d.append(bt('Cancelar',()=>P('/v1/admin/cupom/cancelar?code='+x.code),1));cp.append(d)}
+c.append(cp)}}
 $('entrar').onclick=()=>{K=$('k').value.trim();load()};$('k').onkeydown=(e)=>{if(e.key==='Enter')$('entrar').click()};if(K)load();`);
 
 const GERENTE = page('EsquemaOn · painel do lugar', `
@@ -92,6 +100,8 @@ function panels({ places, acct, json, bad, ipLimited }) {
       if (acct && req.method === 'POST' && u.pathname === '/v1/admin/conta/aprovar') { const r = acct.approveClaim(q.cid); acct.save(); places.save(); return r ? json(res, 200, r) : bad(res, 404); }
       if (acct && req.method === 'POST' && u.pathname === '/v1/admin/conta/recusar') { const ok = acct.rejectClaim(q.cid); acct.save(); res.writeHead(ok ? 204 : 404); return res.end(); }
       if (acct && req.method === 'POST' && u.pathname === '/v1/admin/pago') { const ok = acct.markPaid(q.id, q.plan, parseInt(q.dias || '30', 10) || 30); acct.save(); res.writeHead(ok ? 204 : 404); return res.end(); }
+      if (acct && req.method === 'POST' && u.pathname === '/v1/admin/cupom') { const r = acct.newCoupon({ plan: q.plan, days: q.dias, note: q.nota, validDays: q.valido }); acct.save(); return r.code === 200 ? json(res, 200, { cupom: r.cupom }) : bad(res, 400); }
+      if (acct && req.method === 'POST' && u.pathname === '/v1/admin/cupom/cancelar') { const ok = acct.cancelCoupon(q.code); acct.save(); res.writeHead(ok ? 204 : 404); return res.end(); }
       if (acct && req.method === 'POST' && u.pathname === '/v1/admin/logo') { const ok = acct.approveLogo(q.id, q.ok === '1'); acct.save(); res.writeHead(ok ? 204 : 404); return res.end(); }
       if (req.method === 'POST' && u.pathname === '/v1/admin/reject') { const ok = places.reject(q.cid); places.save(); res.writeHead(ok ? 204 : 404); return res.end(); }
       return bad(res, 404);
