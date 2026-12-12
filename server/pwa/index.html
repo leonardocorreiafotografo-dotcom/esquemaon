@@ -101,6 +101,8 @@
   .cnt{text-align:right;color:var(--t2);font-size:11px;margin-top:3px}
   .full{position:fixed;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;cursor:pointer;animation:fullp 1.6s infinite;text-align:center;padding:20px}
   .full b{font-size:34px;color:#0D0E12} .full small{color:#0D0E12;opacity:.7;font-size:15px}
+  .flyh{position:fixed;z-index:25;font-size:30px;pointer-events:none;animation:flyh 1.8s ease-out forwards}
+  @keyframes flyh{0%{transform:translate(-50%,0) scale(.6);opacity:0}15%{opacity:1;transform:translate(-50%,-14px) scale(1.25)}100%{transform:translate(-50%,-170px) scale(1.6);opacity:0}}
   @keyframes fullp{0%,100%{filter:brightness(1)}50%{filter:brightness(1.3)}}
 </style>
 </head>
@@ -119,7 +121,7 @@
   </main>
   <nav id="nav" class="hide">
     <button data-t="here" class="sel"><span>📍</span>Aqui</button>
-    <button data-t="esq"><span>💜</span>Esquemas<em id="badge" class="hide"></em></button>
+    <button data-t="esq" id="tabEsq"><span>💜</span>Interesses<em id="badge" class="hide"></em></button>
     <button data-t="me"><span>🙂</span>Eu</button>
   </nav>
 </div>
@@ -223,10 +225,19 @@ const curInt = () => [...S.likes].find((id) => !S.matches.has(id) && (S.until.ge
 const nickOf = (id) => { const p = S.people.get(id); return p ? p.nick : 'essa pessoa'; };
 /** Deu esquema: o interesse que esperava resposta acaba (o servidor faz o mesmo). */
 function dropPending(keep) {
-  for (const x of [...S.likes]) if (x !== keep && !S.matches.has(x)) {
-    S.likes.delete(x); S.until.delete(x); S.people.delete(x); const o = objs.get(x); if (o) o.gone = true;
-    if (S.sim) { const q = S.sim.ppl.find((y) => y.id === x); if (q) q.hidden = true; }
-  }
+  const gone = (x) => { S.people.delete(x); const o = objs.get(x); if (o) o.gone = true; if (S.sim) { const q = S.sim.ppl.find((y) => y.id === x); if (q) q.hidden = true; } };
+  for (const x of [...S.likes]) if (x !== keep && !S.matches.has(x)) { S.likes.delete(x); S.until.delete(x); gone(x); }
+  for (const x of [...S.inc.keys()]) if (x !== keep && !S.matches.has(x)) { S.inc.delete(x); gone(x); }   // quem queria me conhecer sai da lista
+}
+/** Interesse novo: um coração roxo sobe do ícone de Interesses. */
+function heartFly() {
+  const b = $('#tabEsq'); if (!b || $('#nav').classList.contains('hide')) return; const r = b.getBoundingClientRect();
+  for (let i = 0; i < 3; i++) setTimeout(() => { const h = document.createElement('div'); h.className = 'flyh'; h.textContent = '💜'; h.style.left = (r.left + r.width / 2 + (i - 1) * 14) + 'px'; h.style.top = (r.top + 4) + 'px'; document.body.appendChild(h); setTimeout(() => h.remove(), 1900); }, i * 260);
+}
+/** Encontro concluído: volta ao radar como invisível. */
+function afterMet(id) {
+  const nm = nickOf(id); fx.length = 0; S.fxFor = null; S.done.add(id); closeSheet(); S.tab = 'here'; S.mode = 'map'; store.set('mode', 'map'); S.zoom = 0; S.pan = [0, 0]; S.follow = false; selTab();
+  setSignal('i'); toast('🎉 Encontro concluído com ' + nm + '. Você voltou ao radar invisível: toque em 👻 Invisível para aparecer de novo.');
 }
 function busyMsg(kind, id) {
   return kind === 'esq' ? 'Conclua seu encontro com ' + nickOf(id) + ' (no chat: "Nos encontramos") ou desista, para marcar outro interesse.'
@@ -286,7 +297,8 @@ function placeHere() {
   if (!S.loc) return null; let best = null, bd = 1e9;
   for (const p of S.places) {
     const [e, n] = offM([p.lat, p.lng], S.loc);
-    if (Math.abs(e) <= p.w / 2 + 15 && Math.abs(n) <= p.h / 2 + 15) { const d = Math.hypot(e, n); if (d < bd) { bd = d; best = p; } }
+    const gap = Math.hypot(Math.max(0, Math.abs(e) - p.w / 2), Math.max(0, Math.abs(n) - p.h / 2));   // 0 = dentro
+    if (gap <= 20) { const d = Math.hypot(e, n); if (d < bd) { bd = d; best = p; } }
   }
   return best;
 }
@@ -296,11 +308,8 @@ async function here(id, s) {
   return r ? r.status : 0;
 }
 async function enterPlace(p) {
-  if (S.sim) {                                                       // na simulação você "vai" até o lugar
-    if (!S.sim.at) S.sim.gps = S.loc; S.sim.at = [p.lat, p.lng]; S.loc = [p.lat, p.lng]; objs.clear();
-    S.inPlace = { id: p.id, name: p.name, lat: p.lat, lng: p.lng, w: p.w, h: p.h }; S.zoom = 0; S.pan = [0, 0]; vibrate(60); simStep();
-    toast('Você entrou em ' + p.name + '. Agora você aparece aqui dentro.'); closeSheet(); return;
-  }
+  const ph = placeHere(); if (!ph || ph.id !== p.id) { toast('Para entrar, é preciso estar dentro do lugar ou bem perto dele.'); return; }
+  if (S.sim) { S.inPlace = { id: p.id, name: p.name, lat: p.lat, lng: p.lng, w: p.w, h: p.h }; S.zoom = 0; S.pan = [0, 0]; vibrate(60); simStep(); toast('Você entrou em ' + p.name + '. Agora você aparece aqui dentro.'); closeSheet(); return; }
   const st = await here(p.id, 'in');
   if (st === 409) { toast('Chegue mais perto: para entrar, é preciso estar no lugar.'); return; }
   if (st !== 204) { toast('Não deu para entrar agora. Tente de novo.'); return; }
@@ -380,11 +389,11 @@ function listen() {
     if (!o || typeof o.k !== 'string' || !/^[0-9a-f]{8}$/.test(o.id || '')) return;
     if (S.sim) { if (o.k === 'esq' || o.k === 'int') { vibrate([80, 60, 160]); toast(o.k === 'esq' ? 'Deu esquema DE VERDADE! Saia da simulação para ver.' : 'Alguém quer te conhecer DE VERDADE! Saia da simulação para ver.'); } return; }
     const p = S.people.get(o.id); const nick = p ? p.nick : 'Seu esquema';
-    if (o.k === 'int') { S.inc.set(o.id, Date.now() + (o.s || 600) * 1000); vibrate([60, 40, 60, 40, 120]); if (S.tab !== 'esq') S.unread++; if (!$('#sheet').classList.contains('open')) openPerson(o.id); else toast('💜 ' + nick + ' quer te conhecer!'); render(); }
+    if (o.k === 'int') { S.inc.set(o.id, Date.now() + (o.s || 600) * 1000); vibrate([60, 40, 60, 40, 120]); if (S.tab !== 'esq') S.unread++; heartFly(); if (!curEsq() && !$('#sheet').classList.contains('open')) openPerson(o.id); else toast('💜 ' + nick + ' quer te conhecer: veja em Interesses.'); render(); }
     if (o.k === 'xint') { S.inc.delete(o.id); render(); }
     if (o.k === 'esq') { S.matches.add(o.id); S.likes.add(o.id); S.inc.delete(o.id); S.until.delete(o.id); dropPending(o.id); if (!S.chat.has(o.id)) S.chat.set(o.id, []); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(o.id); render(); }
     if (o.k === 'msg') { addMsg(o.id, o.me ? 1 : 0, String(o.t || '')); if (!o.me) { vibrate(80); if (!(S.sheetMatch && S.sheetFor === o.id)) { toast('💬 ' + nick + ': ' + String(o.t || '').slice(0, 60)); if (S.tab !== 'esq') S.unread++; render(); } } }
-    if (o.k === 'met') { S.done.add(o.id); vibrate([60, 40, 160]); toast('🎉 Encontro com ' + nick + ' concluído. Você já pode marcar outro interesse.'); if (S.sheetMatch && S.sheetFor === o.id) drawMatch(); render(); }
+    if (o.k === 'met') { vibrate([60, 40, 160]); afterMet(o.id); }
     if (o.k === 'par') { S.par.add(o.id); vibrate(60); toast('Seu par curtiu ' + nick + '. Veja e marque também, se topar: o esquema do casal só vale com o sim dos dois.'); render(); }
     if (o.k === 'fim') { S.matches.delete(o.id); S.done.delete(o.id); S.chat.delete(o.id); toast(nick + ' encerrou o esquema. Tudo bem, a noite continua.'); render(); }
     if (o.k === 'act') {
@@ -825,6 +834,13 @@ function simReply(id) {
   if (!(S.sheetMatch && S.sheetFor === id)) toast('💬 ' + q.nick + ': ' + SIMMSG(q)[hers]);
   if (hers === 3) q.toMe = true;
 }
+/** Simulação: você anda até perto do lugar (o GPS de verdade fica guardado e volta ao sair da simulação). */
+function simWalk(p) {
+  if (!S.sim) return; if (S.inPlace) { S.inPlace = null; } if (!S.sim.at) S.sim.gps = S.loc;
+  const [e, n] = offM([p.lat, p.lng], S.loc); const k = Math.min(1, (p.h / 2 + 6) / Math.max(1, Math.hypot(e, n)));   // para na porta (6 m do lado de fora)
+  S.loc = [p.lat + n * k / 111320, p.lng + e * k / (111320 * Math.cos(p.lat * Math.PI / 180))]; S.sim.at = S.loc; S.skipPlace = ''; S.zoom = 0; S.pan = [0, 0];
+  closeSheet(); simStep(); toast('Você chegou na porta de ' + p.name + '. Toque em Entrar.');
+}
 function simSay(id, a) {
   const q = S.sim && S.sim.ppl.find((x) => x.id === id); if (!q) return;
   if (a === 'come' || a === 'going') q.toMe = true;
@@ -844,8 +860,8 @@ function simIncoming() {
   const c = [...S.people.keys()].filter((id) => !S.likes.has(id) && !S.matches.has(id) && !S.inc.has(id));
   if (!c.length) { S.sim.incT = setTimeout(simIncoming, 8000); return; }
   const id = c[Math.floor(Math.random() * c.length)]; const q = S.sim.ppl.find((x) => x.id === id); q.wl = true;
-  S.inc.set(id, Date.now() + 10 * 60000 / SIMX); vibrate([60, 40, 60, 40, 120]); if (S.tab !== 'esq') S.unread++;
-  if (!$('#sheet').classList.contains('open')) openPerson(id); else toast('💜 ' + q.nick + ' quer te conhecer!');
+  S.inc.set(id, Date.now() + 10 * 60000 / SIMX); vibrate([60, 40, 60, 40, 120]); if (S.tab !== 'esq') S.unread++; heartFly();
+  if (!curEsq() && !$('#sheet').classList.contains('open')) openPerson(id); else toast('💜 ' + q.nick + ' quer te conhecer: veja em Interesses.');
   render(); S.sim.incT = setTimeout(simIncoming, 45000);
 }
 function simAct(id, a) {
@@ -853,7 +869,7 @@ function simAct(id, a) {
   if (a === 'come') { q.toMe = true; setTimeout(() => { if (S.sim) toast(q.nick + ' está indo até você 💜'); }, 2000); setTimeout(() => { if (S.sim) toast(q.nick + ' diz: cheguei!'); }, 9000); }
   if (a === 'going') setTimeout(() => { if (S.sim) toast(q.nick + ' viu que você está indo. Esperando você 💜'); }, 2500);
   if (a === 'bye') q.wl = false;
-  if (a === 'met') { q.toMe = false; q.met = true; S.done.add(id); }
+  if (a === 'met') { q.toMe = false; q.met = true; }
 }
 
 // ---------------------------------------------------------------- telas
@@ -1001,10 +1017,11 @@ function openPlace(p) {
   S.sheetFor = null; S.sheetMatch = false; $('#sheetIn').className = 'in';
   $('#sheetIn').innerHTML = `<h2>📍 ${esc(p.name)}</h2><p class="sub">${p.lvl === 2 ? (p.inn + p.go) + ' pessoas agora' : p.lvl === 1 ? 'Poucas pessoas ainda' : 'Ainda vazio'}${d != null ? ' · a ' + fmtD(d) : ''}</p>
   <p style="font-weight:700;color:${dentro ? 'var(--on)' : 'var(--t2)'}">${dentro ? '✓ Você está dentro deste lugar' : 'Você está fora deste lugar'}</p>
-  ${dentro ? '<button class="btn ghost" id="plOut">Sair do lugar</button>' : (ph && ph.id === p.id) || (S.sim && d != null && d < 250) ? `<button class="btn" id="plIn">Entrar${S.sim && !(ph && ph.id === p.id) ? ' (simulação: você vai até lá)' : ''}</button>` : '<p class="mini">Para entrar, chegue ao lugar: o botão Entrar aparece quando o GPS mostra que você está lá.</p>'}
+  ${dentro ? '<button class="btn ghost" id="plOut">Sair do lugar</button>' : ph && ph.id === p.id ? '<button class="btn" id="plIn">Entrar</button>' : S.sim && d != null && d < 250 ? '<button class="btn ghost" id="plWalk">🚶 Ir até lá (simulação)</button><p class="mini">Para entrar, é preciso estar dentro ou bem perto (até 20 m). Na simulação, você anda até lá.</p>' : '<p class="mini">Para entrar, chegue ao lugar: o botão Entrar aparece quando o GPS mostra que você está lá.</p>'}
   <button class="btn ghost" id="close">Fechar</button>`;
   $('#sheet').classList.add('open');
   const a = $('#plIn'); if (a) a.onclick = () => enterPlace(p);
+  const wk = $('#plWalk'); if (wk) wk.onclick = () => simWalk(p);
   const o = $('#plOut'); if (o) o.onclick = () => leavePlace(false);
   $('#close').onclick = closeSheet;
 }
@@ -1077,7 +1094,7 @@ function drawMatch() {
   const act = async (a, msg) => { if (S.sim) { simAct(id, a); if (msg) toast(msg); return true; } const r = await api('POST', `/v1/radar/act?to=${id}&a=${a}`); if (r && r.status === 204) { if (msg) toast(msg); return true; } toast('Esse esquema já terminou.'); return false; };
   $('#full').onclick = () => fullColor(id);
   const TM = $('#toMap'); if (TM) TM.onclick = () => { S.mode = 'map'; store.set('mode', 'map'); S.tab = 'here'; S.follow = true; selTab(); closeSheet(); };
-  const ME = $('#met'); if (ME) ME.onclick = async () => { if (!confirm('Vocês se encontraram? Isso conclui o encontro e libera novos interesses.')) return; if (await act('met', 'Que bom! 🎉 Encontro concluído. Você já pode marcar outro interesse.')) { S.done.add(id); drawMatch(); render(); } };
+  const ME = $('#met'); if (ME) ME.onclick = async () => { if (!confirm('Vocês se encontraram? Isso conclui o encontro: você volta ao radar invisível e pode marcar outro interesse.')) return; if (await act('met')) afterMet(id); };
   const BY = $('#bye'); if (BY) BY.onclick = async () => { await act('bye', 'Tudo bem. A noite continua.'); S.matches.delete(id); S.likes.delete(id); S.chat.delete(id); closeSheet(); };
   $('#close').onclick = closeSheet;
 }

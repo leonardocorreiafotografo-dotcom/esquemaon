@@ -252,7 +252,8 @@ like('a1000000', 'b5000000', 10); esq.unlike('a1000000', 'b5000000');
 assert.deepStrictEqual(msgs(), ['b5000000:int:a1000000', 'b5000000:xint:a1000000']);
 assert.ok(!vis('a1000000', 'b5000000')); assert.deepStrictEqual(esq.mine('b5000000').inc, []);
 // esperando resposta, não marca outro; responder "também quero" a quem já marcou cancela o que esperava
-put('b6000000', 4, 4, M); put('b7000000', 6, 6, M); sent.length = 0;
+put('b6000000', 4, 4, M); put('b7000000', 6, 6, M); put('b9000000', 7, 7, M); sent.length = 0;
+assert.strictEqual(like('b9000000', 'a1000000', 10).s, 600);                 // b9 também quer conhecer a1
 assert.strictEqual(like('a1000000', 'b6000000', 10).s, 600);
 assert.deepStrictEqual(like('a1000000', 'b7000000'), { code: 423, busy: 'int', id: 'b6000000' });
 assert.strictEqual(like('b7000000', 'a1000000', 10).s, 600);
@@ -260,11 +261,13 @@ sent.length = 0;
 assert.ok(like('a1000000', 'b7000000').match);
 assert.deepStrictEqual(msgs(), ['a1000000:esq:b7000000', 'b6000000:xint:a1000000', 'b7000000:esq:a1000000']);
 assert.deepStrictEqual(esq.mine('a1000000').likes, []); assert.deepStrictEqual(esq.mine('b6000000').inc, []);
+assert.deepStrictEqual(esq.mine('a1000000').inc, []);                         // deu esquema: quem esperava sai da lista
+assert.ok(!vis('a1000000', 'b9000000')); assert.ok(vis('b9000000', 'a1000000', 7, 7));   // b9 só percebe no fim do prazo
 // desistir do encontro também libera
 assert.strictEqual(esq.act('a1000000', 'b7000000', 'bye'), 204);
 put('b8000000', 2, 2, M);
 assert.strictEqual(like('a1000000', 'b8000000').code, 200);
-['a1000000', 'b1000000', 'b2000000', 'b3000000', 'b4000000', 'b5000000', 'b6000000', 'b7000000', 'b8000000'].forEach((p) => r.off(p));
+['a1000000', 'b1000000', 'b2000000', 'b3000000', 'b4000000', 'b5000000', 'b6000000', 'b7000000', 'b8000000', 'b9000000'].forEach((p) => r.off(p));
 
 // ================================================================ dentro e fora de um lugar
 ['1eo00000', 'ca000000', 'b1a00000', 'd0000000', 'a0000000'].forEach((p) => r.off(p));
