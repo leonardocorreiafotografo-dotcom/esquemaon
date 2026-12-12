@@ -99,7 +99,7 @@ function createEsquema(opts = {}) {
    * Marca interesse com prazo [mins]. 200 {match, par, s}; 400 não dá (saiu, não combina, já acabou); 409 bloqueado;
    * 423 {busy: 'esq'|'int', id} um interesse por vez; 429 limite.
    */
-  function like(p, q, ok = true, mins = 10) {
+  function like(p, q, ok = true, mins = 10, via = null) {
     const e = ent(p);
     if (!e || e === q || !ok) return { code: 400 };
     if (blocked(e, q)) return { code: 409 };
@@ -127,8 +127,8 @@ function createEsquema(opts = {}) {
     const k = e + '>' + q;
     if (!ints.has(k) || ints.get(k).until <= now()) {
       const until = Math.min(...mem(e).map((x) => likes.get(x).get(q).until));
-      ints.set(k, { at: now(), until });
-      if (!hidden(q, e)) tell(mem(q), { k: 'int', id: e, s: left(until) });   // avisa na hora: quem foi e quanto tempo tem
+      ints.set(k, { at: now(), until, via });
+      if (!hidden(q, e)) tell(mem(q), via ? { k: 'int', id: e, s: left(until), v: via } : { k: 'int', id: e, s: left(until) });   // via: apresentado por um amigo   // avisa na hora: quem foi e quanto tempo tem
     }
     return { code: 200, match: false, par: true, s: left(ints.get(k).until) };
   }
@@ -226,7 +226,7 @@ function createEsquema(opts = {}) {
     const e = ent(p) || p;
     const l = []; for (const [q, v] of likes.get(p) || []) if (v.until > now() && fresh(v.at) && !matched(e, q)) l.push({ id: q, s: left(v.until) });
     const par = []; for (const x of mem(e)) if (x !== p) for (const [q] of likes.get(x) || []) if (liked(x, q) && !par.includes(q) && !matched(e, q)) par.push(q);
-    const inc = []; for (const [k, v] of ints) { const [a, b] = k.split('>'); if (b === e && v.until > now() && !hidden(e, a) && !matched(e, a)) inc.push({ id: a, s: left(v.until) }); }
+    const inc = []; for (const [k, v] of ints) { const [a, b] = k.split('>'); if (b === e && v.until > now() && !hidden(e, a) && !matched(e, a)) inc.push(v.via ? { id: a, s: left(v.until), v: v.via } : { id: a, s: left(v.until) }); }
     const m = [], done = [], ap = [], ask = [], chat = {};
     for (const [k, v] of matches) if (fresh(v.at)) {
       const [a, b] = k.split('|'); const o = a === e ? b : b === e ? a : null; if (!o) continue;

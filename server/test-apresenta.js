@@ -1,0 +1,106 @@
+'use strict';
+const assert = require('assert');
+const { createRadar } = require('./radar.js');
+const { createEsquema } = require('./esquema.js');
+const { createGrupos } = require('./grupos.js');
+const { createApresenta } = require('./apresenta.js');
+const { rude } = require('./words.js');
+
+let T = 20_000_000_000;
+const sent = [];
+const notify = (to, o) => sent.push({ to, ...o });
+let radar = null;
+const esq = createEsquema({ now: () => T, notify, groups: { entityId: (p) => radar.entityId(p), members: (e) => radar.members(e) }, needs: (e) => radar.hasWoman(e) });
+const gr = createGrupos({ now: () => T, notify, dayThumb: (p) => radar.dayThumb(p) });
+radar = createRadar({ now: () => T, rel: esq, grupos: gr });
+const ap = createApresenta({ now: () => T, notify, esquema: esq, radar, grupos: gr, rude });
+
+const mkjpg = (s) => 'data:image/jpeg;base64,' + Buffer.from(s).toString('base64');
+const LAT = -27.5954, LNG = -48.548;
+const mv = (n, e) => [LAT + n / 111320, LNG + e / (111320 * Math.cos(LAT * Math.PI / 180))];
+const put = (p, n, e, sg, nick) => { const [x, y] = mv(n, e); return radar.on(p, { x, y, acc: 10, nick: nick || p.slice(0, 3), thumb: mkjpg('foto-' + p), adult: true, r: 100, sg }); };
+const near = (p, n = 0, e = 0, f) => radar.near(p, ...mv(n, e), f);
+const A = 'aa000001', B = 'bb000002', C = 'cc000003', Tt = 'dd000004', N = 'ee000005', M = 'ff000006';
+const ESQ = { w: 'e', a: 35 };
+const ELA = { w: 'm', a: 27, tp: ['cv'], sk: ['h'] };                   // amiga: procura homens
+const ELE = { w: 'h', a: 30, tp: ['cv'], sk: ['m'], rc: 'camisa azul' };  // o estranho: procura mulheres
+const MULHER2 = { w: 'm', a: 25, tp: ['cv'], sk: ['m'] };                 // procura mulheres: não combina com a amiga B
+
+// perfil Esquematizar: só idade; sem ela, não vale
+assert.strictEqual(put(A, 0, 0, { w: 'e', a: 17 }), 400);
+assert.strictEqual(put(A, 0, 0, ESQ, 'Ana'), 204);
+assert.strictEqual(put(B, 10, 0, ELA, 'Bia'), 204);
+assert.strictEqual(put(Tt, 20, 10, ELE, 'Tom'), 204);
+assert.strictEqual(put(M, 30, 0, MULHER2, 'Mel'), 204);
+assert.strictEqual(put(N, 5, 5, ELE, 'Nando'), 204);
+
+// ---- quem é Esquematizar não aparece para ninguém (nem como ponto)
+for (const p of [B, Tt, M, N]) assert.ok(!near(p, 10, 0).some((o) => o.id === A), 'esquematizar invisível para ' + p);
+assert.deepStrictEqual(near(A), []);                                      // sem escolher um amigo, não vê ninguém
+
+// ---- amizade = grupo em comum
+const g = gr.create(B, { n: 'Amigas da Vila', pn: 'Bar', lat: mv(0, 0)[0], lng: mv(0, 0)[1], at: T + 3600_000, ap: 'open', nick: 'Bia' });
+assert.deepStrictEqual(near(A, 0, 0, B), []);                              // ainda não são amigos: nada
+assert.strictEqual(gr.join(A, 'Ana', g.k).st, 'in');
+assert.deepStrictEqual(gr.matesOf(A), [{ id: B, nick: 'Bia' }]);
+assert.ok(gr.mates(A, B) && !gr.mates(A, Tt));
+
+// ---- o que o Esquematizar vê: só fotos pequenas de quem combina com o AMIGO escolhido
+const seen = near(A, 0, 0, B);
+assert.deepStrictEqual(seen.map((o) => o.id).sort(), [N, Tt].sort());     // Tom e Nando combinam com Bia; Mel não
+for (const o of seen) { assert.ok(o.th && o.ph === 1); for (const k of ['nick', 'w', 'a', 'tp', 'sk', 'rc', 'mb', 'cr', 'm']) assert.ok(!(k in o), 'sem ' + k); }
+assert.deepStrictEqual(near(A, 0, 0, Tt), []);                             // Tom não é amigo dele (não está em grupo com A)
+
+// ---- criar o pedido
+const ph = 'Minha amiga quer ficar com você';
+assert.strictEqual(ap.create(A, { for: Tt, to: N, t: ph }).code, 403);    // só amigos
+assert.strictEqual(ap.create(A, { for: B, to: Tt, t: 'oi' }).code, 400);   // frase curta
+assert.strictEqual(ap.create(A, { for: B, to: Tt, t: 'seu cu' }).code, 400);   // frase imprópria
+assert.strictEqual(ap.create(A, { for: B, to: M, t: ph }).code, 404);     // Mel não combina com a Bia
+assert.strictEqual(ap.create(A, { for: B, to: A, t: ph }).code, 400);
+sent.length = 0;
+const r1 = ap.create(A, { for: B, to: Tt, t: ph }); assert.strictEqual(r1.code, 200);
+assert.deepStrictEqual(sent, [{ to: B, k: 'apr', id: A, r: r1.id }]);     // só a amiga é avisada
+assert.strictEqual(ap.create(A, { for: B, to: Tt, t: ph }).code, 409);    // não repete
+// a amiga vê o pedido: foto pequena do estranho e a frase; sem nome nem dados
+const inc = ap.mine(B).inc[0];
+assert.ok(inc.th.length === 1 && inc.t === ph && inc.nick === 'Ana' && inc.to === Tt && !('a' in inc) && !('w' in inc));
+// nada chegou ao estranho antes de a amiga autorizar
+assert.deepStrictEqual(esq.mine(Tt).inc, []); assert.ok(!sent.some((m) => m.to === Tt));
+assert.deepStrictEqual(ap.mine(A).out.map((x) => x.st), ['wait']);
+assert.strictEqual(ap.decide(A, r1.id, true).code, 403);                  // só a amiga decide
+assert.strictEqual(ap.decide(Tt, r1.id, true).code, 403);
+assert.strictEqual(esq.like(A, Tt, radar.sees(A, Tt), 10).code, 400);      // e o Esquematizar não consegue "dar esquema" por si
+// ---- a amiga autoriza: chega ao estranho como "apresentado por", com a frase
+sent.length = 0;
+const d1 = ap.decide(B, r1.id, true); assert.strictEqual(d1.code, 200); assert.strictEqual(d1.match, false);
+assert.deepStrictEqual(sent.map((m) => m.to + ':' + m.k).sort(), [A + ':aprok', Tt + ':int']);
+assert.deepStrictEqual(sent.find((m) => m.to === Tt), { to: Tt, k: 'int', id: B, s: 600, v: { n: 'Ana', t: ph } });
+assert.deepStrictEqual(esq.mine(Tt).inc, [{ id: B, s: 600, v: { n: 'Ana', t: ph } }]);
+assert.strictEqual(ap.decide(B, r1.id, true).code, 404);                   // decidir de novo não duplica
+// o estranho responde "também quero": deu esquema entre ele e a amiga (a aproximação segue a regra do sim dela)
+assert.deepStrictEqual(esq.like(Tt, B, radar.sees(Tt, B), 10), { code: 200, match: true, par: true });
+assert.ok(esq.mine(B).matches.includes(Tt));
+assert.ok(!near(B, 10, 0).find((o) => o.id === Tt).m);                      // ainda sem o "aceito me aproximar" dela
+
+// ---- recusar é silêncio
+sent.length = 0;
+esq.act(B, Tt, 'bye');                                                      // libera a Bia para um novo interesse
+const r2 = ap.create(A, { for: B, to: N, t: 'Meu amigo é gente boa, conversa com ele' }); assert.strictEqual(r2.code, 200);
+sent.length = 0;
+assert.strictEqual(ap.decide(B, r2.id, false).code, 204);
+assert.deepStrictEqual(sent, []); assert.deepStrictEqual(esq.mine(N).inc, []);   // ninguém avisado
+assert.strictEqual(ap.decide(B, r2.id, true).code, 404);                    // pedido recusado não volta
+
+// ---- qualquer pessoa do app apresenta (não só o Esquematizar), e a frase tem de ser limpa
+assert.strictEqual(put(C, 40, 0, ELE, 'Caio'), 204);
+assert.strictEqual(gr.join(C, 'Caio', gr.mine(B)[0].k).st, 'in');
+const r3 = ap.create(C, { for: B, to: N, t: '  Meu amigo quer te conhecer ‮ <b>oi</b> ' });
+assert.strictEqual(r3.code, 200); assert.ok(!/[<>‮]/.test(ap.mine(B).inc.find((x) => x.r === r3.id).t));
+// ---- amigo fora do radar não recebe pedido
+radar.off(B); assert.strictEqual(ap.create(A, { for: B, to: Tt, t: ph }).code, 403);
+// ---- prazo: o pedido vence em 10 min e a amiga não decide mais
+assert.strictEqual(put(B, 10, 0, ELA, 'Bia'), 204);
+T += 11 * 60_000; assert.strictEqual(ap.decide(B, r3.id, true).code, 404); assert.deepStrictEqual(ap.mine(B).inc, []);
+
+console.log('apresentar amigos: todos os testes passaram');

@@ -28,6 +28,7 @@
   .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:10px 0}
   .chips{display:flex;flex-wrap:wrap;gap:8px}
   .chip{border:1px solid var(--line);background:transparent;color:var(--tx);border-radius:999px;padding:9px 14px;font-size:14px;cursor:pointer}
+  .exgrid{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0} .exp{border:0;background:none;padding:0;display:flex;cursor:pointer} .exp img{width:64px;height:64px;border-radius:50%;object-fit:cover;border:2px solid var(--line)} .exp img+img{margin-left:-18px}
   .chip.sel{background:var(--on);border-color:var(--on);color:var(--bg);font-weight:600}
   #sheetIn input:not([type=checkbox]),#sheetIn select{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:12px;padding:12px;font-size:16px;color-scheme:dark}
   input[type=text],input[type=number]{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:12px;padding:12px;font-size:16px}
@@ -165,7 +166,7 @@
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
-const WHO = { h: 'Homem', m: 'Mulher', c: 'Casal', o: 'Outro' };
+const WHO = { h: 'Homem', m: 'Mulher', c: 'Casal', o: 'Outro', e: '🤝 Esquematizar' };   // Esquematizar: só apresenta amigos
 const WHO_SEEK = { m: 'Mulher', h: 'Homem', c: 'Casal', o: 'Outro' };
 const GEN = { m: 'Ela', h: 'Ele', o: 'Outro' };
 const REL = { m: 'Mulher', h: 'Homem', o: 'Outro' };
@@ -225,7 +226,7 @@ async function shareInvite() {
 // O criador escolhe como se entra (aprovando ou livre), quem convida e pode fechar, trocar o link e remover gente.
 // Quem do grupo chega ao ponto de encontro aparece no radar com a cor do grupo, só para os outros membros.
 // Fotos, só entre membros: antes do dia vale uma foto provisória; no dia vale a foto do dia (a que se tira na hora), que se atualiza sozinha.
-S.grp = []; S.gnear = []; S.gpics = {}; S.gsent = new Set(); S.gk = (location.hash.match(/grupo=([0-9a-f]{24})/) || [])[1] || store.get('gk', '');
+S.grp = []; S.gnear = []; S.gpics = {}; S.gsent = new Set(); S.via = new Map(); S.apInc = []; S.mates = []; S.ex = []; S.exFor = ''; S.gk = (location.hash.match(/grupo=([0-9a-f]{24})/) || [])[1] || store.get('gk', '');
 if (location.hash.includes('grupo=')) history.replaceState(null, '', location.pathname);
 if (S.gk) store.set('gk', S.gk);
 const fmtWhen = (at) => new Date(at).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -239,10 +240,12 @@ async function shareGroup(g) {
 const dayStart = (g) => g.at - 12 * 3600000;                                  // a partir daqui vale só a foto do dia
 /** Manda a minha última foto como provisória (só antes do dia; no dia vale a que eu tirar na hora). */
 async function sendGroupPhoto(g, force) {
-  if (S.sim || !S.tonight.photo || Date.now() >= dayStart(g)) return false;
-  if (!force && S.gsent.has(g.id)) return false; S.gsent.add(g.id);
+  if (S.sim || !S.tonight.photo) return false;                          // antes do dia o servidor guarda como provisória; no dia, como foto do dia
+  const key = g.id + (Date.now() >= dayStart(g) ? 'd' : 't'); if (!force && S.gsent.has(key)) return false; S.gsent.add(key);
   const r = await api('POST', '/v1/grupo/photo?g=' + g.id, { th: S.tonight.photo }); return !!(r && r.status === 204);
 }
+/** Abriu o app no dia, tirou a foto e confirmou perfil e interesses: a foto de hoje vai para os grupos (no dia, ela vale no lugar da provisória). */
+function refreshGroupPhotos() { S.grp.forEach((g) => { if (g.st === 'in') sendGroupPhoto(g, true); }); loadGroups(); }
 async function loadGroupPics(g) {
   if (S.sim || !g.mem.some((m) => m.ph)) return;
   const r = await api('GET', '/v1/grupo/pics?g=' + g.id); if (!r || !r.ok) return;
@@ -252,7 +255,7 @@ async function loadGroupPics(g) {
 async function loadGroups() {
   if (S.sim) return; const r = await api('GET', '/v1/grupo/mine'); if (!r || !r.ok) return;
   const l = await r.json();
-  for (const g of l) if (g.st === 'in') { const me = g.mem.find((m) => m.id === P); if (me && me.ph === 0) sendGroupPhoto(g); }   // entrou sem foto: manda a provisória
+  for (const g of l) if (g.st === 'in') { const me = g.mem.find((m) => m.id === P); if (me && (me.ph === 0 || (Date.now() >= dayStart(g) && me.ph !== 2))) sendGroupPhoto(g); }   // sem foto, ou já é o dia e ainda não mandei a de hoje
   const j = JSON.stringify(l); if (j === S.gj) return; S.gj = j; S.grp = l;
   if (S.tab === 'grp' && S.step === 'app' && !$('#sheet').classList.contains('open')) render();
 }
@@ -332,6 +335,74 @@ async function checkGroupInvite() {
     const o = await x.json(); toast(o.st === 'in' ? 'Você entrou no grupo 👯' : 'Pedido enviado. Aguarde o criador aprovar.');
     S.tab = 'grp'; selTab(); S.gj = ''; await loadGroups(); render();
   };
+}
+
+// ---------------------------------------------------------------- apresentar um amigo(a) ("fazer esquema" para outra pessoa)
+// Quem é Esquematizar (ou qualquer pessoa) escolhe um AMIGO do grupo, aponta alguém e escreve uma frase. Nada chega à pessoa
+// apontada antes de o amigo autorizar. Quem foi apontado responde como em qualquer esquema.
+const PHR = ['Minha amiga quer ficar com você', 'Meu amigo quer ficar com você', 'Minha amiga quer te conhecer'];
+async function loadMates() { S.matesAt = Date.now(); const r = await api('GET', '/v1/apres/mates'); if (r && r.ok) S.mates = await r.json(); }
+async function loadApres() {
+  if (S.sim) return; const r = await api('GET', '/v1/apres/mine'); if (!r || !r.ok) return;
+  const o = await r.json(); const j = JSON.stringify(o.inc); if (j === S.apj) return; S.apj = j; S.apInc = o.inc;
+  if (S.tab === 'esq' && S.step === 'app' && !$('#sheet').classList.contains('open')) render();
+}
+function drawEx(v) {
+  const on = S.mates.filter((m) => m.on), off = S.mates.filter((m) => !m.on);
+  if (S.exFor && !on.some((m) => m.id === S.exFor)) { S.exFor = ''; S.ex = []; }
+  const fr = S.mates.find((m) => m.id === S.exFor); const fn = fr ? esc(fr.nick) : '';
+  let h = '<h2>🤝 Esquematizar</h2><p class="sub">Você apresenta amigos. Ninguém vê você, e você vê só fotos pequenas: sem nome, sem dados.</p>';
+  if (!S.mates.length) h += '<div class="card"><b>Falta um grupo de amigos</b><div class="mini">Seu amigo(a) cria um grupo na aba Grupos e manda o link no WhatsApp. Ao abrir o link, vocês ficam amigos aqui e você pode apresentar.</div><button class="btn" id="exGrp">Ir para Grupos</button></div>';
+  else {
+    h += `<div class="card"><b>Para quem você quer fazer esquema?</b><div class="chips">${on.map((m) => `<button class="chip ${m.id === S.exFor ? 'sel' : ''}" data-exf="${m.id}">${esc(m.nick)}</button>`).join('')}</div>${on.length ? '' : '<div class="mini">Nenhum amigo seu está no app agora.</div>'}${off.length ? `<div class="mini">Fora do app agora: ${off.map((m) => esc(m.nick)).join(', ')}</div>` : ''}</div>`;
+    if (S.exFor) h += S.ex.length ? `<div class="card"><b>Toque em quem você quer apontar</b><div class="exgrid">${S.ex.map((o) => `<button class="exp" data-ext="${o.id}" aria-label="Pessoa"><img src="${esc(o.th)}" alt="">${o.th2 ? `<img src="${esc(o.th2)}" alt="">` : ''}</button>`).join('')}</div><div class="mini">Só aparecem pessoas que combinam com ${fn} e estão perto.</div></div>` : `<p class="mini center">Ninguém que combine com ${fn} por perto agora. A lista atualiza sozinha.</p>`;
+  }
+  h += '<button class="btn ghost" id="toSelf">Quero fazer esquema para mim</button>';
+  if (v.dataset.ex === h && $('#toSelf')) return; v.dataset.ex = h; v.innerHTML = h;
+  const g = $('#exGrp'); if (g) g.onclick = () => { S.tab = 'grp'; selTab(); render(); };
+  v.querySelectorAll('[data-exf]').forEach((b) => b.onclick = () => { S.exFor = b.dataset.exf; S.ex = []; v.dataset.ex = ''; render(); clearTimeout(tick.h); tick(); });
+  v.querySelectorAll('[data-ext]').forEach((b) => b.onclick = () => { const o = S.ex.find((x) => x.id === b.dataset.ext); if (o) openIntro(o.id, o.th, o.th2, S.exFor); });
+  $('#toSelf').onclick = () => { if (!confirm('Mudar o cadastro para fazer esquema para você? Você passa a aparecer no radar como qualquer pessoa.')) return; S.prof.who = ''; S.prof.tp = []; S.prof.sk = []; v.dataset.ex = ''; S.step = 'cad'; render(); };
+}
+/** Escolhe o amigo (se ainda não foi escolhido), escreve a frase e manda o pedido. */
+async function openIntro(to, th, th2, forId) {
+  await loadMates(); const on = S.mates.filter((m) => m.on); let sel = forId || (on.length === 1 ? on[0].id : '');
+  const box = $('#sheetIn'); box.className = 'in'; const fr = () => S.mates.find((m) => m.id === sel);
+  box.innerHTML = `<h2>🤝 Apresentar um amigo(a)</h2><div class="exgrid" style="justify-content:center">${th ? `<span class="exp"><img src="${esc(th)}" alt="">${th2 ? `<img src="${esc(th2)}" alt="">` : ''}</span>` : ''}</div>
+    <p class="sub center">A pessoa só fica sabendo se o seu amigo(a) autorizar.</p>
+    ${forId ? '' : `<label class="l">Para qual amigo(a)?</label><div class="chips">${on.map((m) => `<button class="chip ${m.id === sel ? 'sel' : ''}" data-if="${m.id}">${esc(m.nick)}</button>`).join('')}</div>${on.length ? '' : '<div class="warn">Nenhum amigo seu (do mesmo grupo) está no app agora. Para apresentar, vocês precisam estar no mesmo grupo.</div>'}`}
+    <label class="l">Sua frase</label><input id="iph" maxlength="100" value="${esc(PHR[0])}" autocomplete="off">
+    <div class="chips">${PHR.map((t, i) => `<button class="chip" data-ip="${i}">${esc(t)}</button>`).join('')}</div>
+    <button class="btn" id="iGo">Enviar pedido</button><button class="btn ghost" id="close">Cancelar</button>`;
+  $('#sheet').classList.add('open'); $('#close').onclick = closeSheet;
+  box.querySelectorAll('[data-if]').forEach((b) => b.onclick = () => { sel = b.dataset.if; box.querySelectorAll('[data-if]').forEach((x) => x.classList.toggle('sel', x === b)); });
+  box.querySelectorAll('[data-ip]').forEach((b) => b.onclick = () => { $('#iph').value = PHR[+b.dataset.ip]; });
+  $('#iGo').onclick = async () => {
+    const t = $('#iph').value.trim(); if (!sel) return toast('Escolha o amigo(a).'); if ([...t].length < 3) return toast('Escreva uma frase.');
+    const b = $('#iGo'); b.disabled = true;
+    const r = await api('POST', `/v1/apres/new?for=${sel}&to=${to}&x=${encodeURIComponent(t)}`); b.disabled = false;
+    if (r && r.ok) { closeSheet(); toast('Pedido enviado' + (fr() ? ' para ' + fr().nick : '') + '. Só segue se a pessoa autorizar.'); return; }
+    const c = r && r.status;
+    toast(c === 403 ? 'Vocês precisam estar no mesmo grupo, e seu amigo(a) precisa estar no app agora.' : c === 404 ? 'Essa pessoa não combina com seu amigo(a) ou saiu do alcance.' : c === 409 ? 'Você já mandou esse pedido.' : c === 429 ? 'Limite de pedidos por agora. Espere um pouco.' : c === 400 ? 'Escreva uma frase educada, sem contatos.' : 'Não foi agora. Tente de novo.');
+  };
+}
+/** Pedidos que EU (o amigo) preciso decidir: a foto pequena de quem foi apontado e a frase. Nada chegou à pessoa ainda. */
+function introInboxHtml() {
+  if (!S.apInc.length) return '';
+  return '<h3 class="sh">Apresentações para você</h3>' + S.apInc.map((a) => `<div class="card"><div style="display:flex;gap:12px;align-items:center"><span class="exp">${(a.th || []).map((u) => `<img src="${esc(u)}" alt="">`).join('')}</span><div><b>${esc(a.nick)} quer te apresentar esta pessoa</b><div class="mini" style="margin:2px 0">“${esc(a.t)}”</div></div></div>
+    <div class="row"><button class="btn fr" data-aok="${a.r}">Autorizar</button><button class="btn ghost" data-ano="${a.r}">Agora não</button></div>
+    <div class="mini">Só chega a essa pessoa se você autorizar. Faltam ${left(Date.now() + a.s * 1000)}.</div></div>`).join('');
+}
+function apBind(v) {
+  v.querySelectorAll('[data-aok],[data-ano]').forEach((b) => b.onclick = async () => {
+    const ok = !!b.dataset.aok; const id = b.dataset.aok || b.dataset.ano; b.disabled = true;
+    const r = await api('POST', `/v1/apres/decide?r=${id}&ok=${ok ? 1 : 0}`);
+    S.apj = ''; await loadApres();
+    if (r && r.ok) { toast(ok ? 'Autorizado. Se a pessoa quiser, vocês dão esquema.' : 'Tudo bem. Ninguém fica sabendo.'); await loadMine(); }
+    else if (r && r.status === 204) toast('Tudo bem. Ninguém fica sabendo.');
+    else toast(r && r.status === 423 ? 'Você já está num esquema ou esperando resposta. Um por vez.' : r && r.status === 400 ? 'Essa pessoa saiu do alcance.' : 'Esse pedido já passou.');
+    render();
+  });
 }
 
 // ---------------------------------------------------------------- rede
@@ -524,8 +595,10 @@ async function tick() {
     if (S.acc > 60) { S.onErr = 'GPS fraco (' + Math.round(S.acc) + ' m). Espere uns segundos ou vá para um lugar mais aberto.'; return; }
     if (!S.lastOn || now - S.lastOn > 30_000 || (S.onAt && meters(S.onAt, S.loc) > 8)) await beOn();
     if (open() && (!S.mineAt || now - S.mineAt > 10000)) { S.mineAt = now; await loadMine(); }
-    const r = await api('GET', `/v1/radar/near?x=${S.loc[0]}&y=${S.loc[1]}`);
-    if (r && r.ok) {
+    if (S.prof.who === 'e' && (!S.matesAt || now - S.matesAt > 8000)) await loadMates();
+    const r = await api('GET', `/v1/radar/near?x=${S.loc[0]}&y=${S.loc[1]}${S.prof.who === 'e' && S.exFor ? '&for=' + S.exFor : ''}`);
+    if (r && r.ok && S.prof.who === 'e') { S.ex = await r.json(); S.people = new Map(); S.dots = 0; mapUpdate([]); }   // Esquematizar: só fotos pequenas
+    else if (r && r.ok) {
       const list = await r.json(); const m = new Map(); let dots = 0;
       for (const o of list) { if (o.ph && o.th && o.w) m.set(o.id, o); else if (!o.gr) dots++; }
       S.gnear = list.filter((o) => o.gr);
@@ -546,13 +619,15 @@ function listen() {
   es.onmessage = async (ev) => {
     let o; try { o = JSON.parse(decodeURIComponent(escape(atob(ev.data)))); } catch (_) { return; }
     if (!o || typeof o.k !== 'string' || !/^[0-9a-f]{8}$/.test(o.id || '')) return;
+    if (o.k === 'apr') { vibrate(80); toast('🤝 Alguém quer te apresentar uma pessoa. Veja em Interesses.'); if (S.tab !== 'esq') S.unread++; S.apj = ''; loadApres(); render(); return; }
+    if (o.k === 'aprok') { vibrate(60); toast('🤝 Seu amigo(a) autorizou. O pedido seguiu.'); return; }
     if (o.k === 'gpend' || o.k === 'gjoin' || o.k === 'gin' || o.k === 'gout' || o.k === 'gown') {
       const m = { gpend: 'Alguém pediu para entrar no seu grupo. Veja na aba Grupos.', gjoin: 'Mais uma pessoa entrou no seu grupo.', gin: 'Você entrou no grupo 👯', gout: 'Você não está mais em um grupo.', gown: 'A criadora saiu: agora o grupo é seu.' }[o.k];
       vibrate(80); toast(m); S.gj = ''; loadGroups(); return;
     }
     if (S.sim) { if (o.k === 'esq' || o.k === 'int') { vibrate([80, 60, 160]); toast(o.k === 'esq' ? 'Deu esquema DE VERDADE! Saia da simulação para ver.' : 'Alguém quer te conhecer DE VERDADE! Saia da simulação para ver.'); } return; }
     const p = S.people.get(o.id); const nick = p ? nameOf(p) : 'Seu esquema';
-    if (o.k === 'int') { S.inc.set(o.id, Date.now() + (o.s || 600) * 1000); if (S.tab !== 'esq') S.unread++; heartFly(); render(); }   // só o coração sobe do ícone de Interesses
+    if (o.k === 'int') { if (o.v) { S.via.set(o.id, o.v); toast('🤝 ' + String(o.v.n || 'Um amigo') + ' te apresentou alguém: ' + String(o.v.t || '').slice(0, 60)); } S.inc.set(o.id, Date.now() + (o.s || 600) * 1000); if (S.tab !== 'esq') S.unread++; heartFly(); render(); }   // só o coração sobe do ícone de Interesses
     if (o.k === 'xint') { S.inc.delete(o.id); render(); }
     if (o.k === 'esq') { await loadMine(); S.matches.add(o.id); S.likes.add(o.id); S.inc.delete(o.id); S.until.delete(o.id); dropPending(o.id); if (!S.chat.has(o.id)) S.chat.set(o.id, []); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(o.id); render(); }
     if (o.k === 'ap') {                                                   // ela aceitou se aproximar: liga o ponto exato e a linha
@@ -576,6 +651,7 @@ async function loadMine() {
   const r = await api('GET', '/v1/radar/mine');
   if (r && r.ok) {
     const o = await r.json(); const t = Date.now();
+    S.via = new Map((o.inc || []).filter((x) => x.v).map((x) => [x.id, x.v])); loadApres();
     S.likes = new Set(o.likes.map((x) => x.id)); S.until = new Map(o.likes.map((x) => [x.id, t + x.s * 1000])); S.inc = new Map((o.inc || []).map((x) => [x.id, t + x.s * 1000]));
     S.matches = new Set(o.matches); S.par = new Set(o.par || []); S.cp = o.cp || 0; S.eid = o.me || null;
     S.done = new Set(o.done || []); S.chat = new Map(Object.entries(o.chat || {}));
@@ -1182,11 +1258,11 @@ function selTab() { document.querySelectorAll('nav button').forEach((x) => x.cla
 /** Barra de cima da aba Aqui: avisos, lugar (entrar / estou dentro) e Mapa | Lista. O mapa fica fora e não pisca. */
 function renderTop() {
   tint();
-  const top = $('#top'); const showMap = S.step === 'app' && S.tab === 'here' && S.mode === 'map';
+  const top = $('#top'); const showMap = S.step === 'app' && S.tab === 'here' && S.mode === 'map' && S.prof.who !== 'e';
   const mw = $('#mapWrap'); const was = mw.classList.contains('hide'); mw.classList.toggle('hide', !showMap); if (showMap && was) resize();
   const pill = $('#pill');
   pill.className = 'pill ' + (open() ? 'open' : 'inv') + (S.step !== 'app' ? ' hide' : ''); pill.textContent = open() ? '💜 Aberto(a)' : '👻 Invisível';
-  if (S.step !== 'app' || S.tab !== 'here') { top.innerHTML = ''; return; }
+  if (S.step !== 'app' || S.tab !== 'here' || S.prof.who === 'e') { top.innerHTML = ''; return; }
   let h = S.sim ? '<div class="place sim"><span style="font-size:20px">🎬</span><div class="sp"><b style="color:#ffe2a3">Simulação</b><div class="mini" style="margin:0;color:#e6c98a">Pessoas fictícias (rostos gerados por IA). Nada sai deste celular.</div></div><button class="out" id="simOff" style="color:#ffe2a3;border-color:#6b5214">Sair</button></div>' : statusLine();
   const ip = S.inPlace; const cand = !ip ? placeHere() : null;
   if (ip) h += `<div class="place in"><span style="font-size:20px">📍</span><div class="sp"><b>Você está dentro: ${esc(ip.name)}</b><div class="mini" style="color:#9fe7bf;margin:0">${open() ? 'Aparece aqui dentro, com foto, para quem combina.' : 'Aqui dentro você é um ponto sem nome.'}</div></div><button class="out" id="leavePl">Sair</button></div>
@@ -1235,7 +1311,7 @@ function render() {
     <div class="card"><label class="l">Como quer ser chamado(a)</label><input type="text" id="nick" maxlength="20" value="${esc(pf.nick)}" placeholder="Apelido" autocomplete="nickname">
     <label class="l">Idade</label><input type="number" id="age" inputmode="numeric" min="18" max="99" value="${esc(pf.age)}" placeholder="18+">
     <label class="l">Eu sou</label>${chips(WHO, pf.who, 'who', false)}
-    ${pf.who === 'c' ? `<div class="tip">💑 Cada um entra pelo <b>próprio celular</b>, com a própria foto. No mapa, vocês viram um perfil só, com as duas fotos, e só aparecem quando os dois estão no app.</div>
+    ${pf.who === 'e' ? '<div class="tip">🤝 <b>Esquematizar</b>: você entra só para apresentar amigos, mesmo sendo casado(a) ou namorando. Ninguém vê você, e você vê só fotos pequenas, sem nome e sem dados. Se quiser fazer esquema para você, é só mudar o cadastro depois.</div>' : pf.who === 'c' ? `<div class="tip">💑 Cada um entra pelo <b>próprio celular</b>, com a própria foto. No mapa, vocês viram um perfil só, com as duas fotos, e só aparecem quando os dois estão no app.</div>
     <label class="l">Quem é você no casal</label>${chips(GEN, pf.g, 'g', false)}
     <label class="l">Você fica com</label>${chips(REL, pf.rl, 'rl')}
     <label class="l">O casal topa</label>${chips(wantsFor('c'), pf.tp, 'tp')}
@@ -1272,6 +1348,7 @@ function render() {
 
 function renderApp(v) {
   const list = [...S.people.values()];
+  if (S.tab === 'here' && S.prof.who === 'e') { drawEx(v); return; }
   if (S.tab === 'here') {
     if (S.mode === 'map') {
       const h = !open() ? '<p class="mini center">👻 Invisível: você é o ponto laranja. Toque em <b>👻 Invisível</b> lá em cima para aparecer com foto.</p>'
@@ -1290,7 +1367,7 @@ function renderApp(v) {
     const w = [...S.likes].filter((id) => !S.matches.has(id)); const ic = [...S.inc.keys()].filter((id) => !S.matches.has(id));
     const nm = (p) => (p ? esc(nameOf(p)) : 'Fora do alcance agora');
     const srow = (id, sub, kind) => { const p = S.people.get(id); return `<div class="srow" data-${kind}="${id}">${p ? `<img src="${esc(p.th)}" alt="">` : '<span class="ph0"></span>'}<b>${nm(p)}</b><span>${sub}</span></div>`; };
-    let h = '';
+    let h = introInboxHtml();
     if (act) {
       const p = S.people.get(act); const n = (S.chat.get(act) || []).filter((x) => x.me).length; const col = pairColor(S.eid || P, act);
       h += `<div class="hero" data-m="${act}"><div class="hl">Deu esquema 💜</div>${p ? (p.th2 ? `<span class="duo" style="margin:0 auto"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></span>` : `<img class="hp" src="${esc(p.th)}" alt="">`) : ''}
@@ -1301,13 +1378,14 @@ function renderApp(v) {
     if (w.length) h += `<h3 class="sh">Esperando resposta</h3>${w.map((id) => srow(id, S.until.has(id) ? left(S.until.get(id)) : '—', 'p')).join('')}`;
     if (done.length) h += `<h3 class="sh">Encontros de hoje</h3>${done.map((id) => srow(id, '🎉', 'm')).join('')}`;
     if (!h) h = '<p class="sub" style="margin-top:16px">Nada por aqui ainda. Quando alguém quiser te conhecer, um coração roxo sobe deste ícone.</p>';
-    v.innerHTML = h;
+    v.innerHTML = h; apBind(v);
   }
   if (S.tab === 'grp') { drawGroups(v); return; }
   if (S.tab === 'me') {
     const pf = S.prof, tn = S.tonight; const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); const inst = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     v.innerHTML = `<h2>Eu</h2><div class="card center"><img class="bigph" style="width:110px;height:110px;border-radius:50%;border:3px solid var(--on)" src="${esc(tn.photo)}" alt=""><b>${esc(pf.nick)}</b><div class="mini">${pf.who === 'c' ? 'Casal · ' + g2(pf.g) + ', ' + esc(pf.age) + ' · fica com ' + lower(pf.rl.map((x) => REL[x])) : WHO[pf.who] + ', ' + esc(pf.age)} · ${pf.tp.map((k) => WANTS[k]).join(', ') || '—'}</div><div class="mini">${pf.who === 'c' ? 'O casal sai com: ' + lower(pf.sk.map((k) => C_SEEK[k])) : 'Quero conhecer: ' + pf.sk.map((k) => WHO_SEEK[k]).join(', ')}</div></div>
     ${pf.who === 'c' ? `<div class="card"><b>💑 Casal</b><div class="mini">${S.cp === 2 ? 'Seu par está no app: vocês aparecem como um perfil só.' : 'Seu par ainda não entrou hoje. O casal só aparece quando os dois estão no app.'}</div><button class="btn fr" id="invite">Mandar o link para meu par</button></div>` : ''}
+    ${pf.who === 'e' ? '<div class="card"><b>🤝 Modo Esquematizar</b><div class="mini">Você só apresenta amigos. Ninguém vê você. Quer fazer esquema para você?</div><button class="btn ghost" id="toSelf2">Mudar para fazer esquema para mim</button></div>' : ''}
     <div class="card"><b>Fotos de corpo inteiro</b><div class="mini">Opcional. Só pela câmera; aparecem no seu perfil para quem combina com você.</div>${bodySlots()}</div>
     <div class="card"><b>Como estou agora</b><div class="mini">${open() ? '💜 Aberto(a) a conhecer' : '👻 Invisível (um ponto sem nome)'}${S.inPlace ? ' · dentro de ' + esc(S.inPlace.name) : ''}</div><button class="btn ghost" id="chg">Mudar</button><button class="btn ghost" id="newPhoto">Tirar outra foto</button><button class="btn ghost" id="editCad">Mudar cadastro</button></div>
     ${inst ? '' : `<div class="card"><b>Deixe na tela de início</b><div class="mini">${ios ? 'No Safari: toque em Compartilhar (□↑) › Adicionar à Tela de Início. Assim você recebe os avisos e não perde seu cadastro.' : 'Toque no menu do navegador (⋮) › Adicionar à tela inicial. Abre direto, como um app.'}</div>${S.installEvt ? '<button class="btn" id="install">Adicionar agora</button>' : ''}</div>`}
@@ -1410,6 +1488,7 @@ function drawPerson() {
   const liked = S.likes.has(id), m = S.matches.has(id), inc = S.inc.get(id); const ela = pr(p, 'ela', 'ele', 'eles'), Ela = pr(p, 'Ela', 'Ele', 'Eles');
   const ce = curEsq(), ci = curInt(); const busyE = ce && ce !== id, busyI = !busyE && ci && ci !== id;
   box.innerHTML = `${p.th2 ? `<div class="bigduo"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></div>` : `<img class="bigph" src="${esc(p.th)}" alt="">`}<div id="bp"></div><div class="center"><h2 style="margin:4px 0">${esc(nameOf(p))}</h2><div class="mini">${about(p)}</div><div style="margin:8px 0">${tags(p)}</div></div>
+  ${inc && !m && S.via.get(id) ? `<div class="tip">🤝 <b>${esc(S.via.get(id).n)}</b> apresentou ${esc(nameOf(p))} a você: “${esc(S.via.get(id).t)}”</div>` : ''}
   ${inc && !m ? `<div class="near inc" style="cursor:default;text-align:center">💜 <b>${esc(nameOf(p))} quer te conhecer</b><br><span class="mini" style="color:#f3c6ff">Responda em até <b id="cd" data-u="${inc}">${left(inc)}</b>. Se não for para você, ${ela} não fica sabendo.</span></div>` : ''}
   ${S.prof.who === 'c' ? `<div class="tip">💑 ${S.par.has(id) ? '<b>Seu par já curtiu.</b> Se você marcar também, vale como interesse do casal.' : 'No casal, o interesse só vale quando <b>os dois</b> marcam (cada um no seu celular).'}</div>` : ''}
   ${m ? `<button class="btn fr" id="seeMatch">${S.done.has(id) ? 'Encontro concluído 🎉' : 'Deu esquema! Abrir o chat do encontro'}</button>`
@@ -1419,12 +1498,14 @@ function drawPerson() {
     : busyI ? `<div class="tip">⏳ Um interesse por vez: você está esperando a resposta de <b>${esc(nickOf(ci))}</b> (faltam ${left(S.until.get(ci))}). Quando acabar, dá para marcar outro.</div><button class="btn ghost" id="goInt">Ver ${esc(nickOf(ci))}</button>`
     : `<label class="l">Prazo para ${ela} responder</label><div class="chips">${[5, 10, 15, 20].map((n) => `<button class="chip ${S.mins === n ? 'sel' : ''}" data-min="${n}">${n} min</button>`).join('')}</div>
        <button class="btn fr" id="like">💜 Quero te conhecer</button><p class="mini">${Ela} recebe na hora sua foto e quem você é. Se não for dos dois, no fim do prazo vocês somem um para o outro, e você não fica sabendo se foi um não.</p>`}
+  ${m || S.sim ? '' : '<button class="btn ghost" id="introBtn">🤝 Apresentar um amigo(a)</button>'}
   <div class="row"><button class="btn ghost" id="hide">🙈 Ocultar</button><button class="btn ghost" id="block">Bloquear</button><button class="btn ghost" id="report">Denunciar</button></div>
   <button class="btn ghost" id="close">Fechar</button>`;
   box.querySelectorAll('[data-min]').forEach((b) => b.onclick = () => { S.mins = +b.dataset.min; store.set('mins', S.mins); drawPerson(); });
   const L = $('#like'); if (L) L.onclick = () => { L.disabled = true; doLike(id); };
   const Y = $('#yes'); if (Y) Y.onclick = () => { Y.disabled = true; doLike(id); };
   const N = $('#no'); if (N) N.onclick = () => doHide(id, 'Tudo bem. ' + nameOf(p) + ' não fica sabendo.');
+  const IB = $('#introBtn'); if (IB) IB.onclick = () => openIntro(id, p.th, p.th2, '');
   $('#hide').onclick = () => doHide(id, nameOf(p) + ' foi ocultada. Vocês não se veem mais hoje.');
   const U = $('#unlike'); if (U) U.onclick = async () => { if (S.sim) { const q = S.sim.ppl.find((x) => x.id === id); if (q) q.hidden = true; } else await api('POST', '/v1/radar/unlike?to=' + id); S.likes.delete(id); S.until.delete(id); S.people.delete(id); const o = objs.get(id); if (o) o.gone = true; closeSheet(); toast('Você desistiu. Vocês não se veem mais hoje.'); };
   const SM = $('#seeMatch'); if (SM) SM.onclick = () => showMatch(id);
@@ -1550,14 +1631,15 @@ function bind() {
     if (!(+pf.age >= 18 && +pf.age <= 99)) return toast('Só para maiores de 18.');
     if (!$('#adult').checked) return toast('Confirme que tem 18 anos ou mais.');
     if (!pf.who) return toast('Escolha: homem, mulher, casal ou outro.');
-    if (!pf.tp.length) return toast('Escolha pelo menos uma coisa que você topa.');
-    if (!pf.sk.length) return toast(pf.who === 'c' ? 'Escolha com quem o casal sai.' : 'Escolha quem você quer conhecer.');
+    if (pf.who !== 'e' && !pf.tp.length) return toast('Escolha pelo menos uma coisa que você topa.');
+    if (pf.who !== 'e' && !pf.sk.length) return toast(pf.who === 'c' ? 'Escolha com quem o casal sai.' : 'Escolha quem você quer conhecer.');
     if (pf.who === 'c') {
       if (!pf.g) return toast('Diga quem é você no casal.');
       if (!pf.rl.length) return toast('Diga com quem você fica.');
       if (S.invite) pf.cs = S.invite; else if (!pf.cs) pf.cs = hex(16);
     } else if (pf.sk.includes('c') && !pf.cr.length) return toast('Diga com quem do casal você fica.');
     S.invite = '';
+    if (pf.who === 'e') { pf.tp = []; pf.sk = []; pf.cr = []; S.tonight.signal = 'y'; store.set('tonight', S.tonight); }   // Esquematizar: sem perfil de paquera; entra direto
     store.set('prof', pf); S.ck = await coupleKey(pf.who === 'c' ? pf.cs : ''); S.lastOn = 0;
     S.step = S.tonight.photo && S.tonight.fv ? (S.tonight.signal ? 'app' : 'signal') : 'photo'; render(); if (S.step === 'app') go(); if (S.step === 'photo') openCam();
   };
@@ -1568,10 +1650,11 @@ function bind() {
   document.querySelectorAll('[data-bs]').forEach((b) => b.onclick = () => bodyCam(+b.dataset.bs));
   document.querySelectorAll('[data-brm]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const a = (S.tonight.b || [null, null]).slice(); a[+b.dataset.brm] = null; S.tonight.b = a; store.set('tonight', S.tonight); sendPics(); render(); if ($('#vid')) openCam(); });
   const rc = $('#rc'); if (rc) rc.oninput = () => { S.tonight.rc = rc.value.slice(0, 40); };
-  const gp = $('#goPhoto'); if (gp) gp.onclick = () => { if (!(S.tonight.photo && S.tonight.fv)) return; stopCam(); store.set('tonight', S.tonight); S.lastOn = 0; S.step = S.tonight.signal ? 'app' : 'signal'; render(); if (S.step === 'app') go(); };
+  const gp = $('#goPhoto'); if (gp) gp.onclick = () => { if (!(S.tonight.photo && S.tonight.fv)) return; stopCam(); if (S.prof.who === 'e') S.tonight.signal = 'y'; store.set('tonight', S.tonight); S.lastOn = 0; S.step = S.tonight.signal ? 'app' : 'signal'; refreshGroupPhotos(); render(); if (S.step === 'app') go(); };
+  const ts = $('#toSelf2'); if (ts) ts.onclick = () => { if (!confirm('Mudar o cadastro para fazer esquema para você? Você passa a aparecer no radar como qualquer pessoa.')) return; S.prof.who = ''; S.prof.tp = []; S.prof.sk = []; S.step = 'cad'; render(); };
   const ec = $('#editCad'); if (ec) ec.onclick = () => { stopCam(); S.step = 'cad'; render(); };
   document.querySelectorAll('.sig').forEach((b) => b.onclick = () => { S.tonight.signal = b.dataset.s; render(); });
-  const gs = $('#goSig'); if (gs) gs.onclick = () => { store.set('tonight', S.tonight); S.step = 'app'; S.tab = 'here'; selTab(); S.lastOn = 0; S.people.clear(); objs.clear(); render(); go(); clearTimeout(tick.h); tick(); };
+  const gs = $('#goSig'); if (gs) gs.onclick = () => { store.set('tonight', S.tonight); refreshGroupPhotos(); S.step = 'app'; S.tab = 'here'; selTab(); S.lastOn = 0; S.people.clear(); objs.clear(); render(); go(); clearTimeout(tick.h); tick(); };
   const ch = $('#chg'); if (ch) ch.onclick = () => { S.step = 'signal'; render(); };
   const sl = $('#simLink'); if (sl) sl.onclick = (e) => { e.preventDefault(); simStart(); };
   const go1 = $('#goOpen'); if (go1) go1.onclick = () => setSignal('y');
@@ -1589,7 +1672,7 @@ $('#sheet').onclick = (e) => { if (e.target.id === 'sheet') closeSheet(); };
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; });
 
 let started = false;
-async function go() { if (started) return; started = true; setTimeout(sendPics, 1500); S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); loadGroups().then(checkGroupInvite); setInterval(loadGroups, 20000); setInterval(() => { if (S.tab === 'grp') S.grp.forEach((g) => g.st === 'in' && loadGroupPics(g)); }, 60000); }
+async function go() { if (started) return; started = true; setTimeout(refreshGroupPhotos, 2500); setTimeout(sendPics, 1500); S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); loadGroups().then(checkGroupInvite); setInterval(loadGroups, 20000); setInterval(() => { if (S.tab === 'grp') S.grp.forEach((g) => g.st === 'in' && loadGroupPics(g)); }, 60000); }
 render();
 if (S.step === 'app') go();
 if (S.step === 'photo') setTimeout(() => { if ($('#openCam')) openCam(); }, 300);

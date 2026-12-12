@@ -143,8 +143,12 @@ assert.strictEqual(pic(A)[B], JPG3);
 // chegou o dia: a provisória deixa de valer e é apagada; no dia não se manda provisória
 radar.off(B);
 T += 3 * 86400_000 - 6 * 3600_000; gr.tick();                                                      // 6 h antes do horário
-assert.strictEqual(gr.photo(B, far.id, JPG), 403);
-assert.deepStrictEqual(pic(A), {}); assert.deepStrictEqual(gr.mine(A).find((x) => x.id === far.id).mem.map((m) => m.ph), [0, 0]);
+assert.deepStrictEqual(pic(A), {}); assert.deepStrictEqual(gr.mine(A).find((x) => x.id === far.id).mem.map((m) => m.ph), [0, 0]);   // provisória apagada
+// no dia, a foto que ela manda ao abrir o app (sem nem estar no radar) já vale como foto do dia
+assert.strictEqual(gr.photo(B, far.id, JPG2), 204);
+assert.deepStrictEqual(pic(A), { [B]: JPG2 }); assert.deepStrictEqual(gr.mine(A).find((x) => x.id === far.id).mem.map((m) => m.ph), [0, 2]);
+assert.strictEqual(gr.photo(X, far.id, JPG2), 403);
+assert.strictEqual(gr.photo(B, far.id, JPG3), 204); assert.strictEqual(pic(A)[B], JPG3);                       // refez a foto: a nova vale
 // e no radar, quem chegou aparece com a foto do dia só para o grupo
 T += 5 * 3600_000;                                                                                  // 1 h antes: já na janela do radar
 assert.strictEqual(put(A, 5, 0), 204);

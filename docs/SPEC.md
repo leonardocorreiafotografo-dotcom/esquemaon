@@ -42,8 +42,9 @@ convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido 
 
 - **Fotos, só entre membros.** Antes do dia do encontro vale uma **foto provisória** (a última que a pessoa tinha, enviada
   ao entrar, e que ela pode atualizar). A partir do **dia** (12 h antes do horário) a provisória deixa de valer e é
-  apagada: vale a **foto do dia**, a que ela tira na hora para entrar no radar, e que se atualiza sozinha sempre que
-  ela refaz a foto. Quem não é do grupo nunca recebe foto, nome nem lista. A lista de grupos não carrega fotos (elas vêm
+  apagada: vale a **foto do dia**, a que ela tira ao abrir o app no dia (ao entrar, ver pessoas e confirmar perfil e
+  interesses). O app a manda para os grupos nesse momento, mesmo sem a pessoa estar no radar, e ela se atualiza sozinha
+  sempre que ela refaz a foto. Quem não é do grupo nunca recebe foto, nome nem lista. A lista de grupos não carrega fotos (elas vêm
   numa chamada à parte, só para membros).
 
 - **O criador decide e pode mudar a qualquer momento:** entrada com aprovação ou livre; só ele convida ou qualquer
@@ -58,6 +59,27 @@ convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido 
 - **Sair:** qualquer membro sai quando quiser e **não entra mais** (nem pelo mesmo link). Se quem sai é o criador, o
   grupo passa para o membro mais antigo; se não sobra ninguém, o grupo acaba.
 - Até 3 grupos por criador, 30 membros. Tudo em memória; some 12 h depois do horário.
+
+## Esquematizar: apresentar um amigo(a) (versão por link)
+
+Quem entra no sistema só para fazer esquema para outra pessoa (pode ser casado(a) ou namorando) escolhe **Esquematizar**
+no cadastro. Esse perfil:
+- **Não aparece para ninguém**, nem como ponto, e não tem perfil de paquera (só idade, para o 18+).
+- **Vê só a foto pequena** de quem combina com o AMIGO escolhido: sem nome, sem idade, sem dados.
+- Só tem uma função: **conectar duas pessoas**. Escolhe o amigo(a) (alguém do mesmo grupo, no app agora), aponta uma
+  pessoa e escreve uma frase ("Minha amiga quer ficar com você").
+- Pode **mudar o cadastro** a qualquer momento para entrar e fazer esquema para si.
+
+**Qualquer pessoa do app** também apresenta: na ficha de alguém, "Apresentar um amigo(a)".
+
+Regras do pedido:
+1. **Nada chega à pessoa apontada antes de o amigo autorizar.** O amigo recebe o pedido em Interesses, com a foto pequena
+   de quem foi apontado e a frase, e decide. Recusar ou deixar passar é silêncio (quem apresentou não sabe qual dos dois).
+   O pedido vale 10 minutos.
+2. Autorizado, vira um interesse do amigo na pessoa, marcado "apresentado por X" e com a frase. A pessoa responde como
+   em qualquer esquema ("Também quero" ou "Agora não"). **Só recebe se o perfil dela também combina com o do amigo.**
+3. Se ela quiser, vale tudo o que já vale num esquema (a aproximação só liga com o sim dela).
+4. Limites: 6 pedidos por noite por quem apresenta; 3 pedidos esperando cada amigo.
 
 Limites: 3 esquemas ativos, 12 por noite. Roupa ("como me reconhecer") e ponto só aparecem depois do aceite.
 

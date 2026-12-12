@@ -33,6 +33,9 @@
  *        (n, pn, x, y, r, at, w, ap=approve|open, inv=owner|members, nick) · join?k&nick · decide?g&to&ok · kick?g&to · leave?g
  *        · set?g&ap&inv&closed=1|0 · rotate?g · end?g
  *        · POST photo?g (corpo {th}: foto provisória, só antes do dia) · GET pics?g (fotos dos membros, só para membros). Ver grupos.js.
+ *   Apresentar um amigo(a) (Esquematizar ou qualquer pessoa): GET /v1/apres/mates · POST /v1/apres/new?for&to&x=frase · GET /v1/apres/mine
+ *        · POST /v1/apres/decide?r&ok=1|0 (só o amigo; nada chega a quem foi apontado antes). near?for=<amigo> serve ao
+ *        Esquematizar (fotos pequenas, sem nome nem dados). Ver apresenta.js.
  *   GET  /v1/radar/pics?p&t&to    as fotos de corpo inteiro de quem eu posso ver no radar (ou com quem deu esquema)
  *   POST /v1/radar/say?p&t&to&x   chat do encontro: 5 mensagens de cada lado, até 140 caracteres
  *        Um interesse por vez: like responde 423 {busy:'int'|'esq', id} se já há um esperando ou um encontro em andamento
@@ -53,6 +56,8 @@ const { createPlaces } = require('./places.js');
 const { createRadar } = require('./radar.js');
 const { createEsquema } = require('./esquema.js');
 const { createGrupos } = require('./grupos.js');
+const { createApresenta } = require('./apresenta.js');
+const { rude } = require('./words.js');
 const { panels: makePanels } = require('./panels.js');
 const { createAccounts } = require('./accounts.js');
 const { dono: makeDono } = require('./dono.js');
@@ -70,6 +75,7 @@ const esquema = createEsquema({
 });
 const grupos = createGrupos({ notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')), dayThumb: (p) => radar.dayThumb(p) });
 const radar = createRadar({ rel: esquema, grupos, goingOf: (p) => places.going(p) });
+const apres = createApresenta({ esquema, radar, grupos, rude, notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')) });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
 const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'face.js': 'text/javascript; charset=utf-8', 'facefinder.bin': 'application/octet-stream', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
 const PLACE_ID = /^[0-9a-f]{12}$/;
@@ -290,11 +296,28 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'GET' && u.pathname.startsWith('/v1/tile/')) return tile(req, res, u);
 
-  if (u.pathname.startsWith('/v1/radar/') || u.pathname.startsWith('/v1/grupo/')) {
+  if (u.pathname.startsWith('/v1/radar/') || u.pathname.startsWith('/v1/grupo/') || u.pathname.startsWith('/v1/apres/')) {
     const p = u.searchParams.get('p'); const h = tokenOk(p, u.searchParams.get('t'));
     if (!h) return bad(res, 400, 'parametros');
     if (!bind(p, h)) return bad(res, 403, 'apelido em uso');
     if (limited(p)) return bad(res, 429, 'devagar');
+    if (u.pathname.startsWith('/v1/apres/')) {                                // apresentar um amigo(a): só segue se o amigo autorizar
+      const sp = u.searchParams; const a = u.pathname.slice('/v1/apres/'.length);
+      if (req.method === 'GET' && a === 'mine') return json(res, 200, apres.mine(p));
+      if (req.method === 'GET' && a === 'mates') return json(res, 200, grupos.matesOf(p).map((m) => ({ ...m, on: radar.introOk(m.id) ? 1 : 0 })));
+      if (req.method !== 'POST') return bad(res, 404, 'nao');
+      if (a === 'new') {
+        const r = apres.create(p, { for: sp.get('for'), to: sp.get('to'), t: sp.get('x') });
+        return r.code === 200 ? json(res, 200, { id: r.id, s: r.s }) : bad(res, r.code, r.why || 'nao');
+      }
+      if (a === 'decide') {
+        const r = apres.decide(p, sp.get('r') || '', sp.get('ok') === '1');
+        if (r.code === 204) { res.writeHead(204); return res.end(); }
+        if (r.code === 423) return json(res, 423, { busy: r.busy, id: r.id });
+        return r.code === 200 ? json(res, 200, { match: r.match, par: r.par, s: r.s }) : bad(res, r.code, 'nao');
+      }
+      return bad(res, 404, 'nao');
+    }
     if (u.pathname.startsWith('/v1/grupo/')) {                                // grupos de amigas (sem conta, sem foto)
       const sp = u.searchParams; const g = sp.get('g') || ''; const to = sp.get('to') || ''; const k = sp.get('k') || '';
       const gOk = /^[0-9a-f]{12}$/.test(g), kOk = /^[0-9a-f]{24}$/.test(k), toOk = PSEUDO.test(to);
@@ -330,7 +353,8 @@ const server = http.createServer((req, res) => {
       return bad(res, 404, 'nao');
     }
     if (req.method === 'GET' && u.pathname === '/v1/radar/near') {
-      const l = radar.near(p, parseFloat(u.searchParams.get('x')), parseFloat(u.searchParams.get('y')));
+      const fo = u.searchParams.get('for');
+      const l = radar.near(p, parseFloat(u.searchParams.get('x')), parseFloat(u.searchParams.get('y')), PSEUDO.test(fo || '') ? fo : null);
       return l ? json(res, 200, l) : bad(res, 400, 'parametros');
     }
     if (req.method === 'POST' && u.pathname === '/v1/radar/off') { res.writeHead(radar.off(p)); return res.end(); }
@@ -457,7 +481,7 @@ setInterval(() => {                                // bate-coração e limpeza
   for (const [p, o] of owners) if (now - o.at > OWNER_TTL_MS) owners.delete(p);
   for (const [p, r] of rate) if (now - r.t > RATE_WINDOW_MS) rate.delete(p);
   for (const [k, r] of ipRate) if (now - r.t > 60_000) ipRate.delete(k);
-  places.tick(); acct.tick(); radar.tick(); esquema.tick(); grupos.tick();
+  places.tick(); acct.tick(); radar.tick(); esquema.tick(); grupos.tick(); apres.tick();
 }, 20_000).unref();
 
 panels = makePanels({ places, acct, json, bad, ipLimited });
@@ -467,4 +491,4 @@ if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`relay ouvindo em ${HOST}:${PORT}`));
 }
 process.on('SIGTERM', () => { places.save(); acct.save(); process.exit(0); });
-module.exports = { server, stats, places, radar, topics, esquema, grupos, acct };
+module.exports = { server, stats, places, radar, topics, esquema, grupos, apres, acct };

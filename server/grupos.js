@@ -11,7 +11,7 @@
  *  - Quem não é membro não vê ninguém: nem lista, nem contagem, nem foto. Quem abre o link só vê nome, lugar e horário.
  *  - Foto, só entre membros: ANTES DO DIA vale uma foto provisória (a última que a pessoa tinha); a partir do dia do
  *    encontro (12 h antes do horário) a provisória deixa de valer e é apagada: vale a FOTO DO DIA, a que a pessoa tira
- *    na hora para entrar no radar, e ela se atualiza sozinha toda vez que ela refaz a foto.
+ *    na hora ao abrir o app no dia (ao confirmar perfil e interesses), e ela se atualiza sozinha toda vez que ela refaz a foto.
  *  - No radar, quem chegou ao ponto de encontro (dentro do raio, na janela do horário) aparece, só para os outros
  *    membros, na cor do grupo, com o apelido e a foto do dia. Antes de chegar, aparece como qualquer pessoa.
  *  - Tudo só na memória; some 12 h depois do horário marcado.
@@ -66,7 +66,7 @@ function createGrupos(opts = {}) {
     const g = {
       id: hex(6), k: '', n: nm.name, pn: pname(o.pn), lat, lng, r, at, w, owner: p, color: COLORS[groups.size % COLORS.length],
       ap: o.ap === 'open' ? 'open' : 'approve', inv: o.inv === 'members' ? 'members' : 'owner', closed: false,
-      mem: new Map([[p, { nick, at: now(), th: '' }]]), pend: new Map(), ban: new Set(),
+      mem: new Map([[p, { nick, at: now(), th: '', dth: '', dat: 0 }]]), pend: new Map(), ban: new Set(),
     };
     setKey(g); groups.set(g.id, g);
     return { code: 200, id: g.id, k: g.k };
@@ -88,7 +88,7 @@ function createGrupos(opts = {}) {
     const nk = nickOf(nick) || p.slice(0, 3);
     if (g.ap === 'open') {
       if (g.mem.size >= MAX_MEMBERS) return { code: 429 };
-      g.mem.set(p, { nick: nk, at: now(), th: '' }); notify(g.owner, { k: 'gjoin', id: p, g: g.id });
+      g.mem.set(p, { nick: nk, at: now(), th: '', dth: '', dat: 0 }); notify(g.owner, { k: 'gjoin', id: p, g: g.id });
       return { code: 200, st: 'in', id: g.id };
     }
     if (g.pend.size >= MAX_PENDING) return { code: 429 };
@@ -96,7 +96,7 @@ function createGrupos(opts = {}) {
     return { code: 200, st: 'pending', id: g.id };
   }
 
-  const admit = (g, p) => { const x = g.pend.get(p); g.pend.delete(p); g.mem.set(p, { nick: x.nick, at: now(), th: '' }); notify(p, { k: 'gin', id: g.owner, g: g.id }); };
+  const admit = (g, p) => { const x = g.pend.get(p); g.pend.delete(p); g.mem.set(p, { nick: x.nick, at: now(), th: '', dth: '', dat: 0 }); notify(p, { k: 'gin', id: g.owner, g: g.id }); };
 
   /** Criador aceita ou recusa um pedido. Recusar também impede de pedir de novo. 204; 403 não é o criador; 404; 429 cheio. */
   function decide(p, id, to, ok) {
@@ -149,16 +149,22 @@ function createGrupos(opts = {}) {
 
   /** A foto que vale de [q] no grupo [g]: a do dia (radar, tirada na hora) ou, antes do dia, a provisória. */
   function shown(g, q) {
-    const d = dayThumb(q); if (d) return { th: d, ph: 2 };
-    const m = g.mem.get(q); if (m && m.th && beforeDay(g)) return { th: m.th, ph: 1 };
+    const d = dayThumb(q); if (d) return { th: d, ph: 2 };                // no radar agora: a foto que acabou de tirar
+    const m = g.mem.get(q);
+    if (m && m.dth && now() - m.dat < 24 * 3600_000) return { th: m.dth, ph: 2 };   // abriu o app hoje (confirmou perfil e interesses)
+    if (m && m.th && beforeDay(g)) return { th: m.th, ph: 1 };
     return { th: '', ph: 0 };
   }
-  /** Foto provisória de um membro (só antes do dia). 204; 400 foto ruim; 403 não é membro ou já é o dia. */
+  /**
+   * Foto de um membro. Antes do dia vale como PROVISÓRIA. No dia (12 h antes do horário em diante) vale como FOTO DO DIA e
+   * passa na frente de tudo: o app a manda sempre que a pessoa abre o app no dia, tira a foto e confirma perfil e
+   * interesses, então ela se atualiza sozinha. 204; 400 foto ruim; 403 não é membro.
+   */
   function photo(p, id, th) {
     const g = find(id); if (!g) return 404; const m = g.mem.get(p); if (!m) return 403;
-    if (!beforeDay(g)) return 403;                                       // no dia só vale a foto do dia
     const t = String(th || ''); if (!JPEG.test(t) || t.length > MAX_THUMB) return 400;
-    m.th = t; return 204;
+    if (beforeDay(g)) m.th = t; else { m.dth = t; m.dat = now(); }
+    return 204;
   }
   /** Fotos dos membros, só para membros: { idDoMembro: foto }. null se não for membro. */
   function pics(p, id) {
@@ -202,6 +208,18 @@ function createGrupos(opts = {}) {
     return out;
   }
 
+  /** [a] e [b] estão juntos em algum grupo (são amigos): é o que permite apresentar um ao outro. */
+  function mates(a, b) {
+    for (const g of groups.values()) if (alive(g) && g.mem.has(a) && g.mem.has(b)) return true;
+    return false;
+  }
+  /** Amigos de [p] (quem está em algum grupo com ele): [{ id, nick }]. */
+  function matesOf(p) {
+    const m = new Map();
+    for (const g of groups.values()) if (alive(g) && g.mem.has(p)) for (const [q, x] of g.mem) if (q !== p && !m.has(q)) m.set(q, x.nick);
+    return [...m].map(([id, nick]) => ({ id, nick }));
+  }
+
   /** Para o radar: grupos de [p] no horário, com quem são os membros. */
   function of(p) {
     const t = now(); const out = [];
@@ -220,7 +238,7 @@ function createGrupos(opts = {}) {
     }
   }
 
-  return { create, peek, join, decide, kick, leave, set, rotate, end, mine, of, photo, pics, tick, MAX_MEMBERS };
+  return { create, peek, join, decide, kick, leave, set, rotate, end, mine, of, photo, pics, mates, matesOf, tick, MAX_MEMBERS };
 }
 
 module.exports = { createGrupos };
