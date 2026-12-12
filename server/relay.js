@@ -54,13 +54,14 @@ const { cleanName, WHY } = require('./words.js');
 
 const places = createPlaces({ dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null, adminKey: process.env.ADMIN_KEY || null });
 const acct = createAccounts({ dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null, places });
+places.setRadius((pl) => acct.radiusOf(pl));                 // tamanho do lugar conforme o plano
 // Esquema (versão por link): o aviso vai pelo mesmo fluxo de eventos, como JSON em base64 (o app Android ignora).
 // Casal: cada um no próprio celular; o radar sabe quem forma cada casal (groups).
 const esquema = createEsquema({
   notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')),
   groups: { entityId: (p) => radar.entityId(p), members: (e) => radar.members(e) },
 });
-const radar = createRadar({ rel: esquema });
+const radar = createRadar({ rel: esquema, goingOf: (p) => places.going(p) });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
 const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'face.js': 'text/javascript; charset=utf-8', 'facefinder.bin': 'application/octet-stream', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
 const PLACE_ID = /^[0-9a-f]{12}$/;
@@ -198,7 +199,7 @@ const server = http.createServer((req, res) => {
   if (req.method === 'POST' && u.pathname === '/v1/here') {
     const q = Object.fromEntries(u.searchParams);
     const p = q.p; const h = tokenOk(p, q.t);
-    if (!h || !PLACE_ID.test(q.id || '') || !['reg', 'in', 'going', 'out'].includes(q.s)) return bad(res, 400, 'parametros');
+    if (!h || !PLACE_ID.test(q.id || '') || !['reg', 'in', 'going', 'out', 'vou', 'naovou'].includes(q.s)) return bad(res, 400, 'parametros');
     if (!bind(p, h)) return bad(res, 403, 'apelido em uso');
     if (limited(p)) return bad(res, 429, 'devagar');
     let code;
@@ -210,7 +211,8 @@ const server = http.createServer((req, res) => {
         if (!nm.ok) return bad(res, 400, 'nome:' + nm.why);
         code = places.reg(p, q.id, parseFloat(q.lat), parseFloat(q.lng), nm.name, own);
       }
-    } else code = places.here(p, q.id, q.s, q);
+    } else if (q.s === 'vou' || q.s === 'naovou') code = places.rsvp(p, q.id, q.s === 'vou');   // festa com data: programar a ida
+    else code = places.here(p, q.id, q.s, q);
     res.writeHead(code); return res.end();
   }
 
@@ -246,7 +248,14 @@ const server = http.createServer((req, res) => {
     const lat = parseFloat(u.searchParams.get('lat')), lng = parseFloat(u.searchParams.get('lng'));
     const r = Math.min(parseFloat(u.searchParams.get('r') || '30') || 30, 100);
     if (!(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180)) return bad(res, 400, 'parametros');
-    return json(res, 200, places.list(lat, lng, r).map((o) => { const b = o.cred ? acct.brandOf(o.id) : null; return b ? { ...o, ...b } : o; }));
+    const out = [];
+    for (const o of places.list(lat, lng, r)) {
+      const pl = o.k === 'a' ? null : places.get(o.id);
+      if (pl && !acct.visible(pl)) continue;                                // festa ainda não paga: não aparece
+      if (pl) o.t = acct.tierOf(pl);                                         // 0 básico (branco), 1 verificado, 2 com marca
+      const b = o.cred ? acct.brandOf(o.id) : null; out.push(b ? { ...o, ...b } : o);
+    }
+    return json(res, 200, out);
   }
 
   if (req.method === 'GET' && u.pathname === '/v1/wave') {

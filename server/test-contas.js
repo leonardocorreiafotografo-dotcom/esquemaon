@@ -17,7 +17,7 @@ assert.strictEqual(cleanName('A').why, 'curto');
 // ---- lugares: ninguém renomeia, ninguém apaga
 let T = 1e12; const now = () => T;
 const pl = createPlaces({ quiet: true, now, adminKey: 'x'.repeat(20) });
-const ac = createAccounts({ now, places: pl });
+const ac = createAccounts({ now, places: pl }); pl.setRadius((x) => ac.radiusOf(x));
 const LAT = -23.55, LNG = -46.63;
 assert.strictEqual(pl.reg('aaaaaaaa', 'abcdef012345', LAT, LNG, 'Bar Teste'), 204);
 assert.strictEqual(pl.reg('bbbbbbbb', 'abcdef012345', LAT, LNG, 'Outro Nome'), 204);
@@ -88,5 +88,46 @@ const nv = ac.addPlace(bob, 'Clube do Bob', LAT + 0.01, LNG, '12.345.678/0001-90
 assert.strictEqual(ac.addPlace(bob, 'Clube do Bob', LAT + 0.01, LNG, '12.345.678/0001-90').code, 409);   // já tem lugar ali
 assert.strictEqual(ac.addPlace(bob, 'Puta Bar', LAT + 0.02, LNG, '12.345.678/0001-90').code, 400);
 assert.ok(ac.search('clube').some((o) => o.id === nv.id && !o.livre));
+
+// ---- tamanho por plano: sem plano 10 m; Presença 20; Marca 20/30; Completo 20 a 50
+{
+  const id = 'abcdef012345'; const P = pl.get(id);
+  assert.strictEqual(ac.radiusOf(pl.get(nv.id)), 10);                                 // ainda sem plano
+  assert.strictEqual(ac.radiusOf(P), 20); assert.strictEqual(ac.tierOf(P), 2);         // Marca ativo: 20 por padrão, faixa com marca
+  assert.strictEqual(ac.setRad(ana, id, 40), 400);                                    // Marca não tem 40
+  assert.strictEqual(ac.setRad(ana, id, 30), 204); assert.strictEqual(ac.radiusOf(P), 30);
+  assert.strictEqual(pl.list(LAT, LNG, 5).find((o) => o.id === id).r, 30);
+  ac.markPaid(id, 'completo', 30); assert.strictEqual(ac.setRad(ana, id, 50), 204); assert.strictEqual(ac.radiusOf(P), 50);
+  T += 70 * 86400_000; assert.strictEqual(ac.radiusOf(P), 10); assert.strictEqual(ac.tierOf(P), 0);   // venceu: volta a 10 m e branco
+  // entrar: até 20 m da borda do círculo
+  const near = (m) => ({ x: P.lat + m / 111320, y: P.lng, g: '1', acc: '10' });
+  assert.strictEqual(pl.here('cccccccc', id, 'in', near(29)), 204); pl.here('cccccccc', id, 'out', near(29));
+  assert.strictEqual(pl.here('cccccccc', id, 'in', near(35)), 409);
+}
+// ---- festa única: com período, só aparece paga, quem vai é só um número
+{
+  const T0 = T; const from = T0 + 2 * 86400_000, until = from + 8 * 3600_000;
+  assert.strictEqual(ac.addPlace(bob, 'Festa Neon', LAT + 0.03, LNG, '(11) 97777-0000', { from, until: from + 8 * 86400_000 }).why, 'periodo');   // mais de 7 dias
+  const f = ac.addPlace(bob, 'Festa Neon', LAT + 0.03, LNG, '(11) 97777-0000', { from, until }); assert.strictEqual(f.code, 200);
+  const F = pl.get(f.id); assert.ok(F.party && F.ev.from === from);
+  assert.ok(!ac.visible(F));                                                          // sem pagar, não aparece
+  const c2 = ac.adminView().claims.find((c) => c.id === f.id && c.st === 'novo'); ac.approveClaim(c2.cid);
+  assert.strictEqual(ac.sub(f.id).want, 'festa'); assert.ok(ac.markPaid(f.id, 'festa'));
+  assert.ok(ac.visible(F)); assert.strictEqual(ac.sub(f.id).until, until + 6 * 3600_000);
+  assert.strictEqual(ac.setRad(bob, f.id, 50), 204); assert.strictEqual(ac.radiusOf(F), 50);
+  for (const q of ['d1000000', 'd2000000', 'd3000000']) assert.strictEqual(pl.rsvp(q, f.id, true), 204);
+  pl.rsvp('d1000000', f.id, true); pl.rsvp('d3000000', f.id, false);
+  const lf = pl.list(LAT + 0.03, LNG, 1).find((o) => o.id === f.id); assert.strictEqual(lf.vao, 2); assert.deepStrictEqual(lf.ev, { from, until });
+  assert.ok(!JSON.stringify(lf).includes('d1000000'));
+  T = until + 7 * 3600_000; assert.ok(!ac.visible(F)); assert.strictEqual(pl.rsvp('d4000000', f.id, true), 410);   // acabou
+  // festa num lugar que já existe (o do Bob): escolhe o plano com o período
+  const c3 = ac.adminView().claims.find((c) => c.id === nv.id && c.st === 'novo'); if (c3) ac.approveClaim(c3.cid);
+  assert.strictEqual(ac.choosePlan(bob, nv.id, 'festa'), 400);                       // sem período
+  assert.strictEqual(ac.choosePlan(bob, nv.id, 'festa', { from: T + 3600_000, until: T + 5 * 3600_000 }), 204);
+  assert.ok(pl.get(nv.id).ev); assert.ok(ac.visible(pl.get(nv.id)));                // lugar normal continua aparecendo
+}
+// ---- "vou pra lá": vale 1 h
+pl.here('eeeeeeee', 'abcdef012345', 'going', {}); assert.strictEqual(pl.going('eeeeeeee'), 'abcdef012345');
+T += 61 * 60_000; assert.strictEqual(pl.going('eeeeeeee'), null);
 
 console.log('contas e nomes: todos os testes passaram');

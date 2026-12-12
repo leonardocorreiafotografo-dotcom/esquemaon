@@ -22,10 +22,13 @@ const PLACE_ID = /^[0-9a-f]{12}$/;
 
 /** Planos (valores de exemplo: o dono do app ajusta aqui). */
 const PLANS = [
-  { id: 'presenca', n: 'Presença', preco: 49, itens: ['Lugar verificado no mapa', 'Corrigir nome e localização', 'Painel de movimento (pessoas por hora)', 'Logins de gerente'] },
-  { id: 'marca', n: 'Marca', preco: 99, itens: ['Tudo do Presença', 'Cor própria no mapa', 'Logo e marca d’água no fundo do lugar', 'Destaque no mapa'], marca: true },
-  { id: 'completo', n: 'Completo', preco: 199, itens: ['Tudo da Marca', 'Relatórios completos', 'QR da noite renovável (só entra quem está na festa)', 'Suporte direto'], marca: true, rel: true },
+  { id: 'presenca', n: 'Presença', preco: 49, per: 'mês', raios: [20], itens: ['Lugar verificado no mapa', 'Círculo de 20 m de raio (cresce com quem entra)', 'Corrigir nome e localização', 'Painel de movimento (pessoas por hora)', 'Kit de divulgação (cartaz com QR)', 'Logins de gerente'] },
+  { id: 'marca', n: 'Marca', preco: 99, per: 'mês', raios: [20, 30], itens: ['Tudo do Presença', 'Raio de 20 ou 30 m', 'Cor própria no mapa', 'Logo e marca d’água no fundo do lugar', 'Destaque no mapa'], marca: true },
+  { id: 'completo', n: 'Completo', preco: 199, per: 'mês', raios: [20, 30, 40, 50], itens: ['Tudo da Marca', 'Raio de 20, 30, 40 ou 50 m', 'Relatórios completos', 'QR da noite renovável (só entra quem está na festa)', 'Suporte direto'], marca: true, rel: true },
+  { id: 'festa', n: 'Festa única', preco: 149, per: 'festa', raios: [20, 30, 40, 50], unica: true, itens: ['Uma festa com data ou período (até 7 dias)', 'Raio de 20 a 50 m', 'Cor, logo e marca d’água', 'Aparece no mapa antes, com a data', 'Quem usa o app programa a ida: você vê quantos vão', 'Kit de divulgação (cartaz e stories com QR)'], marca: true },
 ];
+const BASE_R = 10;                      // lugar sem plano: 10 m de raio
+const MAX_EV_MS = 7 * DAY, AHEAD_MS = 180 * DAY;
 const plan = (id) => PLANS.find((p) => p.id === id);
 
 function createAccounts(opts = {}) {
@@ -35,7 +38,7 @@ function createAccounts(opts = {}) {
   const users = new Map();      // id -> { id, email, user, salt, hash, role, owner, ids:[], at }
   const sess = new Map();       // sha(token) -> { uid, exp }
   const subs = new Map();       // placeId -> { plan, until, want }
-  const brand = new Map();      // placeId -> { col, logo (data URL), mime, ok }
+  const brand = new Map();      // placeId -> { col, logo (data URL), mime, ok, rad }
   const claims = [];            // { cid, uid, id, n, contact, at, st }
   const fails = new Map();      // login -> { n, until }
   let dirty = false;
@@ -132,11 +135,14 @@ function createAccounts(opts = {}) {
     return 204;
   }
   /** O dono cadastra o próprio lugar (nome e posição certos): nasce no mapa e já fica esperando a conferência. */
-  function addPlace(u, name, lat, lng, contact) {
+  function addPlace(u, name, lat, lng, contact, ev) {
     if (u.role !== 'dono') return { code: 403 };
     const nm = cleanName(name, 5); if (!nm.ok) return { code: 400, why: nm.why };
-    const r = places.addVenue(nm.name, lat, lng, 'acct:' + u.id); if (!r.id) return { code: r.code || 400 };
+    if (String(contact || '').trim().length < 6) return { code: 400, why: 'contato_falta' };
+    if (ev && !okPeriod(ev.from, ev.until)) return { code: 400, why: 'periodo' };
+    const r = places.addVenue(nm.name, lat, lng, 'acct:' + u.id, ev ? { party: true, ev: { from: ev.from, until: ev.until } } : null); if (!r.id) return { code: r.code || 400 };
     const c = claimPlace(u, r.id, contact); if (c !== 204) return { code: c };
+    if (ev) { const s = subs.get(r.id) || {}; s.want = 'festa'; subs.set(r.id, s); dirty = true; }
     return { code: 200, id: r.id };
   }
 
@@ -158,24 +164,46 @@ function createAccounts(opts = {}) {
   // ------------------------------------------------------------------ plano e pagamento
   function sub(id) {
     const s = subs.get(id) || {}; const t = now();
-    const active = !!(s.until && s.until > t), grace = !active && !!(s.until && s.until + GRACE_MS > t);
+    const active = !!(s.until && s.until > t), grace = !active && !(plan(s.plan) || {}).unica && !!(s.until && s.until + GRACE_MS > t);   // festa não tem tolerância
     return { plan: s.plan || null, until: s.until || 0, want: s.want || null, active, grace, st: active ? 'ativo' : grace ? 'tolerancia' : s.until ? 'vencido' : s.want ? 'aguardando' : 'sem plano' };
   }
   /** Plano ativo (ou na tolerância) do lugar, ou null. */
   const planOf = (id) => { const s = sub(id); return (s.active || s.grace) && s.plan ? plan(s.plan) : null; };
 
-  function choosePlan(u, id, pid) {
+  function choosePlan(u, id, pid, ev) {
     if (u.role !== 'dono') return 403;
-    if (!canEdit(u, id)) return 403; if (!plan(pid)) return 400;
+    if (!canEdit(u, id)) return 403; const p = plan(pid); if (!p) return 400;
+    if (p.unica) { if (!ev || !okPeriod(ev.from, ev.until)) return 400; places.setEvent(id, ev.from, ev.until); }
     const s = subs.get(id) || {}; s.want = pid; subs.set(id, s); dirty = true; return 204;
   }
   /** O dono do app registrou um pagamento: o plano vale por mais [dias] dias (a partir de hoje ou do fim do período atual). */
   function markPaid(id, pid, days = 30) {
     const pl = places.get(id); if (!pl || !pl.acct) return false;
     const s = subs.get(id) || {}; const p = plan(pid || s.want || s.plan); if (!p) return false;
+    if (p.unica) {                                                   // festa: vale do pagamento até 6 h depois do fim
+      if (!pl.ev) return false; s.plan = p.id; s.until = pl.ev.until + 6 * 3600_000; s.want = null; subs.set(id, s); dirty = true; return true;
+    }
     const base = s.until && s.until > now() && s.plan === p.id ? s.until : now();
     s.plan = p.id; s.until = base + Math.max(1, Math.min(366, days)) * DAY; s.want = null; subs.set(id, s); dirty = true; return true;
   }
+
+  // ------------------------------------------------------------------ tamanho e faixa do lugar
+  /** Raio-base do lugar (m): o escolhido, se o plano ativo permite; senão o menor do plano; sem plano, 10 m. */
+  function radiusOf(pl) {
+    if (!pl.acct) return pl.owner ? 20 : BASE_R;
+    const p = planOf(pl.id); if (!p) return BASE_R;
+    const want = (brand.get(pl.id) || {}).rad; return p.raios.includes(want) ? want : p.raios[0];
+  }
+  /** 0 = lugar básico (branco), 1 = verificado com plano, 2 = com marca. */
+  function tierOf(pl) { if (!pl.acct) return pl.owner ? 1 : 0; const p = planOf(pl.id); return !p ? 0 : p.marca ? 2 : 1; }
+  /** Festa nova (lugar criado só para ela) só aparece no mapa com o plano pago. */
+  function visible(pl) { return !pl.party || !!planOf(pl.id); }
+  function setRad(u, id, r) {
+    if (!canEdit(u, id)) return 403; const p = planOf(id); if (!p) return 402; r = parseInt(r, 10); if (!p.raios.includes(r)) return 400;
+    const b = brand.get(id) || { ok: false }; b.rad = r; brand.set(id, b); dirty = true; return 204;
+  }
+  /** Período da festa: começa em até 180 dias, dura até 7 dias. */
+  function okPeriod(from, until) { const t = now(); return Number.isFinite(from) && Number.isFinite(until) && from >= t - 3600_000 && from <= t + AHEAD_MS && until > from && until - from <= MAX_EV_MS; }
 
   // ------------------------------------------------------------------ marca
   const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -223,7 +251,7 @@ function createAccounts(opts = {}) {
   // ------------------------------------------------------------------ visão para o painel
   function overview(u) {
     const ids = placeIds(u);
-    const mine = ids.map((id) => { const pl = places.get(id); const b = brand.get(id) || {}; return { id, n: pl.n, lat: pl.lat, lng: pl.lng, st: 'verificado', sub: sub(id), marca: { col: b.col || null, logo: !!b.logo, ok: !!b.ok } }; });
+    const mine = ids.map((id) => { const pl = places.get(id); const b = brand.get(id) || {}; return { id, n: pl.n, lat: pl.lat, lng: pl.lng, st: 'verificado', sub: sub(id), rad: radiusOf(pl), ev: pl.ev || null, festa: !!pl.party, vao: pl.vao ? pl.vao.size : 0, marca: { col: b.col || null, logo: !!b.logo, ok: !!b.ok } }; });
     const pend = u.role === 'dono' ? claims.filter((c) => c.uid === u.id && c.st === 'novo').map((c) => ({ id: c.id, n: c.n, st: 'pendente' })) : [];
     return { me: who(u), places: [...mine, ...pend], planos: PLANS, equipe: staff(u) };
   }
@@ -245,7 +273,7 @@ function createAccounts(opts = {}) {
 
   function tick() { const t = now(); for (const [k, v] of sess) if (v.exp < t) { sess.delete(k); dirty = true; } for (const [k, v] of fails) if (v.until && v.until < t) fails.delete(k); save(); }
 
-  return { register, login, userOf, logout, claimPlace, addPlace, approveClaim, rejectClaim, edit, canEdit, placeIds, sub, planOf, choosePlan, markPaid, setBrand, approveLogo, brandOf, logo, addStaff, staff, removeStaff, overview, search, adminView, tick, save, PLANS };
+  return { radiusOf, tierOf, visible, setRad, register, login, userOf, logout, claimPlace, addPlace, approveClaim, rejectClaim, edit, canEdit, placeIds, sub, planOf, choosePlan, markPaid, setBrand, approveLogo, brandOf, logo, addStaff, staff, removeStaff, overview, search, adminView, tick, save, PLANS };
 }
 
 module.exports = { createAccounts, PLANS };

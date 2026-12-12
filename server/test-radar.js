@@ -87,4 +87,17 @@ r.off('mmmmmmmm'); put('aaaaaaaa', 0, 0);
 // sair e expirar
 r.off('bbbbbbbb'); assert.strictEqual(r.near('aaaaaaaa', x0, y0).length, 0);
 put('bbbbbbbb', 60, 0); T += 3 * 60_000 + 1; r.tick(); assert.strictEqual(r.count(), 0);
+// "vou pra lá": quem disse que vai para um lugar aparece marcado como indo (go=1), sem dizer para onde
+{
+  const goes = new Set(['g2000000']);
+  const r2 = createRadar({ now: () => T, goingOf: (p) => (goes.has(p) ? 'abcdef012345' : null) });
+  const [ax, ay] = mv(0, 0), [bx, by] = mv(30, 0), [cx, cy] = mv(-30, 0);
+  r2.on('g1000000', { ...base, x: ax, y: ay, vis: false, thumb: '', nick: 'x' });
+  r2.on('g2000000', { ...base, x: bx, y: by, vis: false, thumb: '', nick: 'x' });
+  r2.on('g3000000', { ...base, x: cx, y: cy, vis: false, thumb: '', nick: 'x' });
+  const l = r2.near('g1000000', ax, ay);
+  assert.strictEqual(l.find((o) => o.id === 'g2000000').go, 1);
+  assert.strictEqual(l.find((o) => o.id === 'g3000000').go, undefined);
+  assert.ok(!JSON.stringify(l).includes('abcdef012345'));
+}
 console.log('radar: todos os testes passaram');

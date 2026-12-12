@@ -38,12 +38,13 @@ const find = (l, id) => l.find((x) => x.id === id);
   assert.ok(!JSON.stringify(l).includes(P(1)));                         // nunca sai apelido
   // longe do centro: não entra (raio de 100 m)
   assert.strictEqual(pl.here(P(50), id, 'in', { ...near(130) }), 409);
-  // para entrar: dentro do retângulo (40 x 28 m) ou a até 20 m da borda
-  assert.strictEqual(pl.here(P(51), id, 'in', near(30)), 204);            // 16 m da borda norte
+  // para entrar: dentro do círculo (raio-base 10 m sem plano) ou a até 20 m da borda
+  assert.strictEqual(pl.here(P(51), id, 'in', near(30)), 204);            // 20 m da borda norte
   assert.strictEqual(pl.here(P(51), id, 'out', near(30)), 204);
-  assert.strictEqual(pl.here(P(52), id, 'in', near(40)), 409);            // 26 m da borda: longe demais
-  assert.strictEqual(pl.here(P(52), id, 'in', near(38, 1)), 204);         // 18 m da borda leste
-  assert.strictEqual(pl.here(P(52), id, 'out', near(38, 1)), 204);
+  assert.strictEqual(pl.here(P(52), id, 'in', near(40)), 409);            // 30 m da borda: longe demais
+  assert.strictEqual(pl.here(P(52), id, 'in', near(28, 1)), 204);         // 18 m da borda leste
+  assert.strictEqual(pl.here(P(52), id, 'out', near(28, 1)), 204);
+  assert.strictEqual(pl.list(LAT, LNG, 5).find((o) => o.id === id).r, 10);   // raio-base sem plano
   // um saiu andando para 200 m: deixa de contar
   assert.strictEqual(pl.here(P(10), id, 'in', near(200)), 409);           // GPS agora a 200 m: some na próxima contagem
   l = pl.list(LAT, LNG, 5); assert.strictEqual(find(l, id).in, undefined); assert.strictEqual(find(l, id).lvl, 1);

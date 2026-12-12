@@ -63,6 +63,7 @@ function fits(A, B) {
 function createRadar(opts = {}) {
   const now = opts.now || (() => Date.now());
   const rel = opts.rel || { matched: () => false, blocked: () => false };
+  const goingOf = opts.goingOf || (() => null);                          // apelido -> lugar para onde disse que vai (ou null)
   const hid = (a, b) => !!(rel.hidden && rel.hidden(a, b));             // recusou, ocultou ou o prazo venceu
   const ppl = new Map();       // apelido -> { lat, lng, at, nick, thumb, fn, fe, seed }
 
@@ -161,6 +162,7 @@ function createRadar(opts = {}) {
       if (meters(lat, lng, e.lat, e.lng) > (me && sameIn(me, e) ? 2 * VIEW_M : VIEW_M)) continue;
       const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
       const o = { id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 };
+      if (goingOf(q)) o.go = 1;                                            // "vou pra lá": ponto indo para um lugar (1 h)
       if (me && me.pl && e.pl === me.pl) o.pl = e.pl;                      // no mesmo lugar que eu: o ponto fica dentro dele
       out.push(o);
     }
@@ -196,6 +198,7 @@ function createRadar(opts = {}) {
         if (esq) { o.nick = L.nick; o.rc = L.sg.rc; }                     // nome só depois do esquema
       }
       if (esq) o.m = 1;
+      if (E.ents.some(([q]) => goingOf(q))) o.go = 1;
       if (me.pl && L.pl === me.pl) o.pl = L.pl;                           // no mesmo lugar que eu: desenho dentro dele
       out.push(o);
     }
@@ -234,6 +237,7 @@ function createRadar(opts = {}) {
       if (same || (mine && mine.vis && e.vis)) { o.nick = e.nick; o.th = e.thumb; o.ph = 1; } else o.ph = 0;
       out.push(o);
     }
+    for (const o of out) if (goingOf(o.id)) o.go = 1;                       // "vou pra lá"
     return out;
   }
   function tick() { const t = now(); for (const [q, e] of ppl) if (t - e.at > TTL_MS) ppl.delete(q); }
