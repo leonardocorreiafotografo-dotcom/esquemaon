@@ -46,4 +46,13 @@ assert.strictEqual(s.cancel(B, r.id), 404); assert.strictEqual(s.cancel(A, r.id)
 assert.strictEqual(s.peek(r.k), null);
 assert.strictEqual(s.create(A, { lat: 99, lng: 0, at: t }).code, 400);
 t += 9 * 3600e3; s.tick(); assert.strictEqual(s.mine(A).out.length, 0);
+// convite de FESTA: nome, data e marca viajam no convite; vale por meses e some 6 h depois do fim da festa
+const f0 = t + 90 * 86400e3, f1 = f0 + 6 * 3600e3;
+const rf = s.create(A, { pn: 'Neon Fest', lat: -23.5, lng: -46.6, at: f0, nick: 'Ana', to: [], g: [], fe: { pid: 'abcdef012345', from: f0, until: f1, col: '#ff2d55', lg: 1 } });
+assert.strictEqual(rf.code, 200);                                  // 90 dias à frente: só festa com data pode
+assert.strictEqual(s.create(A, { pn: 'x', lat: 0, lng: 0, at: f0, nick: 'Ana' }).code, 400);   // sem festa, o limite é 7 dias
+const pf = s.peek(rf.k); assert.deepStrictEqual([pf.pn, pf.fe.from, pf.fe.until, pf.fe.lg, pf.fe.pid], ['Neon Fest', f0, f1, 1, 'abcdef012345']);
+assert.strictEqual(s.mine(A).out.find((x) => x.id === rf.id).fe.col, '#ff2d55');
+t = f1 + 3600e3; s.tick(); assert(s.peek(rf.k));                    // ainda vale logo depois do fim
+t = f1 + 7 * 3600e3; s.tick(); assert.strictEqual(s.peek(rf.k), null);
 console.log('test-saidas ok');

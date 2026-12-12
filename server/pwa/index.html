@@ -320,9 +320,9 @@ function drawGroups(v) {
   }).join('');
   // convites para entrar em grupo e para sair, que esperam a minha resposta
   const gi = S.grp.filter((g) => g.st === 'invited').map((g) => `<div class="card sai"><b>👯 ${esc(g.from || 'Uma amiga')} te chamou para o grupo ${esc(g.n)}</b><div class="mini">📅 ${esc(fmtWhen(g.at))}${g.pn ? ' · 📍 ' + esc(g.pn) : ''}</div><div class="row"><button class="btn" data-gans="${g.id}|1">Entrar no grupo</button><button class="btn ghost" data-gans="${g.id}|0">Hoje não</button></div></div>`).join('');
-  const si = S.sai.inc.map((x) => `<div class="card sai"><div style="display:flex;gap:12px;align-items:center">${x.th ? `<img src="${esc(x.th)}" alt="" style="width:46px;height:46px;border-radius:50%;object-fit:cover;flex:none;border:2px solid var(--on)">` : ''}<b>🚪 ${esc(x.nick)} te chamou para sair</b></div><div class="mini">📍 ${esc(x.pn)} · 🕘 ${esc(hhmm(x.at))}${x.yes ? ' · ' + x.yes + (x.yes === 1 ? ' já aceitou' : ' já aceitaram') : ''}</div>
-    ${x.st === 'yes' ? `<div class="tip">✓ Combinado! Você vai.</div><div class="row"><button class="btn ghost" data-sgo="${x.id}">📍 Ver no mapa</button><button class="btn ghost" data-sno="${x.id}">Desistir</button></div>` : `<div class="row"><button class="btn" data-syes="${x.id}">Aceitar</button><button class="btn ghost" data-sno="${x.id}">Hoje não</button></div>`}</div>`).join('');
-  const so = S.sai.out.map((x) => `<div class="card sai"><b>🚪 Você chamou para sair</b><div class="mini">📍 ${esc(x.pn)} · 🕘 ${esc(hhmm(x.at))}</div><div class="mini">${x.yes.length ? '✓ Aceitaram: ' + x.yes.map(esc).join(', ') : 'Ninguém aceitou ainda'} (${x.n} ${x.n === 1 ? 'convidado' : 'convidados'})</div>
+  const si = S.sai.inc.map((x) => `<div class="card sai"><div style="display:flex;gap:12px;align-items:center">${x.th ? `<img src="${esc(x.th)}" alt="" style="width:46px;height:46px;border-radius:50%;object-fit:cover;flex:none;border:2px solid var(--on)">` : ''}<b>${x.fe ? '🎉' : '🚪'} ${esc(x.nick)} te chamou para ${x.fe ? 'a festa' : 'sair'}</b></div>${x.fe ? feCard(x) : ''}<div class="mini">${x.fe ? '' : '📍 ' + esc(x.pn) + ' · 🕘 ' + esc(hhmm(x.at))}${x.yes ? ' · ' + x.yes + (x.yes === 1 ? ' já aceitou' : ' já aceitaram') : ''}</div>
+    ${x.st === 'yes' ? `<div class="tip">✓ Combinado! Você vai.${x.fe ? ' Está marcada no mapa.' : ''}</div><div class="row">${x.fe ? `<button class="btn ghost" data-sics="${x.id}">📅 Salvar na agenda</button>` : ''}<button class="btn ghost" data-sgo="${x.id}">📍 Ver no mapa</button><button class="btn ghost" data-sno="${x.id}">Desistir</button></div>` : `<div class="row"><button class="btn" data-syes="${x.id}">${x.fe ? 'Aceitar e agendar' : 'Aceitar'}</button><button class="btn ghost" data-sno="${x.id}">Hoje não</button></div>`}</div>`).join('');
+  const so = S.sai.out.map((x) => `<div class="card sai"><b>${x.fe ? '🎉 Você chamou para a festa' : '🚪 Você chamou para sair'}</b>${x.fe ? feCard(x) : `<div class="mini">📍 ${esc(x.pn)} · 🕘 ${esc(hhmm(x.at))}</div>`}<div class="mini">${x.yes.length ? '✓ Aceitaram: ' + x.yes.map(esc).join(', ') : 'Ninguém aceitou ainda'} (${x.n} ${x.n === 1 ? 'convidado' : 'convidados'})</div>
     <div class="row"><button class="btn wa sm" data-slink="${x.id}">💬 Enviar link no WhatsApp</button><button class="btn ghost sm" data-scan="${x.id}">Cancelar</button></div></div>`).join('');
   const fh = `<div class="card gcard"><b style="font-size:20px">👥 Amigos(as) (${S.fr.length})</b><div class="mini" style="font-size:15px;margin:8px 0 12px">Quem você adiciona pode fazer esquema para você, e você para ela(e), mesmo sem grupo. Convite por link, de uma pessoa só.</div>${S.prof.who === 'c' ? `<div class="mini" style="margin:0 0 6px">💑 Perfil de casal: marque quem é o seu parceiro(a).</div>` : ''}${S.fr.map((f) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0"><span style="display:flex;align-items:center;gap:12px;min-width:0">${fAv(f.f)}<span style="font-size:18px">${esc(f.nick)}${f.par ? ' 💑' : ''}<span class="mini" style="display:block;margin:2px 0 0">${f.par && f.parOk ? 'Parceiro(a) · confirmado pelos dois' : f.par ? 'Parceiro(a) · falta ele(a) marcar você' : f.on ? 'no app agora' : ''}</span></span></span><span style="display:flex;gap:6px;flex:none">${S.prof.who === 'c' ? `<button class="chip ${f.par ? 'sel' : ''}" data-fpar="${f.f}|${f.par ? 0 : 1}" title="Meu parceiro(a)">💑</button>` : ''}<button class="chip big" data-fdel="${f.f}">Remover</button></span></div>`).join('')}<button class="addf" id="fAdd">＋ Adicionar amigo(a)</button></div>`;
   v.innerHTML = `<h2 style="font-size:30px;margin:6px 0 4px">Grupos</h2><p class="sub" style="font-size:18px">Seus esquemas e grupos para hoje</p>${gi}${si}${so}${fh}<button class="btn" id="gNew" style="font-size:18px">＋ Criar novo grupo</button><button class="btn ghost" id="sNew">🚪 Chamar para sair hoje</button>` + (h || '<p class="mini center" style="margin-top:16px">Nenhum grupo ainda. Crie um, chame seus amigos(as) e mande o link no WhatsApp.</p>');
@@ -344,7 +344,8 @@ function drawGroups(v) {
   v.querySelectorAll('[data-gmenu]').forEach((b) => b.onclick = () => openGroupMenu(by(b.dataset.gmenu)));
   v.querySelectorAll('[data-syes]').forEach((b) => b.onclick = () => saiAnswer(b.dataset.syes, 1));
   v.querySelectorAll('[data-sno]').forEach((b) => b.onclick = () => saiAnswer(b.dataset.sno, 0));
-  v.querySelectorAll('[data-sgo]').forEach((b) => b.onclick = () => { const x = S.sai.inc.find((q) => q.id === b.dataset.sgo); if (x) showOnMap({ id: 'sai' + x.id, name: x.pn, lat: x.lat, lng: x.lng, lvl: 0, inn: 0, go: 0, r: 20 }); });
+  v.querySelectorAll('[data-sgo]').forEach((b) => b.onclick = () => { const x = S.sai.inc.find((q) => q.id === b.dataset.sgo); if (x && x.fe) feGo(x); else if (x) showOnMap({ id: 'sai' + x.id, name: x.pn, lat: x.lat, lng: x.lng, lvl: 0, inn: 0, go: 0, r: 20 }); });
+  v.querySelectorAll('[data-sics]').forEach((b) => b.onclick = () => { const x = S.sai.inc.find((q) => q.id === b.dataset.sics); if (x && x.fe) feIcs(x); });
   v.querySelectorAll('[data-slink]').forEach((b) => b.onclick = () => { const x = S.sai.out.find((q) => q.id === b.dataset.slink); if (x) shareSaida(x); });
   v.querySelectorAll('[data-scan]').forEach((b) => b.onclick = async () => { if (!confirm('Cancelar este convite?')) return; const r = await api('POST', '/v1/saida/cancel?s=' + b.dataset.scan); if (r && (r.status === 204 || r.ok)) { toast('Convite cancelado.'); await loadSaidas(true); } });
 }
@@ -383,13 +384,33 @@ async function loadSaidas(force) {
   if (S.step === 'app') { if (S.tab === 'grp' && !$('#sheet').classList.contains('open')) render(); else { const bg = $('#badgeG'), ng = pendingInv(); bg.textContent = ng; bg.classList.toggle('hide', !ng); } }
 }
 async function saiAnswer(id, yes) {
+  const fx = yes && S.sai.inc.find((q) => q.id === id && q.fe);
   const r = await api('POST', `/v1/saida/resp?s=${id}&ok=${yes}`); if (!r || !(r.status === 204 || r.ok)) return toast('Não deu agora. Tente de novo.');
-  toast(yes ? '✅ Combinado! Quem te chamou foi avisado.' : 'Tudo bem, fica para outro dia.'); await loadSaidas(true);
+  if (fx) await feAccept(fx);
+  toast(yes ? (fx ? '✅ Combinado! Festa marcada no mapa e na sua contagem. Quem te chamou foi avisado.' : '✅ Combinado! Quem te chamou foi avisado.') : 'Tudo bem, fica para outro dia.'); await loadSaidas(true);
+}
+/** Convite de FESTA: nome, data, hora e logo; quem aceita agenda (marca no mapa, entra na contagem de quem vai e salva na agenda do celular). */
+S.mark = store.get('mark', {}); for (const k of Object.keys(S.mark)) if (S.mark[k] < Date.now()) delete S.mark[k];
+const feWhen = (fe) => { const d = new Date(fe.from); return d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' }) + ' às ' + d.getHours() + 'h' + (d.getMinutes() ? String(d.getMinutes()).padStart(2, '0') : ''); };
+const feCard = (x) => `<div class="card" style="${x.fe.col && /^#[0-9a-f]{6}$/i.test(x.fe.col) ? 'border:1px solid ' + x.fe.col : ''}"><div style="display:flex;gap:12px;align-items:center">${x.fe.lg ? `<img src="/v1/logo?id=${esc(x.fe.pid)}" alt="" style="width:56px;height:56px;border-radius:12px;object-fit:contain;background:#0d0e12;flex:none">` : '<span style="font-size:34px">🎉</span>'}<span><b style="font-size:18px">${esc(x.pn)}</b><span class="mini" style="display:block;margin:3px 0 0">🗓️ ${esc(feWhen(x.fe))}</span></span></div></div>`;
+const feObj = (x) => ({ id: x.fe.pid, k: 'f', name: x.pn, lat: x.lat, lng: x.lng, lvl: 0, inn: 0, go: 0, cred: true, col: /^#[0-9a-f]{6}$/i.test(x.fe.col || '') ? x.fe.col : '', lg: x.fe.lg ? 1 : 0, r: 20, t: 2, ev: { from: x.fe.from, until: x.fe.until }, vao: 0, hl: 0, ls: 0 });
+function feGo(x) { const o = feObj(x); S.festas = (S.festas || []).filter((q) => q.id !== o.id).concat(o); S.places = S.places.filter((q) => q.id !== o.id).concat(o); showOnMap(o); }
+function feIcs(x) {
+  const z = (t) => new Date(t).toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//EsquemaOn//PT', 'BEGIN:VEVENT', 'UID:' + x.fe.pid + '-' + x.fe.from + '@esquemaon', 'DTSTAMP:' + z(Date.now()), 'DTSTART:' + z(x.fe.from), 'DTEND:' + z(x.fe.until), 'SUMMARY:' + String(x.pn).replace(/[,;\n]/g, ' '), 'DESCRIPTION:Festa combinada pelo EsquemaOn', 'GEO:' + x.lat + ';' + x.lng, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); a.download = 'festa.ics'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+/** Aceitou o convite de festa: destaca no mapa e agenda a ida (só um número para a festa; ninguém vê quem). */
+async function feAccept(x) {
+  S.mark[x.fe.pid] = x.fe.until; store.set('mark', S.mark);
+  if (!S.sim) { const r = await api('POST', `/v1/here?id=${x.fe.pid}&s=vou`); if (r && r.status === 204) { S.vou[x.fe.pid] = x.fe.until; store.set('vou', S.vou); } }
+  else { S.vou[x.fe.pid] = x.fe.until; store.set('vou', S.vou); }
 }
 const sLink = (k) => location.origin + location.pathname + '#saida=' + k;
 async function shareSaida(x) {
   const url = sLink(x.k); const nick = S.prof.nick;
-  const text = 'Bora sair hoje? ' + nick + ' te chamou para ' + x.pn + ' (' + hhmm(x.at) + '). Abra o link no EsquemaOn e responda "Aceitar" ou "Hoje não": ' + url;
+  const text = x.fe ? '🎉 ' + x.pn + '\n🗓️ ' + feWhen(x.fe) + '\n' + nick + ' te chamou para essa festa! Abra o link no EsquemaOn, veja no mapa e responda "Aceitar" ou "Hoje não": ' + url
+    : 'Bora sair hoje? ' + nick + ' te chamou para ' + x.pn + ' (' + hhmm(x.at) + '). Abra o link no EsquemaOn e responda "Aceitar" ou "Hoje não": ' + url;
   try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn · bora sair?', text, url }); return; } } catch (_) { return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
 }
@@ -400,9 +421,10 @@ async function openSaida(pt, gids) {
   const d = new Date(Date.now() + 3600000); d.setMinutes(0, 0, 0); if (d.getHours() < 20 && d.getHours() > 6) d.setHours(21);
   const iso = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const gs = S.grp.filter((g) => g.st === 'in'); const selF = new Set(S.fr.filter((f) => f.par && f.parOk).map((f) => f.f)), selG = new Set(gids || []);
-  box.innerHTML = `<h2>🚪 Convidar pra sair</h2>
-    ${pt ? `<div class="card"><b>📍 ${esc(pt.name)}</b></div>` : `<label class="l">Onde</label><select id="sp">${S.loc ? '<option value="here">Onde estou agora</option>' : ''}${places.map((q) => `<option value="${esc(q.id)}">${esc(q.name)}</option>`).join('')}</select>`}
-    <label class="l">Quando</label><div class="chips"><button class="chip" data-sh="20">Hoje 20h</button><button class="chip" data-sh="22">Hoje 22h</button><button class="chip" data-sh="24">00h</button></div><input id="st" type="datetime-local" value="${iso}">
+  const fx = pt && pt.ev ? { pn: pt.name, fe: { pid: pt.id, from: pt.ev.from, until: pt.ev.until, col: pt.col, lg: pt.lg } } : null;
+  box.innerHTML = `<h2>${fx ? '🎉 Convidar pra festa' : '🚪 Convidar pra sair'}</h2>
+    ${fx ? feCard(fx) : pt ? `<div class="card"><b>📍 ${esc(pt.name)}</b></div>` : `<label class="l">Onde</label><select id="sp">${S.loc ? '<option value="here">Onde estou agora</option>' : ''}${places.map((q) => `<option value="${esc(q.id)}">${esc(q.name)}</option>`).join('')}</select>`}
+    ${fx ? `<input id="st" type="hidden" value="${iso}">` : `<label class="l">Quando</label><div class="chips"><button class="chip" data-sh="20">Hoje 20h</button><button class="chip" data-sh="22">Hoje 22h</button><button class="chip" data-sh="24">00h</button></div><input id="st" type="datetime-local" value="${iso}">`}
     ${gs.length ? `<label class="l">Grupo fixo</label><div class="chips">${gs.map((g) => `<button class="chip ${selG.has(g.id) ? 'sel' : ''}" data-sg="${g.id}">${esc(g.n)}</button>`).join('')}</div>` : ''}
     <label class="l">Amigos(as)</label>${friendChips('data-sf', selF)}
     <div class="mini">Só quem você chamar recebe o convite, no app, e responde "Aceitar" ou "Hoje não". Quem ainda não usa o app responde pelo link do WhatsApp.</div>
@@ -410,12 +432,12 @@ async function openSaida(pt, gids) {
   $('#sheet').classList.add('open'); $('#close').onclick = closeSheet; toggler(box, 'data-sf', selF); toggler(box, 'data-sg', selG);
   box.querySelectorAll('[data-sh]').forEach((b) => b.onclick = () => { const h = +b.dataset.sh; const t = new Date(); if (h === 24) { t.setDate(t.getDate() + 1); t.setHours(0, 0, 0, 0); } else { t.setHours(h, 0, 0, 0); if (t < Date.now()) t.setDate(t.getDate() + 1); } $('#st').value = new Date(t - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16); });
   const make = async (needTargets) => {
-    const at = new Date($('#st').value).getTime(); if (!(at > 0)) { toast('Escolha o horário.'); return null; }
+    const at = fx ? fx.fe.from : new Date($('#st').value).getTime(); if (!(at > 0)) { toast('Escolha o horário.'); return null; }
     if (!cur) { const v = $('#sp').value; cur = v === 'here' ? (S.loc ? { name: 'Onde estou', lat: S.loc[0], lng: S.loc[1] } : null) : S.places.find((q) => q.id === v); if (!cur) { toast('Escolha o lugar.'); return null; } }
     if (needTargets && !selF.size && !selG.size) { toast('Escolha amigos(as) ou um grupo, ou envie o link.'); return null; }
-    const r = await api('POST', `/v1/saida/new?pn=${encodeURIComponent(cur.name || '')}&x=${cur.lat}&y=${cur.lng}&at=${at}&nick=${encodeURIComponent(S.prof.nick)}&to=${[...selF].join(',')}&g=${[...selG].join(',')}`);
+    const r = await api('POST', `/v1/saida/new?pn=${encodeURIComponent(cur.name || '')}&x=${cur.lat}&y=${cur.lng}&at=${at}${fx ? '&pid=' + fx.fe.pid : ''}&nick=${encodeURIComponent(S.prof.nick)}&to=${[...selF].join(',')}&g=${[...selG].join(',')}`);
     if (!r || !r.ok) { toast(r && r.status === 429 ? 'Você já tem convites demais abertos.' : 'Não deu agora. Tente de novo.'); return null; }
-    const o = await r.json(); await loadSaidas(true); return { id: o.id, k: o.k, pn: cur.name || 'Ponto no mapa', at, n: o.n };
+    const o = await r.json(); await loadSaidas(true); return { id: o.id, k: o.k, pn: cur.name || 'Ponto no mapa', at, n: o.n, ...(fx ? { fe: fx.fe } : {}) };
   };
   $('#sGo').onclick = async () => { const x = await make(true); if (!x) return; closeSheet(); toast('🚪 Convite enviado para ' + x.n + (x.n === 1 ? ' pessoa.' : ' pessoas.') + ' Você vê quem aceitou na aba Grupos.'); };
   $('#sWa').onclick = async () => { const x = await make(false); if (!x) return; closeSheet(); shareSaida(x); };
@@ -426,12 +448,14 @@ async function checkSaidaInvite() {
   const r = await api('GET', '/v1/saida/peek?k=' + k); store.set('sk', ''); S.sk = '';
   if (!r || !r.ok) { toast('Convite para sair inválido ou expirado.'); return; }
   const x = await r.json(); const box = $('#sheetIn'); box.className = 'in';
-  box.innerHTML = `<h2>🚪 Bora sair?</h2><div class="card"><b style="font-size:18px">${esc(x.nick)} te chamou</b><div class="mini">📍 ${esc(x.pn)} · 🕘 ${esc(hhmm(x.at))}</div></div><div class="tip">Você responde como <b>${esc(S.prof.nick)}</b>. Quem chamou só vê o seu apelido se você aceitar.</div>
-    <button class="btn" id="sYes">Aceitar</button><button class="btn ghost" id="sNo">Hoje não</button>`;
-  $('#sheet').classList.add('open');
-  const send = async (ok) => { const y = await api('POST', `/v1/saida/resp?k=${k}&ok=${ok}&nick=${encodeURIComponent(S.prof.nick)}`); closeSheet(); toast(!y || !(y.status === 204 || y.ok) ? 'Não deu para responder. O convite pode ter expirado.' : ok ? '✅ Combinado! Quem te chamou foi avisado.' : 'Tudo bem, fica para outro dia.'); };
+  x.pn = x.pn || 'Festa'; box.innerHTML = `<h2>${x.fe ? '🎉 Convite para a festa' : '🚪 Bora sair?'}</h2>${x.fe ? feCard(x) + `<div class="mini" style="margin:0 0 8px"><b>${esc(x.nick)}</b> te chamou</div>` : `<div class="card"><b style="font-size:18px">${esc(x.nick)} te chamou</b><div class="mini">📍 ${esc(x.pn)} · 🕘 ${esc(hhmm(x.at))}</div></div>`}<div class="tip">Você responde como <b>${esc(S.prof.nick)}</b>. Quem chamou só vê o seu apelido se você aceitar.</div>
+    ${x.fe ? '<button class="btn ghost" id="sMap">📍 Ver no mapa do app</button>' : ''}<button class="btn" id="sYes">${x.fe ? 'Aceitar e agendar' : 'Aceitar'}</button><button class="btn ghost" id="sNo">Hoje não</button>`;
+  $('#sheet').classList.add('open'); if (x.fe) $('#sMap').onclick = () => feGo(x);
+  const send = async (ok) => { const y = await api('POST', `/v1/saida/resp?k=${k}&ok=${ok}&nick=${encodeURIComponent(S.prof.nick)}`); closeSheet(); if (y && (y.status === 204 || y.ok) && ok && x.fe) { await feAccept(x); feIcsOffer(x); } toast(!y || !(y.status === 204 || y.ok) ? 'Não deu para responder. O convite pode ter expirado.' : ok ? '✅ Combinado! Quem te chamou foi avisado.' : 'Tudo bem, fica para outro dia.'); };
   $('#sYes').onclick = () => send(1); $('#sNo').onclick = () => send(0);
 }
+/** Depois de aceitar pelo link: oferece salvar na agenda do celular. */
+function feIcsOffer(x) { const box = $('#sheetIn'); box.className = 'in'; box.innerHTML = `<h2>✅ Combinado!</h2>${feCard(x)}<div class="tip">A festa ficou marcada no seu mapa e na contagem de quem vai.</div><button class="btn" id="fiIcs">📅 Salvar na agenda do celular</button><button class="btn ghost" id="fiMap">📍 Ver no mapa</button><button class="btn ghost" id="close">Fechar</button>`; $('#sheet').classList.add('open'); $('#close').onclick = closeSheet; $('#fiIcs').onclick = () => feIcs(x); $('#fiMap').onclick = () => feGo(x); }
 // ---------------------------------------------------------------- aba discreta "Local": radar de locais, marcar o meu local, login, registro e acesso
 const donoOpen = (h) => { window.open('/v1/dono' + (h ? '#' + h : ''), '_blank', 'noopener'); };
 const getPos = () => new Promise((ok) => { if (!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition((p) => ok([p.coords.latitude, p.coords.longitude]), () => ok(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }); });
@@ -1125,7 +1149,7 @@ function frame(now) {
     if (!mine && (p.cred || p.ev) && rp < BADGE_R + 4) { badges.push({ p, x: cx, y: cy }); continue; }   // local/festa pago: de longe vira um selo em tamanho padrão
     if (rp < (mine ? 45 : 14)) { bub.push({ p, x: cx, y: cy, mine }); continue; }
     const col = placeColor(p); const [cr, cg, cb] = rgb(col); const k = cnt(p);
-    if (p.hl) halo(cx, cy, rp, cr, cg, cb, t, h01(p.id));                 // destaque: o próprio contorno irradia
+    if (p.hl || S.mark[p.id]) halo(cx, cy, rp, cr, cg, cb, t, h01(p.id));  // destaque (plano) ou festa que eu aceitei: o contorno irradia
     if (k >= 10 && !mine && !p.hl) { const pu = (t % 1.6) / 1.6; ctx.strokeStyle = `rgba(${cr},${cg},${cb},${(1 - pu) * 0.5})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, cy, rp + pu * 14, 0, 7); ctx.stroke(); }
     if (p.cred && p.col) { const gl = ctx.createRadialGradient(cx, cy, rp * 0.8, cx, cy, rp + 22); gl.addColorStop(0, `rgba(${cr},${cg},${cb},0.30)`); gl.addColorStop(1, `rgba(${cr},${cg},${cb},0)`); ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, cy, rp + 22, 0, 7); ctx.fill(); }   // parceiro: brilho na cor dele
     ctx.fillStyle = `rgba(${cr * 0.35 | 0},${cg * 0.35 | 0},${cb * 0.35 | 0},0.45)`; ctx.beginPath(); ctx.arc(cx, cy, rp, 0, 7); ctx.fill();   // fundo escuro transparente
@@ -1368,7 +1392,7 @@ function drawBadges(list, t) {
   }
   for (const q of put) {
     const p = q.p, col = placeColor(p), [cr, cg, cb] = rgb(col), x = q.sx, y = q.sy;
-    if (p.hl) halo(x, y, BADGE_R, cr, cg, cb, t, h01(p.id));
+    if (p.hl || S.mark[p.id]) halo(x, y, BADGE_R, cr, cg, cb, t, h01(p.id));
     ctx.fillStyle = `rgb(${cr * 0.2 | 0},${cg * 0.2 | 0},${cb * 0.2 | 0})`; ctx.beginPath(); ctx.arc(x, y, BADGE_R, 0, 7); ctx.fill();
     const lgi = logoImg(p);
     if (lgi) { ctx.save(); ctx.beginPath(); ctx.arc(x, y, BADGE_R - 1, 0, 7); ctx.clip(); const ks = Math.min(2 * BADGE_R * 0.9 / lgi.naturalWidth, 2 * BADGE_R * 0.9 / lgi.naturalHeight); ctx.drawImage(lgi, x - lgi.naturalWidth * ks / 2, y - lgi.naturalHeight * ks / 2, lgi.naturalWidth * ks, lgi.naturalHeight * ks); ctx.restore(); }
@@ -1919,10 +1943,10 @@ function openPlace(p) {
   ${!dentro && (!p.ev || Date.now() >= p.ev.from - 3600_000) ? (going() && S.going.id === p.id ? '<button class="btn ghost" id="plNoGo">🚶 Indo para cá · cancelar</button>' : '<button class="btn ghost" id="plGo">🚶 Vou pra lá</button><p class="mini">Você aparece no mapa como um ponto indo (sem nome) por 1 hora, e o lugar mostra quantos estão chegando.</p>') : ''}
   ${dentro ? '<button class="btn ghost" id="plOut">Sair do lugar</button>' : ph && ph.id === p.id ? '<button class="btn" id="plIn">Entrar</button>' : S.sim && d != null && d < 250 ? '<button class="btn ghost" id="plWalk">🚶 Ir até lá (simulação)</button><p class="mini">Para entrar, é preciso estar dentro ou bem perto (até 20 m). Na simulação, você anda até lá.</p>' : '<p class="mini">Para entrar, chegue ao lugar: o botão Entrar aparece quando o GPS mostra que você está lá.</p>'}
   ${p.cred ? '' : `<button class="btn ghost" id="plClaim">🏢 Reivindicar este local</button><p class="mini">Não precisa estar no local. Depois do pedido, escolha o plano: a edição de nome e posição abre com o pagamento.</p>`}
-  <button class="btn ghost" id="plSai">🚪 Convidar pra sair</button>
+  <button class="btn ghost" id="plSai">${p.ev && p.cred && Date.now() < p.ev.until ? "🎉 Convidar pra festa" : "🚪 Convidar pra sair"}</button>
   <button class="btn ghost" id="close">Fechar</button>`;
   $('#sheet').classList.add('open');
-  $('#plSai').onclick = () => openSaida({ name: p.name, lat: p.lat, lng: p.lng });
+  $('#plSai').onclick = () => openSaida({ name: p.name, lat: p.lat, lng: p.lng, ...(p.ev && p.cred && Date.now() < p.ev.until ? { id: p.id, ev: p.ev, col: p.col, lg: p.lg } : {}) });
   const pc = $('#plClaim'); if (pc) pc.onclick = () => donoOpen('claim=' + p.id + '&n=' + encodeURIComponent(p.name));
   const a = $('#plIn'); if (a) a.onclick = () => enterPlace(p);
   const pm = $('#plMap'); if (pm) pm.onclick = () => { centerOn(p); closeSheet(); toast('📍 ' + p.name + ' no meio do mapa.'); };

@@ -425,7 +425,12 @@ const server = http.createServer((req, res) => {
       if (req.method !== 'POST') return bad(res, 404, 'nao');
       if (a === 'new') {
         const ids = (sp.get('to') || '').split(',').filter((x) => PSEUDO.test(x) || /^[0-9a-f]{12}$/.test(x)), gs = (sp.get('g') || '').split(',').filter((x) => /^[0-9a-f]{12}$/.test(x));
-        const r = saidas.create(p, { pn: sp.get('pn'), lat: parseFloat(sp.get('x')), lng: parseFloat(sp.get('y')), at: sp.get('at'), nick: sp.get('nick'), to: ids, g: gs });
+        const o = { pn: sp.get('pn'), lat: parseFloat(sp.get('x')), lng: parseFloat(sp.get('y')), at: sp.get('at'), nick: sp.get('nick'), to: ids, g: gs };
+        const pid = sp.get('pid') || '', fp = /^[0-9a-f]{12}$/.test(pid) ? places.get(pid) : null;
+        if (fp && fp.ev && acct.planOf(fp.id)) {                           // festa paga com data: nome, lugar, data e marca vêm do servidor
+          const br = acct.brandOf(fp.id) || {}; o.pn = fp.n; o.lat = fp.lat; o.lng = fp.lng; o.at = fp.ev.from; o.fe = { pid: fp.id, from: fp.ev.from, until: fp.ev.until, col: br.col, lg: br.lg };
+        }
+        const r = saidas.create(p, o);
         return r.code === 200 ? json(res, 200, { id: r.id, k: r.k, n: r.n }) : bad(res, r.code, 'nao');
       }
       if (a === 'resp') { if (!sOk && !kOk) return bad(res, 400, 'parametros'); return R(saidas.answer(p, sOk ? { id: s } : { k, nick: sp.get('nick') }, sp.get('ok') === '1')); }
