@@ -40,6 +40,9 @@ function createGrupos(opts = {}) {
   const notify = opts.notify || (() => {});
   const friendsApi = opts.friends || null;           // contatos.js: amigos(as) fora de grupo ({ areFriends, friends })
   const isBlocked = opts.blocked || (() => false);   // bloqueados (nos dois sentidos) nunca são "amigos"
+  const keyOf = opts.keyOf || ((p) => p);            // apelido da noite -> chave estável do aparelho (convites chegam mesmo com o amigo fora do app)
+  const resolve = opts.resolve || ((p, id) => { const m = matesOf(p).find((x) => x.id === id); return m ? { key: m.id, nick: m.nick } : null; });   // id (apelido de hoje ou id da lista de amigos) -> { key, nick }
+  const notifyKey = opts.notifyKey || ((key, o) => notify(key, o));
   const dayThumb = opts.dayThumb || (() => '');      // foto do dia de quem está no radar agora (tirada na hora)
   const groups = new Map();        // id -> grupo
   const byKey = new Map();         // segredo do convite -> id
@@ -76,19 +79,20 @@ function createGrupos(opts = {}) {
     return { code: 200, id: g.id, k: g.k };
   }
 
-  /** Convida um amigo(a) (ou quem já está num grupo comigo) direto, sem link. Ele(a) responde "entrar" ou "hoje não". 204; 403; 404; 429. */
+  /** Convida um amigo(a) (ou quem já está num grupo comigo) direto, sem link, mesmo que ele(a) esteja fora do app (recebe o aviso no celular). 204; 403; 404; 429. */
   function invite(p, id, to) {
     const g = find(id); if (!g) return 404; if (!isMember(g, p) || !(may(g, p) || g.inv === 'members')) return 403;
-    if (isMember(g, to) || g.ban.has(to) || g.cv.has(to) || isBlocked(p, to)) return 404;
-    const m = matesOf(p).find((x) => x.id === to); if (!m) return 403;
+    const t = resolve(p, to); if (!t || !t.key) return 403;
+    for (const q of g.mem.keys()) if (keyOf(q) === t.key) return 404;
+    if (g.cv.has(t.key)) return 404;
     if (g.cv.size >= MAX_PENDING || g.mem.size >= MAX_MEMBERS) return 429;
-    g.cv.set(to, { nick: m.nick, from: g.mem.get(p).nick, at: now() }); notify(to, { k: 'gconv', id: p, g: g.id });
+    g.cv.set(t.key, { nick: t.nick, from: g.mem.get(p).nick, at: now() }); notifyKey(t.key, { k: 'gconv', id: p, g: g.id });
     return 204;
   }
   /** Quem foi convidado direto responde. Entrar não precisa de aprovação (foi o próprio grupo que chamou). 204; 404. */
   function answer(p, id, ok) {
-    const g = find(id); if (!g || !g.cv.has(p) || g.ban.has(p)) return 404;
-    const x = g.cv.get(p); g.cv.delete(p); if (!ok) return 204;
+    const g = find(id); const key = keyOf(p); if (!g || !g.cv.has(key) || g.ban.has(p)) return 404;
+    const x = g.cv.get(key); g.cv.delete(key); if (!ok) return 204;
     if (g.mem.size >= MAX_MEMBERS) return 429;
     g.mem.set(p, { nick: x.nick, at: now(), th: '', dth: '', dat: 0 }); notify(g.owner, { k: 'gjoin', id: p, g: g.id }); return 204;
   }
@@ -218,7 +222,7 @@ function createGrupos(opts = {}) {
     for (const g of groups.values()) {
       if (!alive(g)) continue;
       if (g.pend.has(p)) { out.push({ id: g.id, n: g.n, pn: g.pn, at: g.at, st: 'pending' }); continue; }
-      if (g.cv.has(p)) { out.push({ id: g.id, n: g.n, pn: g.pn, at: g.at, st: 'invited', from: g.cv.get(p).from }); continue; }
+      if (g.cv.has(keyOf(p))) { out.push({ id: g.id, n: g.n, pn: g.pn, at: g.at, st: 'invited', from: g.cv.get(keyOf(p)).from }); continue; }
       if (!isMember(g, p)) continue;
       const own = g.owner === p;
       const o = {

@@ -157,6 +157,24 @@ server.listen(0, '127.0.0.1', async () => {
       assert.strictEqual((await call('T', 'POST', `/v1/saida/new?pn=Bar&x=999&y=0&at=${when}`)).code, 400);
       assert.strictEqual((await call('X2', 'POST', `/v1/saida/cancel?s=${mk.j.id}`)).code, 404);
       assert.strictEqual((await call('T', 'POST', `/v1/saida/cancel?s=${mk.j.id}`)).code, 204);
+      // foto padrão (só amigos(as)), convite pelo id da lista (vale também com o amigo fora do app) e parceiro(a)
+      assert.strictEqual((await call('X2', 'POST', '/v1/amigo/photo', { th: 'nao-e-jpeg' })).code, 400);
+      assert.strictEqual((await call('X2', 'POST', '/v1/amigo/photo', { th: jpg('foto-padrao-xis') })).code, 204);
+      assert.strictEqual((await call('T', 'GET', '/v1/amigo/pics')).j[xid.f], jpg('foto-padrao-xis'));
+      assert.deepStrictEqual((await call('B', 'GET', '/v1/amigo/pics')).j, {});                              // quem não é amigo não vê
+      const mk2 = await call('T', 'POST', `/v1/saida/new?pn=Bar&x=${sx}&y=${sy}&at=${when}&nick=Tom&to=${xid.f}`);
+      assert.strictEqual(mk2.j.n, 1);
+      const inc2 = (await call('X2', 'GET', '/v1/saida/mine')).j.inc; assert.strictEqual(inc2.length, 1); assert.ok(!('ow' in inc2[0]));
+      await call('T', 'POST', '/v1/amigo/photo', { th: jpg('foto-padrao-tom') });
+      assert.strictEqual((await call('X2', 'GET', '/v1/saida/mine')).j.inc[0].th, jpg('foto-padrao-tom'));  // o convite mostra a foto de quem chamou (amigo)
+      assert.strictEqual((await call('T', 'POST', `/v1/saida/cancel?s=${mk2.j.id}`)).code, 204);
+      assert.strictEqual((await call('T', 'POST', '/v1/amigo/par?f=' + xid.f)).code, 204);
+      let fl = (await call('T', 'GET', '/v1/amigo/mine')).j.find((f) => f.f === xid.f); assert.strictEqual(fl.par, 1); assert.strictEqual(fl.parOk, 0);
+      const tf = (await call('X2', 'GET', '/v1/amigo/mine')).j[0]; assert.strictEqual((await call('X2', 'POST', '/v1/amigo/par?f=' + tf.f)).code, 204);
+      fl = (await call('T', 'GET', '/v1/amigo/mine')).j.find((f) => f.f === xid.f); assert.strictEqual(fl.parOk, 1);   // os dois marcaram
+      assert.strictEqual((await call('T', 'POST', '/v1/amigo/par?f=' + '0'.repeat(12))).code, 404);
+      assert.strictEqual((await call('T', 'POST', '/v1/amigo/par')).code, 204);                              // desmarca
+      assert.strictEqual((await call('T', 'GET', '/v1/amigo/mine')).j.find((f) => f.f === xid.f).par, 0);
       // grupo: B cria já com T e X escolhidos; só amigo(a) vira convidado(a)
       const gg = await call('X2', 'POST', `/v1/grupo/new?n=${encodeURIComponent('Rolê do X')}&x=${sx}&y=${sy}&at=${when}&nick=Xis&add=${U.T[0]},${U.B[0]}`);
       assert.strictEqual(gg.code, 200);
@@ -164,6 +182,8 @@ server.listen(0, '127.0.0.1', async () => {
       assert.strictEqual((await call('B', 'GET', '/v1/grupo/mine')).j.filter((o) => o.id === gg.j.id).length, 0);
       assert.strictEqual((await call('T', 'POST', `/v1/grupo/answer?g=${gg.j.id}&ok=1`)).code, 204);
       assert.strictEqual((await call('T', 'GET', '/v1/grupo/mine')).j.find((o) => o.id === gg.j.id).st, 'in');
+      const gm = (await call('X2', 'GET', '/v1/grupo/mine')).j.find((o) => o.id === gg.j.id).mem; assert.ok(gm.every((m) => m.ph > 0));   // foto padrão como último recurso
+      const gp = (await call('X2', 'GET', `/v1/grupo/pics?g=${gg.j.id}`)).j; assert.ok(gp[U.T[0]]);   // a foto do dia (radar) vale mais que a padrão
     }
     console.log('grupos e apresentações (HTTP): todos os testes passaram');
   } catch (err) { console.error(err); process.exitCode = 1; }

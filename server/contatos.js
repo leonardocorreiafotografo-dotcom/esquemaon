@@ -28,17 +28,19 @@ function createContatos(opts = {}) {
   const fr = new Map();        // dk -> Map(dk2 -> { label, at })
   const bl = new Map();        // dk -> Map(dk2 -> { th, at, nicks:[] })
   const inv = new Map();       // código -> { dk, nick, at }
+  const ph = new Map();        // dk -> { th, at }  foto padrão (só para amigos, grupos e convites; vale até a próxima foto)
 
   if (file) {
     try {
       const d = JSON.parse(fs.readFileSync(file, 'utf8'));
       for (const [a, m] of Object.entries(d.fr || {})) fr.set(a, new Map(Object.entries(m)));
       for (const [a, m] of Object.entries(d.bl || {})) bl.set(a, new Map(Object.entries(m)));
+      for (const [a, x] of Object.entries(d.ph || {})) ph.set(a, x);
     } catch (_) { /* primeira vez */ }
   }
   function save() {
     if (!file) return;
-    const o = { fr: {}, bl: {} };
+    const o = { fr: {}, bl: {}, ph: Object.fromEntries(ph) };
     for (const [a, m] of fr) o.fr[a] = Object.fromEntries(m);
     for (const [a, m] of bl) o.bl[a] = Object.fromEntries(m);
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(o), { mode: 0o600 }); fs.renameSync(file + '.tmp', file); } catch (e) { console.error('contatos: não gravei', e.message); }
@@ -81,9 +83,29 @@ function createContatos(opts = {}) {
   /** Amigos de [p]: [{ f, id, nick, on }] (id = apelido de hoje, se o aparelho dele(a) está ativo). */
   function friends(p) {
     const a = dk(p); const out = [];
-    for (const [b, x] of fr.get(a) || []) { const q = pOf(b); out.push({ f: rid(a, b), id: q || rid(a, b).slice(0, 8), nick: x.label, known: !!q }); }
+    for (const [b, x] of fr.get(a) || []) { const q = pOf(b); out.push({ f: rid(a, b), id: q || rid(a, b).slice(0, 8), nick: x.label, known: !!q, par: x.par ? 1 : 0, parOk: x.par && fr.get(b)?.get(a)?.par ? 1 : 0 }); }
     return out;
   }
+  /** O aparelho (hash) de um amigo(a) de [p], pelo identificador da lista (f). */
+  function friendDk(p, f) { const a = dk(p); if (!a) return null; for (const [b] of fr.get(a) || []) if (rid(a, b) === f) return b; return null; }
+  /** Perfil de casal: marca qual amigo(a) é meu parceiro(a) (só um). f vazio desmarca. 204; 404. */
+  function setPartner(p, f) {
+    const a = dk(p); const m = a && fr.get(a); if (!m) return f ? 404 : 204;
+    let hit = !f; for (const [b, x] of m) { const on = !!f && rid(a, b) === f; if (on) hit = true; if (!!x.par !== on) x.par = on ? 1 : 0; }
+    if (!hit) return 404; save(); return 204;
+  }
+  /** Foto padrão de [p] (pequena, JPEG): aparece só para amigos(as), em grupos e em convites; vale até a próxima. 204; 400. */
+  function setPhoto(p, th) {
+    const a = dk(p); if (!a || typeof th !== 'string' || th.length > MAX_THUMB || !JPEG.test(th)) return 400;
+    const o = ph.get(a); if (o && o.th === th) return 204; ph.set(a, { th, at: now() }); save(); return 204;
+  }
+  const photoOfDk = (d) => (ph.get(d) || {}).th || '';
+  /** Fotos padrão dos amigos(as) de [p]: { f: foto }. */
+  function friendPhotos(p) { const a = dk(p); const out = {}; for (const [b] of fr.get(a) || []) { const t = photoOfDk(b); if (t) out[rid(a, b)] = t; } return out; }
+  /** Foto padrão de [q] vista por [p]: só se forem amigos ou estiverem num grupo juntos (quem chama confere o grupo). */
+  const photoIfFriend = (p, q) => (areFriends(p, q) ? photoOfDk(dk(q)) : '');
+  const areFriendKey = (p, d) => { const a = dk(p); return !!(a && d && fr.get(a)?.has(d)); };
+  const blockedDk = (a, b) => !!(a && b && (bl.get(a)?.has(b) || bl.get(b)?.has(a)));
   function areFriends(p, q) { const a = dk(p), b = dk(q); return !!(a && b && fr.get(a)?.has(b)); }
 
   // ---------------------------------------------------------------- bloqueados
@@ -115,7 +137,7 @@ function createContatos(opts = {}) {
     for (const [d, x] of m) if ((b && rid(a, d) === b) || (to && dk(to) === d)) { m.delete(d); if (!m.size) bl.delete(a); save(); return x.nicks || []; }
     return null;
   }
-  return { invite, peek, join, remove, friends, areFriends, block, blocked, blockedBy, blockList, unblock, _fr: fr, _bl: bl };
+  return { invite, peek, join, remove, friends, friendDk, setPartner, setPhoto, photoOfDk, friendPhotos, photoIfFriend, areFriendKey, blockedDk, dkOf: dk, areFriends, block, blocked, blockedBy, blockList, unblock, _fr: fr, _bl: bl };
 }
 
 module.exports = { createContatos };

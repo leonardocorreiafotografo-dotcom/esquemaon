@@ -21,9 +21,11 @@ const okLng = (v) => Number.isFinite(v) && v >= -180 && v <= 180;
 function createSaidas(opts = {}) {
   const now = opts.now || (() => Date.now());
   const notify = opts.notify || (() => {});
-  const mates = opts.mates || (() => []);                    // (p) => [{ id, nick }]  amigos e gente de grupo
-  const groupMembers = opts.groupMembers || (() => []);      // (p, gid) => [{ id, nick }]
-  const isBlocked = opts.blocked || (() => false);
+  const keyOf = opts.keyOf || ((p) => p);                    // apelido da noite -> chave estável do aparelho
+  const targets = opts.targets || ((p) => new Map((opts.mates ? opts.mates(p) : []).map((m) => [m.id, { key: m.id, nick: m.nick }])));   // (p) => Map(id -> { key, nick }): amigos (mesmo fora do app) e gente de grupo
+  const groupMembers = opts.groupMembers || (() => []);      // (p, gid) => [{ key, nick }]
+  const notifyKey = opts.notifyKey || ((key, o) => notify(key, o));
+  const blockedKey = opts.blockedKey || (() => false);
   const all = new Map();                                     // id -> saída
   const byKey = new Map();                                   // segredo do link -> id
 
@@ -34,17 +36,17 @@ function createSaidas(opts = {}) {
   function create(p, o = {}) {
     const lat = Number(o.lat), lng = Number(o.lng); if (!okLat(lat) || !okLng(lng)) return { code: 400 };
     const at = Number(o.at); if (!Number.isFinite(at) || at < now() - 3600_000 || at > now() + 7 * 86400_000) return { code: 400 };
-    let owned = 0; for (const s of all.values()) if (alive(s) && s.owner === p) owned++;
+    let owned = 0; for (const s of all.values()) if (alive(s) && s.owner === keyOf(p)) owned++;
     if (owned >= MAX_OWNED) return { code: 429 };
-    const ok = new Map(mates(p).map((m) => [m.id, m.nick]));
+    const me = keyOf(p); const ok = targets(p);
     const want = new Map();
-    for (const id of (Array.isArray(o.to) ? o.to : []).slice(0, MAX_INV)) if (ok.has(id) && id !== p) want.set(id, ok.get(id));
-    for (const gid of (Array.isArray(o.g) ? o.g : []).slice(0, 5)) for (const m of groupMembers(p, gid)) if (m.id !== p && !want.has(m.id)) want.set(m.id, m.nick);
-    for (const id of [...want.keys()]) if (isBlocked(p, id)) want.delete(id);
-    const s = { id: hex(6), k: hex(12), owner: p, nick: nickOf(o.nick) || p.slice(0, 3), pn: pname(o.pn) || 'Ponto no mapa', lat, lng, at, inv: new Map() };
-    for (const [id, nick] of [...want].slice(0, MAX_INV)) s.inv.set(id, { nick, st: 'wait' });
+    for (const id of (Array.isArray(o.to) ? o.to : []).slice(0, MAX_INV)) { const t = ok.get(id); if (t && t.key && t.key !== me) want.set(t.key, t.nick); }
+    for (const gid of (Array.isArray(o.g) ? o.g : []).slice(0, 5)) for (const m of groupMembers(p, gid)) if (m.key !== me && !want.has(m.key)) want.set(m.key, m.nick);
+    for (const key of [...want.keys()]) if (blockedKey(me, key)) want.delete(key);
+    const s = { id: hex(6), k: hex(12), owner: me, op: p, nick: nickOf(o.nick) || p.slice(0, 3), pn: pname(o.pn) || 'Ponto no mapa', lat, lng, at, inv: new Map() };
+    for (const [key, nick] of [...want].slice(0, MAX_INV)) s.inv.set(key, { nick, st: 'wait' });
     all.set(s.id, s); byKey.set(s.k, s.id);
-    for (const id of s.inv.keys()) notify(id, { k: 'sai', id: p, s: s.id });
+    for (const key of s.inv.keys()) notifyKey(key, { k: 'sai', id: p, s: s.id });
     return { code: 200, id: s.id, k: s.k, n: s.inv.size };
   }
 
@@ -53,31 +55,31 @@ function createSaidas(opts = {}) {
 
   /** Resposta: por id (convidado direto) ou por link k (nick = apelido de quem responde). 204; 404; 429 cheio. */
   function answer(p, { id, k, nick }, yes) {
-    const s = find(id ? id : byKey.get(String(k || ''))); if (!s || s.owner === p) return 404;
-    if (isBlocked(s.owner, p)) return 404;
-    let x = s.inv.get(p);
+    const s = find(id ? id : byKey.get(String(k || ''))); const me = keyOf(p); if (!s || s.owner === me) return 404;
+    if (blockedKey(s.owner, me)) return 404;
+    let x = s.inv.get(me);
     if (!x) {
       if (id) return 404;                                              // por id só quem foi chamado
       if (s.inv.size >= MAX_INV) return 429;
-      x = { nick: nickOf(nick) || p.slice(0, 3), st: 'wait' }; s.inv.set(p, x);
+      x = { nick: nickOf(nick) || p.slice(0, 3), st: 'wait' }; s.inv.set(me, x);
     }
     x.st = yes ? 'yes' : 'no';
-    if (yes) notify(s.owner, { k: 'saia', id: p, s: s.id });
+    if (yes) notifyKey(s.owner, { k: 'saia', id: p, s: s.id });
     return 204;
   }
 
   /** Quem criou cancela. */
-  function cancel(p, id) { const s = find(id); if (!s || s.owner !== p) return 404; all.delete(s.id); byKey.delete(s.k); return 204; }
+  function cancel(p, id) { const s = find(id); if (!s || s.owner !== keyOf(p)) return 404; all.delete(s.id); byKey.delete(s.k); return 204; }
 
   /** inc: o que me chamaram (com a minha resposta); out: o que eu chamei e quem aceitou. */
   function mine(p) {
-    const inc = [], out = [];
+    const inc = [], out = []; const me = keyOf(p);
     for (const s of all.values()) {
       if (!alive(s)) continue;
       const yes = [...s.inv.values()].filter((x) => x.st === 'yes');
-      if (s.owner === p) { out.push({ id: s.id, k: s.k, pn: s.pn, lat: s.lat, lng: s.lng, at: s.at, n: s.inv.size, yes: yes.map((x) => x.nick) }); continue; }
-      const x = s.inv.get(p); if (!x || x.st === 'no') continue;
-      inc.push({ id: s.id, nick: s.nick, pn: s.pn, lat: s.lat, lng: s.lng, at: s.at, st: x.st, yes: yes.length });
+      if (s.owner === me) { out.push({ id: s.id, k: s.k, pn: s.pn, lat: s.lat, lng: s.lng, at: s.at, n: s.inv.size, yes: yes.map((x) => x.nick) }); continue; }
+      const x = s.inv.get(me); if (!x || x.st === 'no') continue;
+      inc.push({ ow: s.owner, id: s.id, nick: s.nick, pn: s.pn, lat: s.lat, lng: s.lng, at: s.at, st: x.st, yes: yes.length });
     }
     inc.sort((a, b) => a.at - b.at); out.sort((a, b) => a.at - b.at);
     return { inc, out };
