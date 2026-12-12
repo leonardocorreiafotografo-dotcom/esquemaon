@@ -26,7 +26,9 @@
  *   POST /v1/radar/hide?p&t&to    "agora não" / ocultar: um some para o outro (quem marcou só percebe no fim do prazo)
  *   POST /v1/radar/unlike?p&t&to  desiste do interesse (e desfaz o esquema)
  *   GET  /v1/tile/z/x/y           mapa de fundo (ruas), repassado e guardado aqui: o celular não fala com o serviço de mapas
- *   POST /v1/radar/act?p&t&to&a=going|come|here|bye   recado entre quem deu esquema
+ *   POST /v1/radar/act?p&t&to&a=going|come|here|bye|met   recado entre quem deu esquema (met: encontro concluído)
+ *   POST /v1/radar/say?p&t&to&x   chat do encontro: 5 mensagens de cada lado, até 140 caracteres
+ *        Um interesse por vez: like responde 423 {busy:'int'|'esq', id} se já há um esperando ou um encontro em andamento
  *   POST /v1/radar/block?p&t&to   bloqueia: um some para o outro
  *   GET  /v1/radar/mine?p&t       meus interesses, os do meu par (casal), meus esquemas e cp (0 sozinho, 1 casal
  *                                 esperando o par, 2 casal completo)
@@ -263,13 +265,18 @@ const server = http.createServer((req, res) => {
     }
     if (req.method === 'POST' && u.pathname === '/v1/radar/off') { res.writeHead(radar.off(p)); return res.end(); }
     if (req.method === 'GET' && u.pathname === '/v1/radar/mine') return json(res, 200, { ...esquema.mine(p), cp: radar.coupleState(p), me: radar.entityId(p) });
-    if (req.method === 'POST' && ['/v1/radar/like', '/v1/radar/unlike', '/v1/radar/act', '/v1/radar/block', '/v1/radar/hide'].includes(u.pathname)) {
+    if (req.method === 'POST' && ['/v1/radar/like', '/v1/radar/unlike', '/v1/radar/act', '/v1/radar/say', '/v1/radar/block', '/v1/radar/hide'].includes(u.pathname)) {
       const to = u.searchParams.get('to') || '';
       if (!PSEUDO.test(to)) return bad(res, 400, 'parametros');
       if (u.pathname === '/v1/radar/like') {
         const e = radar.entityId(p);
         const r = esquema.like(p, to, !!e && radar.sees(p, to), u.searchParams.get('m'));
+        if (r.code === 423) return json(res, 423, { busy: r.busy, id: r.id });
         return r.code === 200 ? json(res, 200, { match: r.match, par: r.par, s: r.s }) : bad(res, r.code, 'nao');
+      }
+      if (u.pathname === '/v1/radar/say') {
+        const r = esquema.say(p, to, (u.searchParams.get('x') || '').slice(0, 2000));
+        return r.code === 200 ? json(res, 200, { left: r.left }) : bad(res, r.code, 'nao');
       }
       if (u.pathname === '/v1/radar/hide') { res.writeHead(esquema.hide(p, to)); return res.end(); }
       if (u.pathname === '/v1/radar/unlike') { esquema.unlike(p, to); res.writeHead(204); return res.end(); }
