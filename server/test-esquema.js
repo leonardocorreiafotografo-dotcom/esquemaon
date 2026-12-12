@@ -35,7 +35,7 @@ assert.strictEqual(r.on('d0000000', { x: mv(5, 5)[0], y: mv(5, 5)[1], acc: 10, n
 
 assert.deepStrictEqual(ids(near('1eo00000')), ['ca000000']);
 const c = near('1eo00000')[0];
-assert.strictEqual(c.w, 'm'); assert.strictEqual(c.a, 27); assert.deepStrictEqual(c.tp, ['cv', 'dc']);
+assert.strictEqual(c.w, 'm'); assert.strictEqual(c.a, '25–29'); assert.deepStrictEqual(c.tp, ['cv', 'dc']);
 assert.strictEqual(c.rc, undefined); assert.ok(!c.m);
 assert.strictEqual(c.nick, undefined);                                   // nome: só depois do esquema                    // como reconhecer: só depois do esquema
 assert.deepStrictEqual(ids(near('b1a00000', -20, 10)), []);

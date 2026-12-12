@@ -1118,6 +1118,7 @@ const simSpot = (q) => { const g = q.pl && simPl(q.pl); return g ? [g.e + (Math.
 const SIMMSG = (q) => ['Oi! Que bom que deu esquema 😊', 'Estou perto do balcão. E você?', 'Estou de ' + q.rc, 'Tô indo até você 🚶', 'Te vi! 👋'];
 const SIMAR = [['5100000000a1', 'Praça da Matriz', 430, 270, 48], ['5100000000a2', 'Orla', 1700, 950, 31], ['5100000000a3', 'Feira', -1500, -300, 17]];
 let simFaces = null;
+const simBand = (a) => (a >= 55 ? '55+' : a >= 45 ? '45–54' : a >= 35 ? '35–44' : a >= 30 ? '30–34' : a >= 25 ? '25–29' : '18–24');
 function simLL(e, n) { const a = S.sim.loc; return [a[0] + n / 111320, a[1] + e / (111320 * Math.cos(a[0] * Math.PI / 180))]; }
 async function simStart() {
   if (S.sim) return;
@@ -1137,7 +1138,7 @@ async function simStart() {
     const nick = w === 'c' ? 'Lu & Dani' : SIMN[w][i % SIMN[w].length];
     const q = { id: (0x51000000 + i).toString(16), w, nick, a: 22 + Math.floor(Math.random() * 16), th: face.p, th2: face2 && face2.p, tp: [['cv'], ['cv', 'dc'], ['dc', 'fc'], ['cv', 'sr'], ['cv', 'am']][i % 5],
       rc: SIMRC[i % SIMRC.length], pl, out: !!pl && Math.random() < 0.4, wl: Math.random() < 0.6,
-      mb: w === 'c' ? [{ g: 'm', a: 29, rl: ['h', 'm'] }, { g: 'h', a: 32, rl: ['m'] }] : undefined, sk: w === 'c' ? ['m'] : undefined };
+      mb: w === 'c' ? [{ g: 'm', a: '25–29', rl: ['h', 'm'] }, { g: 'h', a: '30–34', rl: ['m'] }] : undefined, sk: w === 'c' ? ['m'] : undefined };
     q.pos = simSpot(q); ppl.push(q);
   };
   const want = { m: sk.includes('m'), h: sk.includes('h') || sk.includes('o'), c: sk.includes('c') };
@@ -1188,7 +1189,7 @@ function simStep() {
     if (q.ex) { const o = { id: q.id, e, n, ph: 1, th: q.th, ex: 1 }; list.push(o); exs.push(o); continue; }
     if (busy && q.id !== busy) asDot = true;                         // em esquema: o resto vira ponto; só você e a pessoa aparecem
     if (q.dot || !open() || asDot) { list.push({ id: q.id, e, n, ph: 0, pl, go: q.go ? 1 : undefined }); dots++; continue; }
-    const o = { id: q.id, e, n, ph: 1, w: q.w, nick: S.matches.has(q.id) ? q.nick : undefined, a: q.a, th: q.th, th2: q.th2, tp: q.tp, sk: q.sk, mb: q.mb, pl };
+    const o = { id: q.id, e, n, ph: 1, w: q.w, nick: S.matches.has(q.id) ? q.nick : undefined, a: simBand(q.a), th: q.th, th2: q.th2, tp: q.tp, sk: q.sk, mb: q.mb, pl };
     if (S.matches.has(q.id) && S.ap.has(q.id)) { o.m = 1; o.rc = q.rc; }
     list.push(o); people.set(q.id, o);
   }
@@ -1383,7 +1384,7 @@ function render() {
   if (S.step === 'cad') {
     v.innerHTML = `<h1>Cadastro básico</h1><p class="sub">Só uma vez, fica neste celular. A foto não: essa é sempre da hora, e vale só para a noite.</p>
     <div class="card"><label class="l">Como quer ser chamado(a)</label><input type="text" id="nick" maxlength="20" value="${esc(pf.nick)}" placeholder="Apelido" autocomplete="nickname">
-    <label class="l">Idade</label><input type="number" id="age" inputmode="numeric" min="18" max="99" value="${esc(pf.age)}" placeholder="18+">
+    <label class="l">Idade</label><input type="number" id="age" inputmode="numeric" min="18" max="99" value="${esc(pf.age)}" placeholder="18+"><div class="mini">Sua idade exata só você vê. Os outros veem só a faixa: 18–24, 25–29, 30–34, 35–44, 45–54 ou 55+.</div>
     <label class="l">Eu sou</label>${chips(WHO, pf.who, 'who', false)}
     ${pf.who === 'e' ? '<div class="tip">🤝 <b>Esquematizar</b>: você entra só para apresentar amigos, mesmo sendo casado(a) ou namorando. Ninguém vê você, e você vê só fotos pequenas, sem nome e sem dados. Se quiser fazer esquema para você, é só mudar o cadastro depois.</div>' : pf.who === 'c' ? `<div class="tip">💑 Cada um entra pelo <b>próprio celular</b>, com a própria foto. No mapa, vocês viram um perfil só, com as duas fotos, e só aparecem quando os dois estão no app.</div>
     <label class="l">Quem é você no casal</label>${chips(GEN, pf.g, 'g', false)}

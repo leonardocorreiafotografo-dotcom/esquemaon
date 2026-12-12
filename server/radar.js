@@ -56,6 +56,11 @@ const typ = (x) => (x.kind === 'c' ? 'c' : x.g);
 /** Com quem cada um se relaciona, olhando para [other]: no casal, cada um por si; a pessoa sozinha, diante de um casal, usa cr. */
 const rels = (x, other) => (x.kind === 'c' ? x.mb : [{ g: x.g, rl: other.kind === 'c' ? x.cr : x.rl }]);
 /** Combinam: cada lado é o tipo que o outro procura, e existe pelo menos um par (um de cada lado) em que os dois se querem. */
+/** Faixa de idade que os outros veem (a idade exata fica só no servidor e nunca sai). Faixas de 5 anos na fase em que a diferença
+ *  pesa mais (jovem adulto, início de carreira e de relação) e de 10 anos depois; sempre com muita gente em cada uma. */
+const BANDS = [[18, 24, '18–24'], [25, 29, '25–29'], [30, 34, '30–34'], [35, 44, '35–44'], [45, 54, '45–54'], [55, 99, '55+']];
+function ageBand(a) { const n = Math.floor(Number(a)); const b = BANDS.find(([lo, hi]) => n >= lo && n <= hi); return b ? b[2] : ''; }
+
 function fits(A, B) {
   if (!A.sk.includes(typ(B)) || !B.sk.includes(typ(A))) return false;
   return rels(A, B).some((ma) => rels(B, A).some((mb) => ma.rl.includes(mb.g) && mb.rl.includes(ma.g)));
@@ -277,11 +282,11 @@ function createRadar(opts = {}) {
       if (E.kind === 'c') {
         let [[, a], [, b]] = E.ents; let mb = E.mb;
         if (b.sg.g === 'm' && a.sg.g !== 'm') { [a, b] = [b, a]; mb = [mb[1], mb[0]]; }      // ela primeiro
-        o.th = a.thumb; o.th2 = b.thumb; o.mb = mb;
+        o.th = a.thumb; o.th2 = b.thumb; o.mb = mb.map((m) => Object.assign({}, m, { a: ageBand(m.a) }));
         if (esq) o.nick = a.nick + ' & ' + b.nick;                         // nome só depois do esquema
         if (ap) o.rc = [a.sg.rc, b.sg.rc].filter(Boolean).join(' / ');   // como reconhecer: só depois do sim dela
       } else {
-        o.th = L.thumb; o.a = E.a; if (E.sk.includes('c')) o.cr = E.cr;
+        o.th = L.thumb; o.a = ageBand(E.a); if (E.sk.includes('c')) o.cr = E.cr;
         if (esq) o.nick = L.nick;                                          // nome só depois do esquema
         if (ap) o.rc = L.sg.rc;                                          // como reconhecer: só depois do sim dela
       }
@@ -341,4 +346,4 @@ function createRadar(opts = {}) {
   return { on, off, near, tick, count, sees, entityId, members, coupleState, hasWoman, dayThumb, introOk, nickOf, thumbsOf, _ppl: ppl, _blurred: blurred };
 }
 
-module.exports = { createRadar, VIEW_M, HOP_M, FIXED_M };
+module.exports = { createRadar, ageBand, VIEW_M, HOP_M, FIXED_M };
