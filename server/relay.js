@@ -27,6 +27,8 @@
  *   POST /v1/radar/unlike?p&t&to  desiste do interesse (e desfaz o esquema)
  *   GET  /v1/tile/z/x/y           mapa de fundo (ruas), repassado e guardado aqui: o celular não fala com o serviço de mapas
  *   POST /v1/radar/act?p&t&to&a=going|come|here|bye|met   recado entre quem deu esquema (met: encontro concluído)
+ *   POST /v1/radar/pics?p&t       corpo JSON {b:[jpeg, jpeg]}: até 2 fotos de corpo inteiro da noite (só memória, 12 h)
+ *   GET  /v1/radar/pics?p&t&to    as fotos de corpo inteiro de quem eu posso ver no radar (ou com quem deu esquema)
  *   POST /v1/radar/say?p&t&to&x   chat do encontro: 5 mensagens de cada lado, até 140 caracteres
  *        Um interesse por vez: like responde 423 {busy:'int'|'esq', id} se já há um esperando ou um encontro em andamento
  *   POST /v1/radar/block?p&t&to   bloqueia: um some para o outro
@@ -56,7 +58,7 @@ const esquema = createEsquema({
 });
 const radar = createRadar({ rel: esquema });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
-const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
+const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'face.js': 'text/javascript; charset=utf-8', 'facefinder.bin': 'application/octet-stream', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
 const PLACE_ID = /^[0-9a-f]{12}$/;
 
 // ------------------------------------------------------------------ mapa de fundo (marca d'água): ruas do OpenStreetMap (TILE_URL troca a fonte)
@@ -98,6 +100,9 @@ function tile(req, res, u) {
 const PORT = parseInt(process.env.PORT || '8787', 10);
 const HOST = process.env.HOST || '127.0.0.1';
 const MAX_BODY = 24 * 1024;
+const PICS_BODY = 72 * 1024;       // fotos de corpo inteiro: até 2, de até 30 mil caracteres cada
+const PIC_MAX = 30_000;
+const pics = new Map();            // apelido -> { b: [jpeg], at }  (só memória, some em 12 h)
 const QUEUE_TTL_MS = 90_000;
 const QUEUE_MAX_PER = 40;
 const QUEUE_MAX_TOTAL = 5000;
@@ -283,6 +288,25 @@ const server = http.createServer((req, res) => {
       if (u.pathname === '/v1/radar/act') { res.writeHead(esquema.act(p, to, u.searchParams.get('a'))); return res.end(); }
       res.writeHead(esquema.block(p, to)); return res.end();
     }
+    if (req.method === 'GET' && u.pathname === '/v1/radar/pics') {
+      const to = u.searchParams.get('to') || ''; if (!PSEUDO.test(to)) return bad(res, 400, 'parametros');
+      const e = radar.entityId(p); if (!e || !(radar.sees(p, to) || esquema.matched(e, to))) return bad(res, 403, 'nao');
+      const b = []; for (const m of radar.members(to)) for (const x of (pics.get(m) || { b: [] }).b) if (b.length < 4) b.push(x);
+      return json(res, 200, { b });
+    }
+    if (req.method === 'POST' && u.pathname === '/v1/radar/pics') {
+      const chunks = []; let n = 0; let dead = false;
+      req.on('data', (c) => { n += c.length; if (n > PICS_BODY) { dead = true; bad(res, 413, 'grande'); req.destroy(); } else chunks.push(c); });
+      req.on('end', () => {
+        if (dead) return;
+        let o; try { o = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (_) { return bad(res, 400, 'json'); }
+        const b = Array.isArray(o && o.b) ? o.b : null;
+        if (!b || b.length > 2 || !b.every((x) => typeof x === 'string' && x.length <= PIC_MAX && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(x))) return bad(res, 400, 'fotos');
+        if (b.length) pics.set(p, { b, at: Date.now() }); else pics.delete(p);
+        res.writeHead(204); res.end();
+      });
+      return;
+    }
     if (req.method === 'POST' && u.pathname === '/v1/radar/on') {
       const chunks = []; let n = 0; let dead = false;
       req.on('data', (c) => { n += c.length; if (n > MAX_BODY) { dead = true; bad(res, 413, 'grande'); req.destroy(); } else chunks.push(c); });
@@ -356,6 +380,7 @@ const server = http.createServer((req, res) => {
 });
 
 setInterval(() => {                                // bate-coração e limpeza
+  for (const [k, v] of pics) if (Date.now() - v.at > 12 * 3600_000) pics.delete(k);
   for (const [p, c] of clients) { try { c.res.write(':hb\n\n'); } catch (_) { clients.delete(p); } }
   for (const [ip, h] of tileHits) if (Date.now() - h.at > 60_000) tileHits.delete(ip);
   const now = Date.now();

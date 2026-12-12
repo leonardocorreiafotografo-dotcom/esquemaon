@@ -182,11 +182,11 @@ function createRadar(opts = {}) {
       if (E.kind === 'c') {
         let [[, a], [, b]] = E.ents; let mb = E.mb;
         if (b.sg.g === 'm' && a.sg.g !== 'm') { [a, b] = [b, a]; mb = [mb[1], mb[0]]; }      // ela primeiro
-        o.nick = a.nick + ' & ' + b.nick; o.th = a.thumb; o.th2 = b.thumb; o.mb = mb;
-        if (esq) o.rc = [a.sg.rc, b.sg.rc].filter(Boolean).join(' / ');
+        o.th = a.thumb; o.th2 = b.thumb; o.mb = mb;
+        if (esq) { o.nick = a.nick + ' & ' + b.nick; o.rc = [a.sg.rc, b.sg.rc].filter(Boolean).join(' / '); }   // nome só depois do esquema
       } else {
-        o.nick = L.nick; o.th = L.thumb; o.a = E.a; if (E.sk.includes('c')) o.cr = E.cr;
-        if (esq) o.rc = L.sg.rc;
+        o.th = L.thumb; o.a = E.a; if (E.sk.includes('c')) o.cr = E.cr;
+        if (esq) { o.nick = L.nick; o.rc = L.sg.rc; }                     // nome só depois do esquema
       }
       if (esq) o.m = 1;
       if (me.pl && L.pl === me.pl) o.pl = L.pl;                           // no mesmo lugar que eu: desenho dentro dele
