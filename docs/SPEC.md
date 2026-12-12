@@ -60,6 +60,12 @@ convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido 
   grupo passa para o membro mais antigo; se não sobra ninguém, o grupo acaba.
 - Até 3 grupos por criador, 30 membros. Tudo em memória; some 12 h depois do horário.
 
+## Em esquema: só você e a pessoa no mapa
+
+Enquanto há um esquema em andamento, todo o resto do radar vira **ponto** (sem foto, sem nome); só você e a pessoa do esquema
+aparecem. A linha só liga no final, quando a aproximação está aceita. Na simulação, grupos e apresentações funcionam só neste
+celular (as amigas "chegam" sozinhas) e há uma Esquematizadora fictícia no mapa.
+
 ## Esquematizar: apresentar um amigo(a) (versão por link)
 
 Quem entra no sistema só para fazer esquema para outra pessoa (pode ser casado(a) ou namorando) escolhe **Esquematizar**
