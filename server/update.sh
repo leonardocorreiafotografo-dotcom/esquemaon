@@ -4,7 +4,7 @@ set -euo pipefail
 RAW="https://raw.githubusercontent.com/leonardocorreiafotografo-dotcom/esquemaon/main/server"
 V="$(date +%s)"   # pula o cache do GitHub (até 5 min): sempre a versão que acabou de entrar no main
 mkdir -p /opt/esquemaon
-for f in relay.js places.js panels.js radar.js esquema.js; do
+for f in relay.js places.js panels.js radar.js esquema.js accounts.js words.js dono.js dono.html; do
   curl -fsSL "$RAW/$f?v=$V" -o "/opt/esquemaon/$f.new"
   mv "/opt/esquemaon/$f.new" "/opt/esquemaon/$f"
 done

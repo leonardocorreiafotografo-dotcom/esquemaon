@@ -88,7 +88,7 @@ function createPlaces(opts = {}) {
   function save() {
     if (!file || !dirty) return;
     dirty = false;
-    const keep = [...places.values()].filter((p) => p.fx || p.owner).map((p) => ({ ...p, joiners: [...p.joiners], who: undefined }));
+    const keep = [...places.values()].filter((p) => p.fx || p.owner || p.acct || p.keep).map((p) => ({ ...p, joiners: [...p.joiners], who: undefined }));
     const data = { places: keep, hist: Object.fromEntries(hist), claims, reports };
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(data)); fs.renameSync(file + '.tmp', file); } catch (e) { console.error('places: não gravei', e.message); }
   }
@@ -221,10 +221,20 @@ function createPlaces(opts = {}) {
       if (places.size >= MAX_PLACES) return 503;
       pl = { id, k: 'v', fx: false, by: p, joiners: new Set(), who: new Map() }; places.set(id, pl);
     }
-    if (pl.owner && !owner) { pl.at = now(); return 204; }          // casa credenciada: só o gerente muda nome e lugar
+    if ((pl.owner || pl.acct || pl.n) && !owner) { pl.at = now(); return 204; }   // quem passa por aqui não renomeia nem muda de lugar: só o dono ou gerente
     pl.n = String(n).slice(0, 40); pl.lat = Math.round(lat * 1e5) / 1e5; pl.lng = Math.round(lng * 1e5) / 1e5; pl.at = now();
     dirty = true;
     return 204;
+  }
+
+  /** O dono cadastra o próprio lugar pelo painel (nome e posição certos); fica esperando a conferência. */
+  function addVenue(n, lat, lng, by) {
+    if (!okLat(lat) || !okLng(lng) || !n) return { code: 400 };
+    for (const pl of places.values()) if (meters(lat, lng, pl.lat, pl.lng) < 25) return { code: 409, id: null };
+    if (places.size >= MAX_PLACES) return { code: 503 };
+    const id = crypto.randomBytes(6).toString('hex');
+    places.set(id, { id, k: 'v', n: String(n).slice(0, 40), lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5, at: now(), fx: false, keep: true, by, joiners: new Set(), who: new Map() });
+    dirty = true; return { code: 200, id };
   }
 
   /** Ponto avulso criado no mapa por qualquer pessoa. Não pode nascer em cima de outro lugar. */
@@ -246,10 +256,10 @@ function createPlaces(opts = {}) {
     const t = now(); const out = [];
     for (const [id, pl] of places) {
       const ttl = pl.fx ? FIXED_TTL_MS : SPOT_TTL_MS;
-      if (t - pl.at > ttl && pl.who.size === 0 && !pl.owner) { places.delete(id); dirty = true; continue; }
+      if (t - pl.at > ttl && pl.who.size === 0 && !pl.owner && !pl.acct && !pl.keep) { places.delete(id); dirty = true; continue; }
       if (meters(lat, lng, pl.lat, pl.lng) > rKm * 1000) continue;
       const inn = insideOf(pl, t), go = goingTo(id, t);
-      out.push(pub(pl.id, pl.k, pl.n, pl.lat, pl.lng, inn, go, pl.fx, !!pl.owner, pl.pg ?? 100, pl.w, pl.h, pl.a));
+      out.push(pub(pl.id, pl.k, pl.n, pl.lat, pl.lng, inn, go, pl.fx, !!(pl.owner || pl.acct), pl.pg ?? 100, pl.w, pl.h, pl.a));
     }
     for (const a of areas(t)) {
       if (a.inn + a.go < FEW_MIN) continue;                  // área com menos de 4 pessoas não aparece
@@ -396,7 +406,7 @@ function createPlaces(opts = {}) {
 
   return {
     report, reports: () => reports.slice(-200).reverse(),
-    here, reg, spot, list, wave, claim, approve, reject, isAdmin, managerOk, stats, rename, shape, tick, save,
+    here, reg, spot, addVenue, all: () => places.values(), touch: () => { dirty = true; }, list, wave, claim, approve, reject, isAdmin, managerOk, stats, rename, shape, tick, save,
     claims: () => claims.slice(-200).reverse(), adminKey: () => adminKey, get: (id) => places.get(id),
     _sample: () => { lastHist = 0; sample(); },
   };

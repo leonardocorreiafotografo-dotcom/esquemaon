@@ -26,10 +26,10 @@ const ADMIN = page('EsquemaOn · administração', `
 <h1>Administração do EsquemaOn</h1><p class="s">Pedidos de credenciamento dos lugares. Cobre pelo canal combinado com o lugar e só depois aprove: a aprovação gera o código do gerente.</p>
 <div class="card" id="login"><label for="k">Chave de administrador</label><input id="k" type="password" autocomplete="off">
 <p class="mut">A chave fica no servidor: <code>sudo cat /var/lib/esquemaon/admin.key</code> (ou a variável ADMIN_KEY).</p><button id="entrar">Entrar</button><p class="err" id="e"></p></div>
-<section id="lista" hidden><h2>Pedidos</h2><div id="claims"></div><h2>Denúncias</h2><div id="reports"></div></section>`, `
+<section id="lista" hidden><h2>Pedidos</h2><div id="claims"></div><h2>Contas de donos</h2><p class="mut">Painel do dono: <code>/v1/dono</code>. Confira que a pessoa é dona do local antes de aprovar.</p><div id="contas"></div><h2>Denúncias</h2><div id="reports"></div></section>`, `
 const $=(i)=>document.getElementById(i);let K=sessionStorage.getItem('eo_k')||'';
 async function load(){const r=await fetch('/v1/admin/claims',{headers:{'x-admin-key':K}});if(!r.ok){$('e').textContent='Chave inválida.';$('lista').hidden=true;$('login').hidden=false;return}
-sessionStorage.setItem('eo_k',K);$('login').hidden=true;$('lista').hidden=false;fetch('/v1/admin/reports',{headers:{'x-admin-key':K}}).then(r=>r.json()).then(L=>{const R=$('reports');R.innerHTML='';if(!L.length)R.innerHTML='<p class="mut">Nenhuma denúncia.</p>';const W={assedio:'Desrespeito ou assédio',insistente:'Insistência depois do não',falso:'Perfil falso ou menor de idade'};for(const x of L){const d=document.createElement('div');d.className='card';const b=document.createElement('b');b.textContent=(W[x.why]||x.why)+' · contra '+x.who;const m=document.createElement('div');m.className='mut';m.textContent='Por '+x.by+' · aparelho '+(x.dv||'-')+' · lugar '+(x.id||'-')+' · '+new Date(x.at).toLocaleString('pt-BR');d.append(b,m);R.append(d)}});const l=await r.json();const c=$('claims');c.innerHTML='';
+sessionStorage.setItem('eo_k',K);$('login').hidden=true;$('lista').hidden=false;contas();fetch('/v1/admin/reports',{headers:{'x-admin-key':K}}).then(r=>r.json()).then(L=>{const R=$('reports');R.innerHTML='';if(!L.length)R.innerHTML='<p class="mut">Nenhuma denúncia.</p>';const W={assedio:'Desrespeito ou assédio',insistente:'Insistência depois do não',falso:'Perfil falso ou menor de idade'};for(const x of L){const d=document.createElement('div');d.className='card';const b=document.createElement('b');b.textContent=(W[x.why]||x.why)+' · contra '+x.who;const m=document.createElement('div');m.className='mut';m.textContent='Por '+x.by+' · aparelho '+(x.dv||'-')+' · lugar '+(x.id||'-')+' · '+new Date(x.at).toLocaleString('pt-BR');d.append(b,m);R.append(d)}});const l=await r.json();const c=$('claims');c.innerHTML='';
 if(!l.length)c.innerHTML='<p class="mut">Nenhum pedido ainda.</p>';
 for(const x of l){const d=document.createElement('div');d.className='card';
 d.innerHTML='<b></b> <span class="tag"></span><div class="mut"></div><div class="mut"></div><div class="out"></div>';
@@ -41,6 +41,15 @@ const b=document.createElement('button');b.className='g';b.textContent='Recusar'
 async function act(w,cid,d){const r=await fetch('/v1/admin/'+w+'?cid='+cid,{method:'POST',headers:{'x-admin-key':K}});
 if(w==='approve'&&r.ok){const j=await r.json();const o=d.querySelector('.out');o.innerHTML='<p>Envie ao gerente. Ele entra em <b>/v1/gerente</b> com:</p><p>Lugar: <span class="code"></span></p><p>Código: <span class="code"></span></p><p class="mut">O código só aparece agora. Guarde-o.</p>';
 o.querySelectorAll('.code')[0].textContent=j.id;o.querySelectorAll('.code')[1].textContent=j.code;d.querySelectorAll('button').forEach(b=>b.remove())}else load()}
+async function contas(){const r=await fetch('/v1/admin/contas',{headers:{'x-admin-key':K}});if(!r.ok)return;const j=await r.json();const c=$('contas');c.innerHTML='';
+const add=(t)=>{const d=document.createElement('div');d.className='card';d.append(...t);c.append(d);return d};const tx=(s,cl)=>{const e=document.createElement('div');e.className=cl||'mut';e.textContent=s;return e};
+const bt=(s,f,g)=>{const b=document.createElement('button');b.textContent=s;if(g)b.className='g';b.onclick=async()=>{await f();contas()};return b};
+const P=(u)=>fetch(u,{method:'POST',headers:{'x-admin-key':K}});
+for(const x of j.claims.filter(x=>x.st==='novo')){const d=add([tx('Reivindicação: '+(x.n||x.id)+' ('+x.id+')','b'),tx('Conta: '+x.user+' · '+x.email+' · Contato: '+x.contact+' · '+new Date(x.at).toLocaleString('pt-BR'))]);d.append(bt('Aprovar',()=>P('/v1/admin/conta/aprovar?cid='+x.cid)),bt('Recusar',()=>P('/v1/admin/conta/recusar?cid='+x.cid),1))}
+for(const x of j.pagar){const d=add([tx('Plano escolhido: '+x.want+' — '+(x.n||x.id)+(x.user?' ('+x.user+')':''),'b'),tx('Depois de receber o Pix, registre o pagamento: vale 30 dias.')]);d.append(bt('Registrar pagamento (30 dias)',()=>P('/v1/admin/pago?id='+x.id+'&plan='+x.want+'&dias=30')))}
+for(const x of j.logos){const d=add([tx('Logo para aprovar: '+(x.n||x.id),'b')]);const im=document.createElement('img');im.src=x.img;im.style='max-width:160px;max-height:160px;background:#222;border-radius:12px;display:block;margin:8px 0';d.append(im,bt('Aprovar logo',()=>P('/v1/admin/logo?id='+x.id+'&ok=1')),bt('Recusar',()=>P('/v1/admin/logo?id='+x.id+'&ok=0'),1))}
+for(const x of j.ativos){add([tx((x.n||x.id)+' — plano '+x.plan+' até '+new Date(x.until).toLocaleDateString('pt-BR'))]).append(bt('Renovar +30 dias',()=>P('/v1/admin/pago?id='+x.id+'&plan='+x.plan+'&dias=30'),1))}
+if(!c.children.length)c.innerHTML='<p class="mut">Nada pendente.</p>'}
 $('entrar').onclick=()=>{K=$('k').value.trim();load()};$('k').onkeydown=(e)=>{if(e.key==='Enter')$('entrar').click()};if(K)load();`);
 
 const GERENTE = page('EsquemaOn · painel do lugar', `
@@ -68,7 +77,7 @@ $('salvar').onclick=async()=>{const r=await fetch('/v1/gerente/lugar?id='+encode
 $('aqui').onclick=()=>{if(!navigator.geolocation){$('ok').textContent='Este navegador não dá a posição.';return}navigator.geolocation.getCurrentPosition(async(p)=>{const r=await fetch('/v1/gerente/lugar?id='+encodeURIComponent(ID)+'&lat='+p.coords.latitude+'&lng='+p.coords.longitude,{method:'POST',headers:{'x-manager-key':K}});$('ok').textContent=r.ok?'Centro atualizado.':'Não salvou.'},()=>{$('ok').textContent='Sem permissão de localização.'},{enableHighAccuracy:true})};
 if(ID&&K)load();setInterval(()=>{if(S)load()},60000);`);
 
-function panels({ places, json, bad, ipLimited }) {
+function panels({ places, acct, json, bad, ipLimited }) {
   return (req, res, u) => {
     const q = Object.fromEntries(u.searchParams);
     const html = (h) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' }); res.end(h); };
@@ -79,6 +88,11 @@ function panels({ places, json, bad, ipLimited }) {
       if (req.method === 'GET' && u.pathname === '/v1/admin/claims') return json(res, 200, places.claims());
       if (req.method === 'GET' && u.pathname === '/v1/admin/reports') return json(res, 200, places.reports());
       if (req.method === 'POST' && u.pathname === '/v1/admin/approve') { const r = places.approve(q.cid); places.save(); return r ? json(res, 200, r) : bad(res, 404); }
+      if (acct && req.method === 'GET' && u.pathname === '/v1/admin/contas') return json(res, 200, acct.adminView());
+      if (acct && req.method === 'POST' && u.pathname === '/v1/admin/conta/aprovar') { const r = acct.approveClaim(q.cid); acct.save(); places.save(); return r ? json(res, 200, r) : bad(res, 404); }
+      if (acct && req.method === 'POST' && u.pathname === '/v1/admin/conta/recusar') { const ok = acct.rejectClaim(q.cid); acct.save(); res.writeHead(ok ? 204 : 404); return res.end(); }
+      if (acct && req.method === 'POST' && u.pathname === '/v1/admin/pago') { const ok = acct.markPaid(q.id, q.plan, parseInt(q.dias || '30', 10) || 30); acct.save(); res.writeHead(ok ? 204 : 404); return res.end(); }
+      if (acct && req.method === 'POST' && u.pathname === '/v1/admin/logo') { const ok = acct.approveLogo(q.id, q.ok === '1'); acct.save(); res.writeHead(ok ? 204 : 404); return res.end(); }
       if (req.method === 'POST' && u.pathname === '/v1/admin/reject') { const ok = places.reject(q.cid); places.save(); res.writeHead(ok ? 204 : 404); return res.end(); }
       return bad(res, 404);
     }
@@ -93,4 +107,4 @@ function panels({ places, json, bad, ipLimited }) {
   };
 }
 
-module.exports = { panels };
+module.exports = { panels, page, STYLE };

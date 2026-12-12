@@ -311,7 +311,7 @@ async function pollPlaces() {
   const rk = needR();
   const r = await api('GET', `/v1/places?lat=${S.loc[0]}&lng=${S.loc[1]}&r=${rk}`);
   if (r && r.ok) {
-    const all = (await r.json()).map((o) => ({ id: o.id, k: o.k, name: o.n || 'Lugar', lat: o.lat, lng: o.lng, lvl: o.lvl || 0, inn: o.in || 0, go: o.go || 0, w: o.w || 40, h: o.h || 28 }));
+    const all = (await r.json()).map((o) => ({ id: o.id, k: o.k, name: o.n || 'Lugar', lat: o.lat, lng: o.lng, lvl: o.lvl || 0, inn: o.in || 0, go: o.go || 0, w: o.w || 40, h: o.h || 28, cred: !!o.cred, col: /^#[0-9a-f]{6}$/i.test(o.col || '') ? o.col : '', lg: o.lg ? 1 : 0 }));
     S.places = all.filter((o) => o.k !== 'a'); S.areas = all.filter((o) => o.k === 'a'); S.placesR = rk;
   }
 }
@@ -352,8 +352,9 @@ async function leavePlace(auto) {
 /** Nenhum lugar marcado aqui: quem está no lugar pode marcar (bar, festa, praça). Quem chegar depois só entra. */
 async function markPlace() {
   if (!S.loc) return;
-  const n = (prompt('Qual é o nome deste lugar? (ex.: Bar do Zé, Festa da Ana, Praça XV)') || '').trim().slice(0, 40);
+  const n = (prompt('Qual é o nome deste lugar? Até 3 palavras (ex.: Bar do Zé, Festa da Ana, Praça XV)') || '').trim().replace(/\s+/g, ' ').slice(0, 40);
   if (!n) return;
+  if (n.split(' ').length > 3) return toast('Use no máximo 3 palavras no nome do lugar.');
   const r = await api('POST', `/v1/spot?lat=${S.loc[0]}&lng=${S.loc[1]}&n=${encodeURIComponent(n)}&x=${S.loc[0]}&y=${S.loc[1]}`);
   if (!r) return toast('Sem internet agora.');
   if (r.status === 200 || r.status === 409) {
@@ -362,6 +363,7 @@ async function markPlace() {
     const p = S.places.find((x) => x.id === o.id) || { id: o.id, name: n, lat: S.loc[0], lng: S.loc[1], lvl: 0, inn: 0, go: 0, w: 24, h: 16 };
     return enterPlace(p);
   }
+  if (r.status === 400) { const t = await r.text().catch(() => ''); const why = { palavras: 'Use no máximo 3 palavras.', impropria: 'Esse nome não é aceito.', contato: 'Não vale telefone, e-mail nem link.', caracteres: 'Use só letras e números.', curto: 'O nome é curto demais.', longo: 'O nome é longo demais.' }[t.replace('nome:', '')]; if (t.startsWith('nome:')) return toast(why || 'Esse nome não vale.'); }
   toast(r.status === 429 ? 'Você já marcou lugares demais hoje.' : 'Não deu para marcar este lugar agora.');
 }
 
@@ -591,7 +593,9 @@ function frame(now) {
     if (rp < (mine ? 45 : 14)) { bub.push({ p, x: cx, y: cy, mine }); continue; }
     const col = placeColor(p); const [cr, cg, cb] = rgb(col); const k = cnt(p);
     if (k >= 10 && !mine) { const pu = (t % 1.6) / 1.6; ctx.strokeStyle = `rgba(${cr},${cg},${cb},${(1 - pu) * 0.5})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, cy, rp + pu * 14, 0, 7); ctx.stroke(); }
+    if (p.cred && p.col) { const gl = ctx.createRadialGradient(cx, cy, rp * 0.8, cx, cy, rp + 22); gl.addColorStop(0, `rgba(${cr},${cg},${cb},0.30)`); gl.addColorStop(1, `rgba(${cr},${cg},${cb},0)`); ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, cy, rp + 22, 0, 7); ctx.fill(); }   // parceiro: brilho na cor dele
     ctx.fillStyle = `rgba(${cr * 0.35 | 0},${cg * 0.35 | 0},${cb * 0.35 | 0},0.45)`; ctx.beginPath(); ctx.arc(cx, cy, rp, 0, 7); ctx.fill();   // fundo escuro transparente
+    const lgi = logoImg(p); if (lgi) { ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, rp - 1, 0, 7); ctx.clip(); ctx.globalAlpha = 0.34; const ks = Math.min(rp * 1.5 / lgi.naturalWidth, rp * 1.5 / lgi.naturalHeight); ctx.drawImage(lgi, cx - lgi.naturalWidth * ks / 2, cy - lgi.naturalHeight * ks / 2, lgi.naturalWidth * ks, lgi.naturalHeight * ks); ctx.restore(); }   // marca d'água com a logo
     if (mine) { ctx.strokeStyle = `rgba(${cr},${cg},${cb},0.3)`; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(cx, cy, rp + 4, 0, 7); ctx.stroke(); }
     ctx.strokeStyle = col; ctx.lineWidth = mine ? 3.5 : 2; ctx.beginPath(); ctx.arc(cx, cy, rp, 0, 7); ctx.stroke();
     if (!mine) {                                                          // gente lá dentro: bolinhas andando, nunca quem é
@@ -603,7 +607,7 @@ function frame(now) {
     }
     if (rp > 22) {                                                        // nome embaixo do círculo
       ctx.font = '700 12px system-ui,sans-serif'; let nm = p.name; while (nm.length > 2 && ctx.measureText(nm).width > Math.max(120, 2 * rp)) nm = nm.slice(0, -2) + '…';
-      pillText(nm, cx, cy + rp + 4, col, '#0D0E12');
+      pillText((p.cred ? '✔ ' : '') + nm, cx, cy + rp + 4, col, '#0D0E12');
     }
     if (mine) pillText('✓ VOCÊ ESTÁ AQUI', cx, cy - rp - 28, col, '#0D0E12');
     else if (p.lvl > 0 && rp > 22) { ctx.font = '12px system-ui'; ctx.fillStyle = '#F4F4F6'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(p.lvl === 2 ? k + ' pessoas' : 'Poucas pessoas', cx, cy + rp + 29); }
@@ -756,7 +760,15 @@ function placeR(p) { const q = S.places.find((x) => x.id === p.id) || p; return 
 const PCOL = ['#FF6B8B', '#3CC8FF', '#FFD166', '#B388FF', '#2EE6A8', '#FF9F43', '#FF8CF0', '#8CE04F', '#5C9DFF', '#F25C5C'];
 const pcol = new Map();
 /** Cada lugar perto com uma cor diferente (fica a mesma enquanto o app está aberto). */
+/** Logo do lugar (marca d'água): do servidor, ou embutida na simulação. Só desenha quando a imagem já carregou. */
+const logoC = new Map();
+function logoImg(p) {
+  if (!p.lg && !p.logo) return null; let im = logoC.get(p.id);
+  if (!im) { im = new Image(); im.src = p.logo || '/v1/logo?id=' + p.id; logoC.set(p.id, im); }
+  return im.complete && im.naturalWidth ? im : null;
+}
 function placeColor(p) {
+  if (p.col) return p.col;                                            // lugar parceiro: a cor que o dono escolheu
   let c = pcol.get(p.id); if (c) return c;
   const used = new Set(); for (const q of S.places) { const u = pcol.get(q.id); if (u && meters([p.lat, p.lng], [q.lat, q.lng]) < 2000) used.add(u); }
   const i0 = Math.floor(h01(p.id) * PCOL.length); c = PCOL[i0];
@@ -824,13 +836,16 @@ const SIMRC = ['vestido vermelho', 'camisa branca', 'jaqueta jeans', 'blusa pret
 const SIMPL = [   // [id, nome, leste m, norte m, largura, altura, pessoas]
   ['5100000000b1', 'Bar da Esquina', 6, 4, 30, 22, 9], ['5100000000b2', 'Pizzaria Bella', 58, -38, 22, 16, 5], ['5100000000b3', 'Festa na Rua 7', -640, 380, 44, 30, 124],
   ['5100000000b4', 'Shopping Center', 920, -700, 120, 80, 86], ['5100000000b5', 'Mercado Central', -320, -540, 60, 40, 22], ['5100000000b6', 'Boteco do Zé', -62, 48, 24, 16, 14],
-  ['5100000000b7', 'Lanchonete 24h', 70, 55, 18, 14, 4],
+  ['5100000000b7', 'Lanchonete 24h', 70, 55, 18, 14, 4], ['5100000000b8', 'Casa Aurora', -48, -70, 34, 26, 34],
   // cidades vizinhas (aparecem afastando o zoom)
   ['5100000000c1', 'Show no Parque', 9800, 6200, 200, 150, 640], ['5100000000c2', 'Balada Prime', 10400, 5600, 40, 30, 210], ['5100000000c3', 'Bar do Porto', 9200, 5100, 24, 18, 45],
   ['5100000000c4', 'Festa Junina', -18500, -9200, 120, 90, 380], ['5100000000c5', 'Praia Mole', 24000, -21000, 300, 120, 160], ['5100000000c6', 'Feira da Lua', -31000, 17000, 80, 60, 95],
   ['5100000000c7', 'Pub Irlandês', -17900, -8700, 20, 16, 60], ['5100000000c8', 'Rodeio', 4000, 38000, 250, 200, 1200],
 ];
-const SIMIN = ['5100000000b1', '5100000000b2', '5100000000b6', '5100000000b7'];   // lugares perto com gente da simulação dentro
+const SIMIN = ['5100000000b1', '5100000000b2', '5100000000b6', '5100000000b7', '5100000000b8'];   // lugares perto com gente da simulação dentro
+// Casa Aurora: local parceiro de exemplo (plano com marca): cor própria, logo e marca d'água. A logo é desenhada aqui, não existe de verdade.
+const AURORA_LOGO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD166"/><stop offset="1" stop-color="#FF4D8D"/></linearGradient></defs><g fill="url(#g)"><path d="M46 118a54 54 0 0 1 108 0z"/><rect x="34" y="128" width="132" height="8" rx="4"/><rect x="50" y="144" width="100" height="8" rx="4"/><rect x="68" y="160" width="64" height="8" rx="4"/></g><g stroke="#FFD166" stroke-width="7" stroke-linecap="round"><path d="M100 30v20M52 48l12 14M148 48l-12 14M28 86l18 6M172 86l-18 6"/></g></svg>');
+const SIMBRAND = { '5100000000b8': { col: '#FF5C8A', cred: true, logo: AURORA_LOGO } };
 const simPl = (id) => { const r = SIMPL.find((x) => x[0] === id); return r && { e: r[2], n: r[3], w: r[4], h: r[5] }; };
 /** Um canto qualquer do lugar da pessoa (ou um ponto andando por perto, se ela está fora). */
 const simSpot = (q) => { const g = q.pl && simPl(q.pl); return g ? [g.e + (Math.random() - 0.5) * (g.w - 6), g.n + (Math.random() - 0.5) * (g.h - 6)] : [(Math.random() - 0.5) * 150, (Math.random() - 0.5) * 150]; };
@@ -851,7 +866,7 @@ async function simStart() {
   const pick = (arr) => arr.splice(Math.floor(Math.random() * arr.length), 1)[0];
   const ppl = []; let k = 0;
   const add = (w, face, face2) => {
-    const i = k++; const pl = [SIMIN[0], SIMIN[1], SIMIN[2], SIMIN[0], null, SIMIN[3]][i % 6];   // espalhados pelos lugares; alguns andando fora
+    const i = k++; const pl = [SIMIN[0], SIMIN[4], SIMIN[1], SIMIN[2], SIMIN[4], SIMIN[0], null, SIMIN[3], SIMIN[4]][i % 9];   // espalhados pelos lugares; alguns andando fora
     const nick = w === 'c' ? 'Lu & Dani' : SIMN[w][i % SIMN[w].length];
     const q = { id: (0x51000000 + i).toString(16), w, nick, a: 22 + Math.floor(Math.random() * 16), th: face.p, th2: face2 && face2.p, tp: [['cv'], ['cv', 'dc'], ['dc', 'fc'], ['cv', 'sr'], ['cv', 'am']][i % 5],
       rc: SIMRC[i % SIMRC.length], pl, out: !!pl && Math.random() < 0.4, wl: Math.random() < 0.6,
@@ -872,7 +887,7 @@ async function simStart() {
   simStep(); render();
 }
 function simPlaces() {
-  S.places = SIMPL.map(([id, name, e, n, w, h, c]) => { const [lat, lng] = simLL(e, n); return { id, name, lat, lng, w, h, inn: c, go: 0, lvl: c >= 10 ? 2 : c ? 1 : 0 }; });
+  S.places = SIMPL.map(([id, name, e, n, w, h, c]) => { const [lat, lng] = simLL(e, n); return Object.assign({ id, name, lat, lng, w, h, inn: c, go: 0, lvl: c >= 10 ? 2 : c ? 1 : 0 }, SIMBRAND[id]); });
   S.areas = SIMAR.map(([id, name, e, n, c]) => { const [lat, lng] = simLL(e, n); return { id, k: 'a', name, lat, lng, inn: c, go: 0, lvl: 2 }; });
 }
 function simStop() {
@@ -1110,6 +1125,13 @@ function renderApp(v) {
 }
 
 // ---------------------------------------------------------------- lugar, perfil de alguém e esquema
+/** Cabeçalho do lugar parceiro: cor, logo e nome em destaque. */
+function brandHead(p) {
+  const c = p.col || '#00E676'; const lg = p.logo || (p.lg ? '/v1/logo?id=' + p.id : '');
+  return `<div style="border-radius:18px;padding:16px;margin:0 0 10px;display:flex;gap:14px;align-items:center;background:linear-gradient(135deg,${c}55,${c}14 70%);border:1px solid ${c}88;box-shadow:0 0 28px ${c}33">
+    ${lg ? `<img src="${esc(lg)}" alt="" style="width:64px;height:64px;object-fit:contain;border-radius:14px;background:#0D0E12aa;padding:6px;flex:0 0 64px">` : ''}
+    <div><div style="font-size:22px;font-weight:800;line-height:1.15">${esc(p.name)}</div><div style="margin-top:4px"><span style="font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;background:${c};color:#0D0E12">✔ Local parceiro</span></div></div></div>`;
+}
 function openPlace(p) {
   if (p.ps) {
     S.sheetFor = null; S.sheetMatch = false; $('#sheetIn').className = 'in';
@@ -1118,7 +1140,7 @@ function openPlace(p) {
   }
   const dentro = S.inPlace && S.inPlace.id === p.id; const d = S.loc ? meters(S.loc, [p.lat, p.lng]) : null; const ph = placeHere();
   S.sheetFor = null; S.sheetMatch = false; $('#sheetIn').className = 'in';
-  $('#sheetIn').innerHTML = `<h2>📍 ${esc(p.name)}</h2><p class="sub">${p.lvl === 2 ? (p.inn + p.go) + ' pessoas agora' : p.lvl === 1 ? 'Poucas pessoas ainda' : 'Ainda vazio'}${d != null ? ' · a ' + fmtD(d) : ''}</p>
+  $('#sheetIn').innerHTML = `${p.cred ? brandHead(p) : `<h2>📍 ${esc(p.name)}</h2>`}<p class="sub">${p.lvl === 2 ? (p.inn + p.go) + ' pessoas agora' : p.lvl === 1 ? 'Poucas pessoas ainda' : 'Ainda vazio'}${d != null ? ' · a ' + fmtD(d) : ''}</p>
   <p style="font-weight:700;color:${dentro ? 'var(--on)' : 'var(--t2)'}">${dentro ? '✓ Você está dentro deste lugar' : 'Você está fora deste lugar'}</p>
   ${dentro ? '<button class="btn ghost" id="plOut">Sair do lugar</button>' : ph && ph.id === p.id ? '<button class="btn" id="plIn">Entrar</button>' : S.sim && d != null && d < 250 ? '<button class="btn ghost" id="plWalk">🚶 Ir até lá (simulação)</button><p class="mini">Para entrar, é preciso estar dentro ou bem perto (até 20 m). Na simulação, você anda até lá.</p>' : '<p class="mini">Para entrar, chegue ao lugar: o botão Entrar aparece quando o GPS mostra que você está lá.</p>'}
   <button class="btn ghost" id="close">Fechar</button>`;
