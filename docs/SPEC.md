@@ -205,6 +205,6 @@ No painel do dono do app (`/v1/admin`), cada pedido de reivindicação pendente 
 
 No painel do dono, o local é achado pelo **CEP** ou pela **cidade + estado** (rua opcional): `GET /v1/dono/endereco?rua&cidade&uf` devolve `{end, lat, lng}` (OpenStreetMap). Depois a pessoa confere e toca no ponto exato do mapa.
 
-## Festa aparece até 3 meses antes
+## Festa: divulgação 15, 30, 45 ou 60 dias antes
 
-O dono do app define, por local, quantos dias antes a festa aparece no mapa (1 a 90). No painel `/v1/admin`: campo "Festa aparece quantos dias antes" ao aprovar com 100% de desconto, ou o botão "Festa aparece 3 meses antes" nos planos ativos (`POST /v1/admin/pago?id&plan&antes=90`). Sem valor, vale o padrão do plano.
+O dono do app define, por local, quantos dias antes a festa aparece no mapa (15, 30, 45 ou 60). No painel `/v1/admin`: campo "Divulgar a festa N dias antes" ao aprovar com 100% de desconto, ou o botões "Divulgar N dias antes" nos planos ativos (`POST /v1/admin/pago?id&plan&antes=60`). Sem valor, vale o padrão do plano.

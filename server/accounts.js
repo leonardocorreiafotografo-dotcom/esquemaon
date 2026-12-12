@@ -195,8 +195,8 @@ function createAccounts(opts = {}) {
     const s = subs.get(id) || {}; s.want = pid; subs.set(id, s); dirty = true; return 204;
   }
   /** O dono do app registrou um pagamento: o plano vale por mais [dias] dias (a partir de hoje ou do fim do período atual). */
-  /** Quantos dias antes a data da festa aparece no mapa (1 a 90 = 3 meses); vazio volta ao padrão do plano. */
-  function setAntes(id, d) { const s = subs.get(id); if (!s) return false; const n = parseInt(d, 10); if (n >= 1) s.antes = Math.min(90, n); else delete s.antes; dirty = true; return true; }
+  /** Quantos dias antes a data da festa aparece no mapa (15, 30, 45 ou 60); vazio volta ao padrão do plano. */
+  function setAntes(id, d) { const s = subs.get(id); if (!s) return false; const n = parseInt(d, 10); if (n >= 1) { if (![15, 30, 45, 60].includes(n)) return false; s.antes = n; } else delete s.antes; dirty = true; return true; }
   function markPaid(id, pid, days = 30) {
     const pl = places.get(id); if (!pl || !pl.acct) return false;
     const s = subs.get(id) || {}; const p = plan(pid || s.want || s.plan); if (!p) return false;

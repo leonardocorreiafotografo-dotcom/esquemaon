@@ -58,7 +58,9 @@ assert.strictEqual(ac.adminView().ativos.find((x) => x.id === 'abcdef012347').fr
 // festa: aparece até 3 meses antes, conforme configuração do dono do app
 const fr = T + 80 * 86400_000; assert.strictEqual(pl.setEvent('abcdef012347', fr, fr + 86400_000), 204);
 assert.strictEqual(ac.evOpen(pl.get('abcdef012347')), false);
-assert.strictEqual(ac.setAntes('abcdef012347', 120), true); assert.strictEqual(ac.adminView().ativos.find((x) => x.id === 'abcdef012347').antes, 90);   // teto de 90 dias
+assert.strictEqual(ac.setAntes('abcdef012347', 120), false);                                   // só 15, 30, 45 ou 60
+assert.strictEqual(ac.setAntes('abcdef012347', 60), true); assert.strictEqual(ac.adminView().ativos.find((x) => x.id === 'abcdef012347').antes, 60);
+assert.strictEqual(ac.setAntes('abcdef012347', 30), true); assert.strictEqual(ac.evOpen(pl.get('abcdef012347')), false); assert.strictEqual(ac.setAntes('abcdef012347', 60), true);
 assert.strictEqual(ac.evOpen(pl.get('abcdef012347')), true);
 assert.strictEqual(ac.setAntes('abcdef012347', 0), true); assert.strictEqual(ac.evOpen(pl.get('abcdef012347')), false);                              // volta ao padrão
 console.log('cupom: todos os testes passaram');
