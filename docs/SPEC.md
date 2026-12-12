@@ -212,3 +212,7 @@ O dono do app define, por local, quantos dias antes a festa aparece no mapa (15,
 ## Mapas sem travas
 
 No app, o mapa pode ser arrastado sem limite de distância; os lugares são buscados em volta do ponto que o mapa mostra (não só em volta de você). No mapa de criação do local (painel do dono): um dedo arrasta, dois dedos fazem zoom contínuo (pinça), a roda do mouse também, e um toque marca o ponto exato. Zoom de 2 a 21.
+
+## Selo de local/festa pago visto de longe
+
+Local ou festa com plano (e o que tem data) não encolhe com o zoom: vira um selo redondo em tamanho padrão (logo, nome, data). Quando vários ficam perto, os selos se afastam sem se cobrir e cada um é ligado por uma linha ao ponto exato do local (marcado por um pontinho). Perto o bastante, volta a ser o retângulo normal.
