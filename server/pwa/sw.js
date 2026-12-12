@@ -1,5 +1,5 @@
 // Guarda só a casca do app (para abrir rápido e instalar). Nada de /v1 (posições, fotos) fica guardado aqui.
-const V = 'eo-pwa-27';
+const V = 'eo-pwa-28';
 const SHELL = ['./', 'face.js', 'facefinder.bin', 'demo.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'logo.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
@@ -12,7 +12,7 @@ self.addEventListener('fetch', (e) => {
 // Avisos com a tela apagada (Web Push). O conteúdo cifrado traz só o TIPO; o texto é montado aqui, no aparelho.
 const TXT = {
   int: ['Alguém quer te conhecer 💜', 'Abra o EsquemaOn para ver.'], esq: ['Deu esquema! 💜', 'Abra o EsquemaOn para continuar.'], msg: ['Nova mensagem', 'Seu esquema escreveu para você.'],
-  apr: ['Um amigo(a) quer te apresentar alguém', 'Abra o EsquemaOn para autorizar.'], gpend: ['Pedido para entrar no seu grupo', 'Abra o EsquemaOn para decidir.'],
+  apr: ['Um amigo(a) quer te apresentar alguém', 'Abra o EsquemaOn para autorizar.'], gpend: ['Pedido para entrar no seu grupo', 'Abra o EsquemaOn para decidir.'], sai: ['Te chamaram para sair 🚪', 'Abra o EsquemaOn para responder.'], saia: ['Aceitaram seu convite ✅', 'Abra o EsquemaOn para ver.'], gconv: ['Te chamaram para um grupo 👯', 'Abra o EsquemaOn para responder.'],
   ap: ['Aproximação ligada 📍', 'A linha apareceu no mapa.'], amigo: ['Novo amigo(a)', 'Um convite seu foi aceito.'],
 };
 self.addEventListener('push', (e) => {

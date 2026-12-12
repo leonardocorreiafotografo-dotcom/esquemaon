@@ -138,6 +138,33 @@ server.listen(0, '127.0.0.1', async () => {
     assert.strictEqual((await call('T', 'POST', '/v1/radar/bg')).code, 204);                              // a tela apagou: segue ativa
     assert.strictEqual((await call('zzzzzzzz', 'POST', '/v1/radar/bg')).code, 400);
     assert.strictEqual((await on('T', 20, 10, { w: 'h', a: 30, tp: ['cv'], sk: ['m'] }, 'Tom')).code, 204);   // voltou ao app: renovou
+    // ---- convite para sair (T e X são amigos): T chama X; X aceita; link para quem não é do app
+    {
+      const fk2 = (await call('T', 'POST', '/v1/amigo/new?nick=Tom')).j.k; assert.strictEqual((await call('X2', 'POST', `/v1/amigo/join?k=${fk2}&nick=Xis`)).code, 200);
+      const xid = (await call('T', 'GET', '/v1/amigo/mine')).j.find((f) => f.nick === 'Xis');
+      assert.strictEqual(xid.id, U.X2[0]);                                                                 // amigo no app: vem o id para chamar
+      const [sx, sy] = at(0, 0); const when = Date.now() + 2 * 3600_000;
+      const mk = await call('T', 'POST', `/v1/saida/new?pn=Bar&x=${sx}&y=${sy}&at=${when}&nick=Tom&to=${U.X2[0]},${U.B[0]}`);
+      assert.strictEqual(mk.code, 200); assert.strictEqual(mk.j.n, 1);                                    // B não é amigo de T: não é chamado
+      const inc = (await call('X2', 'GET', '/v1/saida/mine')).j.inc; assert.strictEqual(inc.length, 1); assert.strictEqual(inc[0].nick, 'Tom');
+      assert.strictEqual((await call('B', 'GET', '/v1/saida/mine')).j.inc.length, 0);
+      assert.strictEqual((await call('B', 'POST', `/v1/saida/resp?s=${mk.j.id}&ok=1`)).code, 404);       // por id só quem foi chamado
+      assert.strictEqual((await call('X2', 'POST', `/v1/saida/resp?s=${mk.j.id}&ok=1`)).code, 204);
+      assert.deepStrictEqual((await call('T', 'GET', '/v1/saida/mine')).j.out[0].yes, ['Xis']);
+      assert.strictEqual((await call('B', 'GET', `/v1/saida/peek?k=${mk.j.k}`)).j.nick, 'Tom');
+      assert.strictEqual((await call('B', 'POST', `/v1/saida/resp?k=${mk.j.k}&ok=1&nick=Bia`)).code, 204);   // pelo link do WhatsApp
+      assert.deepStrictEqual((await call('T', 'GET', '/v1/saida/mine')).j.out[0].yes, ['Xis', 'Bia']);
+      assert.strictEqual((await call('T', 'POST', `/v1/saida/new?pn=Bar&x=999&y=0&at=${when}`)).code, 400);
+      assert.strictEqual((await call('X2', 'POST', `/v1/saida/cancel?s=${mk.j.id}`)).code, 404);
+      assert.strictEqual((await call('T', 'POST', `/v1/saida/cancel?s=${mk.j.id}`)).code, 204);
+      // grupo: B cria já com T e X escolhidos; só amigo(a) vira convidado(a)
+      const gg = await call('X2', 'POST', `/v1/grupo/new?n=${encodeURIComponent('Rolê do X')}&x=${sx}&y=${sy}&at=${when}&nick=Xis&add=${U.T[0]},${U.B[0]}`);
+      assert.strictEqual(gg.code, 200);
+      const ti = (await call('T', 'GET', '/v1/grupo/mine')).j.find((o) => o.id === gg.j.id); assert.strictEqual(ti.st, 'invited'); assert.strictEqual(ti.from, 'Xis');
+      assert.strictEqual((await call('B', 'GET', '/v1/grupo/mine')).j.filter((o) => o.id === gg.j.id).length, 0);
+      assert.strictEqual((await call('T', 'POST', `/v1/grupo/answer?g=${gg.j.id}&ok=1`)).code, 204);
+      assert.strictEqual((await call('T', 'GET', '/v1/grupo/mine')).j.find((o) => o.id === gg.j.id).st, 'in');
+    }
     console.log('grupos e apresentações (HTTP): todos os testes passaram');
   } catch (err) { console.error(err); process.exitCode = 1; }
   server.close(); setTimeout(() => process.exit(process.exitCode || 0), 100);

@@ -56,6 +56,7 @@ const { createPlaces } = require('./places.js');
 const { createRadar } = require('./radar.js');
 const { createEsquema } = require('./esquema.js');
 const { createGrupos } = require('./grupos.js');
+const { createSaidas } = require('./saidas.js');
 const { createApresenta } = require('./apresenta.js');
 const { createContatos } = require('./contatos.js');
 const { createWebPush } = require('./webpush.js');
@@ -72,7 +73,7 @@ places.setRadius((pl) => acct.radiusOf(pl));                 // tamanho do lugar
 // Casal: cada um no próprio celular; o radar sabe quem forma cada casal (groups).
 // Avisos com a tela apagada (Web Push): só o TIPO do aviso viaja (cifrado); o texto é montado no aparelho.
 const wpush = createWebPush({ dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null });
-const PUSH_KINDS = new Set(['int', 'esq', 'msg', 'apr', 'gpend', 'ap', 'amigo']);
+const PUSH_KINDS = new Set(['int', 'esq', 'msg', 'apr', 'gpend', 'ap', 'amigo', 'sai', 'saia', 'gconv']);
 /** Avisa um apelido: pelo fluxo aberto (se estiver) e, para o que importa, também por Web Push. */
 function tellTo(to, o) {
   push(to, Buffer.from(JSON.stringify(o)).toString('base64'));
@@ -91,6 +92,7 @@ const esquema = createEsquema({
   needs: (e) => radar.hasWoman(e),                             // a aproximação só liga depois do sim dela
 });
 const grupos = createGrupos({ friends: contatos, blocked: (a, b) => contatos.blocked(a, b), notify: tellTo, dayThumb: (p) => radar.dayThumb(p) });
+const saidas = createSaidas({ notify: tellTo, mates: (p) => grupos.matesOf(p), groupMembers: (p, g) => grupos.membersOf(p, g), blocked: (a, b) => contatos.blocked(a, b) });
 const radar = createRadar({ rel: esquema, grupos, bloq: contatos, goingOf: (p) => places.going(p) });
 const apres = createApresenta({ esquema, radar, grupos, rude, notify: tellTo });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
@@ -314,7 +316,7 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'GET' && u.pathname.startsWith('/v1/tile/')) return tile(req, res, u);
 
-  if (u.pathname.startsWith('/v1/radar/') || u.pathname.startsWith('/v1/grupo/') || u.pathname.startsWith('/v1/apres/') || u.pathname.startsWith('/v1/amigo/') || u.pathname.startsWith('/v1/bloq/') || u.pathname.startsWith('/v1/push/')) {
+  if (u.pathname.startsWith('/v1/radar/') || u.pathname.startsWith('/v1/grupo/') || u.pathname.startsWith('/v1/saida/') || u.pathname.startsWith('/v1/apres/') || u.pathname.startsWith('/v1/amigo/') || u.pathname.startsWith('/v1/bloq/') || u.pathname.startsWith('/v1/push/')) {
     const p = u.searchParams.get('p'); const h = tokenOk(p, u.searchParams.get('t'));
     if (!h) return bad(res, 400, 'parametros');
     if (!bind(p, h)) return bad(res, 403, 'apelido em uso');
@@ -336,7 +338,7 @@ const server = http.createServer((req, res) => {
     }
     if (u.pathname.startsWith('/v1/amigo/')) {                                // amigos(as) fora de grupo, por link
       const sp = u.searchParams; const a = u.pathname.slice('/v1/amigo/'.length);
-      if (req.method === 'GET' && a === 'mine') return json(res, 200, contatos.friends(p).map((f) => ({ f: f.f, nick: f.nick, on: f.known && radar.introOk(f.id) ? 1 : 0 })));
+      if (req.method === 'GET' && a === 'mine') return json(res, 200, contatos.friends(p).map((f) => { const on = f.known && radar.introOk(f.id) ? 1 : 0; return on ? { f: f.f, nick: f.nick, on, id: f.id } : { f: f.f, nick: f.nick, on }; }));
       if (req.method === 'GET' && a === 'peek') { const k = sp.get('k') || ''; const v = /^[0-9a-f]{24}$/.test(k) ? contatos.peek(k) : null; return v ? json(res, 200, v) : bad(res, 404, 'nao'); }
       if (req.method !== 'POST') return bad(res, 404, 'nao');
       if (a === 'new') { const r = contatos.invite(p, sp.get('nick')); return r.code === 200 ? json(res, 200, { k: r.k }) : bad(res, r.code, 'nao'); }
@@ -385,6 +387,23 @@ const server = http.createServer((req, res) => {
       }
       return bad(res, 404, 'nao');
     }
+    if (u.pathname.startsWith('/v1/saida/')) {                                // convite para sair: amigos(as) e grupo fixo, com link para o WhatsApp
+      const sp = u.searchParams; const a = u.pathname.slice('/v1/saida/'.length);
+      const s = sp.get('s') || '', k = sp.get('k') || '';
+      const sOk = /^[0-9a-f]{12}$/.test(s), kOk = /^[0-9a-f]{24}$/.test(k);
+      const R = (code) => (code === 204 ? (res.writeHead(204), res.end()) : bad(res, code, 'nao'));
+      if (req.method === 'GET' && a === 'mine') return json(res, 200, saidas.mine(p));
+      if (req.method === 'GET' && a === 'peek') { const o = kOk && saidas.peek(k); return o ? json(res, 200, o) : bad(res, 404, 'nao'); }
+      if (req.method !== 'POST') return bad(res, 404, 'nao');
+      if (a === 'new') {
+        const ids = (sp.get('to') || '').split(',').filter((x) => PSEUDO.test(x)), gs = (sp.get('g') || '').split(',').filter((x) => /^[0-9a-f]{12}$/.test(x));
+        const r = saidas.create(p, { pn: sp.get('pn'), lat: parseFloat(sp.get('x')), lng: parseFloat(sp.get('y')), at: sp.get('at'), nick: sp.get('nick'), to: ids, g: gs });
+        return r.code === 200 ? json(res, 200, { id: r.id, k: r.k, n: r.n }) : bad(res, r.code, 'nao');
+      }
+      if (a === 'resp') { if (!sOk && !kOk) return bad(res, 400, 'parametros'); return R(saidas.answer(p, sOk ? { id: s } : { k, nick: sp.get('nick') }, sp.get('ok') === '1')); }
+      if (a === 'cancel') return sOk ? R(saidas.cancel(p, s)) : bad(res, 400, 'parametros');
+      return bad(res, 404, 'nao');
+    }
     if (u.pathname.startsWith('/v1/grupo/')) {                                // grupos de amigas (sem conta, sem foto)
       const sp = u.searchParams; const g = sp.get('g') || ''; const to = sp.get('to') || ''; const k = sp.get('k') || '';
       const gOk = /^[0-9a-f]{12}$/.test(g), kOk = /^[0-9a-f]{24}$/.test(k), toOk = PSEUDO.test(to);
@@ -406,13 +425,15 @@ const server = http.createServer((req, res) => {
         return;
       }
       if (a === 'new') {
-        const r = grupos.create(p, { n: sp.get('n'), pn: sp.get('pn'), lat: parseFloat(sp.get('x')), lng: parseFloat(sp.get('y')), r: sp.get('r'), at: sp.get('at'), w: sp.get('w'), ap: sp.get('ap'), inv: sp.get('inv'), nick: sp.get('nick') });
+        const r = grupos.create(p, { n: sp.get('n'), pn: sp.get('pn'), lat: parseFloat(sp.get('x')), lng: parseFloat(sp.get('y')), r: sp.get('r'), at: sp.get('at'), w: sp.get('w'), ap: sp.get('ap'), inv: sp.get('inv'), nick: sp.get('nick'), add: (sp.get('add') || '').split(',').filter((x) => PSEUDO.test(x)) });
         return r.code === 200 ? json(res, 200, { id: r.id, k: r.k }) : bad(res, r.code, r.why || 'nao');
       }
       if (a === 'join') { if (!kOk) return bad(res, 404, 'nao'); const r = grupos.join(p, sp.get('nick'), k); return r.code === 200 ? json(res, 200, { st: r.st, id: r.id }) : bad(res, r.code, 'nao'); }
       if (!gOk) return bad(res, 400, 'parametros');
       if (a === 'decide') return toOk ? R(grupos.decide(p, g, to, sp.get('ok') === '1')) : bad(res, 400, 'parametros');
       if (a === 'kick') return toOk ? R(grupos.kick(p, g, to)) : bad(res, 400, 'parametros');
+      if (a === 'invite') return toOk ? R(grupos.invite(p, g, to)) : bad(res, 400, 'parametros');
+      if (a === 'answer') return R(grupos.answer(p, g, sp.get('ok') === '1'));
       if (a === 'leave') return R(grupos.leave(p, g));
       if (a === 'end') return R(grupos.end(p, g));
       if (a === 'set') { const c = sp.get('closed'); return R(grupos.set(p, g, { ap: sp.get('ap'), inv: sp.get('inv'), closed: c === '1' ? true : c === '0' ? false : undefined })); }
@@ -551,7 +572,7 @@ setInterval(() => {                                // bate-coração e limpeza
   for (const [p, o] of owners) if (now - o.at > OWNER_TTL_MS) owners.delete(p);
   for (const [p, r] of rate) if (now - r.t > RATE_WINDOW_MS) rate.delete(p);
   for (const [k, r] of ipRate) if (now - r.t > 60_000) ipRate.delete(k);
-  places.tick(); acct.tick(); radar.tick(); esquema.tick(); grupos.tick(); apres.tick();
+  places.tick(); acct.tick(); radar.tick(); esquema.tick(); grupos.tick(); saidas.tick(); apres.tick();
 }, 20_000).unref();
 
 panels = makePanels({ places, acct, json, bad, ipLimited });

@@ -108,6 +108,14 @@ Enquanto há um esquema em andamento, todo o resto do radar vira **ponto** (sem 
 aparecem. A linha só liga no final, quando a aproximação está aceita. Na simulação, grupos e apresentações funcionam só neste
 celular (as amigas "chegam" sozinhas) e há uma Esquematizadora fictícia no mapa.
 
+## Convite para sair e grupos com amigos (versão por link)
+
+- **Tela Grupos** (nesta ordem): convites que esperam resposta; convites que eu enviei; cartão Amigos(as); botão "Criar novo grupo"; "Chamar para sair hoje"; cada grupo de que faço parte (cor, nome, dia/hora e ponto, "Visível apenas para membros", quem está, configurações, WhatsApp, Trocar link / Sair / Encerrar). O "⋯" do grupo abre: chamar o grupo para sair, chamar amigos(as), atualizar foto, ver o ponto no mapa.
+- **Criar grupo com amigos**: no formulário dá para marcar amigos(as) que estão no app. Eles recebem o convite direto (aviso `gconv`) e respondem "Entrar no grupo" ou "Hoje não" (entrar não precisa de aprovação). Os demais entram pelo link do WhatsApp, como antes. Quem tem permissão de convidar (criador, ou todos se o grupo permitir) também chama amigos depois, pelo grupo.
+- **Convidar pra sair** (`/v1/saida/*`): ao tocar num lugar ou num ponto vazio do mapa (Aqui), aparece "🚪 Convidar pra sair". Escolhe-se o horário, amigos(as) e/ou um grupo fixo (todos os membros). Cada convidado recebe um aviso (`sai`, também por Web Push com a tela apagada) e um cartão na aba Grupos com **Aceitar** ou **Hoje não**. Quem convida vê só quem aceitou (apelido); "Hoje não" não gera aviso. Só dá para chamar amigo(a) ou gente de grupo em comum, nunca bloqueados.
+- **Link no WhatsApp**: todo convite tem um link `#saida=...` para quem ainda não está no app (ou não é amigo). Quem abre vê quem chamou, o lugar e a hora, e responde Aceitar / Hoje não.
+- Tudo só na memória; o convite some 6 h depois do horário. Limites: 5 convites abertos por pessoa, 30 convidados.
+
 ## Esquematizar: apresentar um amigo(a) (versão por link)
 
 Quem entra no sistema só para fazer esquema para outra pessoa (pode ser casado(a) ou namorando) escolhe **Esquematizar**

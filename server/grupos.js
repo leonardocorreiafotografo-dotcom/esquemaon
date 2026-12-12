@@ -68,11 +68,32 @@ function createGrupos(opts = {}) {
     const g = {
       id: hex(6), k: '', n: nm.name, pn: pname(o.pn), lat, lng, r, at, w, owner: p, color: COLORS[groups.size % COLORS.length],
       ap: o.ap === 'open' ? 'open' : 'approve', inv: o.inv === 'members' ? 'members' : 'owner', closed: false,
-      mem: new Map([[p, { nick, at: now(), th: '', dth: '', dat: 0 }]]), pend: new Map(), ban: new Set(),
+      mem: new Map([[p, { nick, at: now(), th: '', dth: '', dat: 0 }]]), pend: new Map(), ban: new Set(), cv: new Map(),
     };
     setKey(g); groups.set(g.id, g);
+    const add = Array.isArray(o.add) ? o.add.slice(0, 30) : [];                 // amigos(as) já escolhidos na criação: recebem convite direto
+    for (const to of add) invite(p, g.id, to);
     return { code: 200, id: g.id, k: g.k };
   }
+
+  /** Convida um amigo(a) (ou quem já está num grupo comigo) direto, sem link. Ele(a) responde "entrar" ou "hoje não". 204; 403; 404; 429. */
+  function invite(p, id, to) {
+    const g = find(id); if (!g) return 404; if (!isMember(g, p) || !(may(g, p) || g.inv === 'members')) return 403;
+    if (isMember(g, to) || g.ban.has(to) || g.cv.has(to) || isBlocked(p, to)) return 404;
+    const m = matesOf(p).find((x) => x.id === to); if (!m) return 403;
+    if (g.cv.size >= MAX_PENDING || g.mem.size >= MAX_MEMBERS) return 429;
+    g.cv.set(to, { nick: m.nick, from: g.mem.get(p).nick, at: now() }); notify(to, { k: 'gconv', id: p, g: g.id });
+    return 204;
+  }
+  /** Quem foi convidado direto responde. Entrar não precisa de aprovação (foi o próprio grupo que chamou). 204; 404. */
+  function answer(p, id, ok) {
+    const g = find(id); if (!g || !g.cv.has(p) || g.ban.has(p)) return 404;
+    const x = g.cv.get(p); g.cv.delete(p); if (!ok) return 204;
+    if (g.mem.size >= MAX_MEMBERS) return 429;
+    g.mem.set(p, { nick: x.nick, at: now(), th: '', dth: '', dat: 0 }); notify(g.owner, { k: 'gjoin', id: p, g: g.id }); return 204;
+  }
+  /** Quem está no grupo [id], se [p] é membro: [{ id, nick }]. */
+  function membersOf(p, id) { const g = find(id); return g && isMember(g, p) ? [...g.mem].map(([q, m]) => ({ id: q, nick: m.nick })) : []; }
 
   /** O que quem abre o link vê antes de entrar: nome, lugar, horário e como entra. Nada de gente. */
   function peek(k) {
@@ -197,6 +218,7 @@ function createGrupos(opts = {}) {
     for (const g of groups.values()) {
       if (!alive(g)) continue;
       if (g.pend.has(p)) { out.push({ id: g.id, n: g.n, pn: g.pn, at: g.at, st: 'pending' }); continue; }
+      if (g.cv.has(p)) { out.push({ id: g.id, n: g.n, pn: g.pn, at: g.at, st: 'invited', from: g.cv.get(p).from }); continue; }
       if (!isMember(g, p)) continue;
       const own = g.owner === p;
       const o = {
@@ -204,7 +226,8 @@ function createGrupos(opts = {}) {
         ap: g.ap, inv: g.inv, closed: g.closed, mem: [...g.mem].map(([q, m]) => ({ id: q, nick: m.nick, own: q === g.owner ? 1 : 0, ph: shown(g, q).ph })),   // ph: 0 sem foto, 1 provisória, 2 foto do dia
       };
       if (own || g.inv === 'members') o.k = g.k;
-      if (own) o.pend = [...g.pend].map(([q, m]) => ({ id: q, nick: m.nick }));
+      if (own) { o.pend = [...g.pend].map(([q, m]) => ({ id: q, nick: m.nick })); }
+      if (isMember(g, p)) o.cv = [...g.cv.values()].map((x) => x.nick);
       out.push(o);
     }
     return out;
@@ -243,7 +266,7 @@ function createGrupos(opts = {}) {
     }
   }
 
-  return { create, peek, join, decide, kick, leave, set, rotate, end, mine, of, photo, pics, mates, matesOf, tick, MAX_MEMBERS };
+  return { create, invite, answer, membersOf, peek, join, decide, kick, leave, set, rotate, end, mine, of, photo, pics, mates, matesOf, tick, MAX_MEMBERS };
 }
 
 module.exports = { createGrupos };
