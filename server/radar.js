@@ -196,13 +196,30 @@ function createRadar(opts = {}) {
           const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
           o = { id: eid, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 }; out.push(o);
         }
-        if (o.ph && !o.m) { for (const f of ['th', 'th2', 'w', 'tp', 'sk', 'a', 'mb', 'cr', 'nick', 'rc']) delete o[f]; o.ph = 0; }   // amiga do grupo: sem perfil de paquera
+        if (o.ph && !o.m && !o.ex) { for (const f of ['th', 'th2', 'w', 'tp', 'sk', 'a', 'mb', 'cr', 'nick', 'rc']) delete o[f]; o.ph = 0; }   // amiga do grupo: sem perfil de paquera
         o.gr = g.id; o.gc = g.color; o.gn = nick; if (e.vis && e.thumb) o.gth = e.thumb;   // a foto do DIA (tirada na hora), só para o grupo
       }
     }
     return out;
   }
 
+  /**
+   * Quem é Esquematizador(a) aparece para quem está aberto, com as MESMAS regras de visualização das outras pessoas
+   * (alcance, dentro e fora, bloqueio, ocultar) e a marca ex:1, mas sem perfil e SEM poder ser chamada: não vira candidata
+   * (sees() é falso, então nem esquema nem foto de corpo inteiro). Só a foto pequena, sem nome e sem dados.
+   */
+  function exLayer(p, lat, lng, t, out) {
+    const me = ppl.get(p); if (!me) return out;
+    for (const [q, e] of ppl) {
+      if (q === p || !fresh(e, t) || !e.sg || e.sg.w !== 'e' || !e.vis || !e.thumb) continue;
+      if (rel.blocked(p, q) || hid(p, q) || !link(me, e)) continue;
+      if (meters(lat, lng, e.lat, e.lng) > (sameIn(me, e) ? 2 * VIEW_M : VIEW_M)) continue;
+      if (out.some((o) => o.id === q)) continue;
+      const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
+      out.push({ id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 1, th: e.thumb, ex: 1 });
+    }
+    return out;
+  }
   /**
    * Modo Esquematizar: quem só apresenta amigos vê UMA coisa: a foto pequena de quem combina com o AMIGO escolhido
    * ([forId], que precisa estar num grupo com ele e no radar agora). Sem nome, sem idade, sem perfil. Dá para apontar
@@ -273,7 +290,7 @@ function createRadar(opts = {}) {
     if (!okLat(lat) || !okLng(lng)) return null;
     const t = now(); const me = ppl.get(p); const out = [];
     if (fresh(me, t) && me.sg && me.sg.w === 'e') return okLat(lat) && okLng(lng) ? nearEx(p, lat, lng, t, forId) : null;
-    if (fresh(me, t) && me.sg) return groupLayer(p, lat, lng, t, nearSg(p, lat, lng, t));
+    if (fresh(me, t) && me.sg) return groupLayer(p, lat, lng, t, exLayer(p, lat, lng, t, nearSg(p, lat, lng, t)));
     for (const [q, e] of ppl) {
       if (t - e.at > TTL_MS) { ppl.delete(q); continue; }
       if (q === p) continue;

@@ -105,7 +105,10 @@ function createApresenta(d = {}) {
     r.sw = 1; return { code: 200, match: res.match, par: res.par, s: res.s, a: r.a };
   }
 
-  function tick() { for (const [id, r] of reqs) if (now() - r.at > 12 * 3600_000) reqs.delete(id); }
+  function tick() {
+    for (const [id, r] of reqs) if (now() - r.at > 12 * 3600_000) reqs.delete(id);
+    for (const [p, c] of sent) if (now() - c.at > 12 * 3600_000) sent.delete(p);
+  }
   return { create, mine, decide, swap, tick };
 }
 

@@ -1,0 +1,95 @@
+'use strict';
+// Camada HTTP de grupos, Esquematizador(a) e apresentações: parâmetros, permissões e o caminho completo.
+const assert = require('assert');
+const http = require('http');
+const { server } = require('./relay.js');
+
+const jpg = (s) => 'data:image/jpeg;base64,' + Buffer.from(s).toString('base64');
+const U = { A: ['a1111111', 'a'.repeat(32)], B: ['b2222222', 'b'.repeat(32)], T: ['d4444444', 'd'.repeat(32)], X: ['e5555555', 'e'.repeat(32)] };
+const LAT = -27.5954, LNG = -48.548;
+const at = (n, e) => [LAT + n / 111320, LNG + e / (111320 * Math.cos(LAT * Math.PI / 180))];
+
+server.listen(0, '127.0.0.1', async () => {
+  const port = server.address().port;
+  const call = (u, method, path, body, auth = true) => new Promise((ok, no) => {
+    const [p, t] = U[u] || [u, 'z'.repeat(32)];
+    const b = body === undefined ? null : JSON.stringify(body);
+    const r = http.request({ host: '127.0.0.1', port, method, path: path + (auth ? (path.includes('?') ? '&' : '?') + `p=${p}&t=${t}` : ''), headers: b ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(b) } : {} }, (res) => {
+      let d = ''; res.on('data', (c) => { d += c; }); res.on('end', () => { let j = null; try { j = JSON.parse(d); } catch (_) {} ok({ code: res.statusCode, j }); });
+    });
+    r.on('error', no); if (b) r.write(b); r.end();
+  });
+  const on = (u, n, e, sg, nick, th = nick) => { const [x, y] = at(n, e); return call(u, 'POST', '/v1/radar/on', { x, y, acc: 10, nick, thumb: jpg('foto-' + th), adult: true, r: 100, vis: true, pl: null, pub: true, sg }); };
+  const near = (u, n, e, f) => { const [x, y] = at(n, e); return call(u, 'GET', `/v1/radar/near?x=${x}&y=${y}${f ? '&for=' + f : ''}`); };
+  try {
+    // sem token, nada
+    assert.strictEqual((await call('a1111111', 'GET', '/v1/grupo/mine', undefined, false)).code, 400);
+    assert.strictEqual((await call('A', 'GET', '/v1/grupo/mine')).j.length, 0);
+
+    // entram no radar: A (Esquematizadora), B (amiga), T (estranho), X (fora de tudo)
+    assert.strictEqual((await on('A', 0, 0, { w: 'e', a: 35, tp: [], sk: [] }, 'Ana')).code, 204);
+    assert.strictEqual((await on('B', 10, 0, { w: 'm', a: 27, tp: ['cv'], sk: ['h'] }, 'Bia')).code, 204);
+    assert.strictEqual((await on('T', 20, 10, { w: 'h', a: 30, tp: ['cv'], sk: ['m'] }, 'Tom')).code, 204);
+    assert.strictEqual((await on('X', 30, 0, { w: 'h', a: 31, tp: ['cv'], sk: ['m'] }, 'Xis')).code, 204);
+    assert.strictEqual((await on('A', 0, 0, { w: 'e', a: 17, tp: [], sk: [] }, 'Ana')).code, 400);      // 18+ também para quem esquematiza
+
+    // Esquematizadora aparece para os outros, com a marca, sem dados e sem poder ser chamada
+    const vb = (await near('T', 20, 10)).j.find((o) => o.id === U.A[0]);
+    assert.ok(vb && vb.ex === 1 && vb.th && !vb.nick && !vb.w && !vb.a && !vb.tp);
+    assert.strictEqual((await call('T', 'POST', `/v1/radar/like?to=${U.A[0]}&m=10`)).code, 400);
+    assert.strictEqual((await call('T', 'GET', `/v1/radar/pics?to=${U.A[0]}`)).code, 403);
+
+    // ---- grupo
+    const at1 = Date.now() + 3600_000; const [gx, gy] = at(0, 0);
+    const bad = await call('B', 'POST', `/v1/grupo/new?n=x&x=${gx}&y=${gy}&at=${at1}`); assert.strictEqual(bad.code, 400);
+    const g = await call('B', 'POST', `/v1/grupo/new?n=${encodeURIComponent('Amigas da Vila')}&pn=Bar&x=${gx}&y=${gy}&r=60&at=${at1}&w=60&ap=approve&inv=owner&nick=Bia`);
+    assert.strictEqual(g.code, 200); const { id, k } = g.j;
+    assert.strictEqual((await call('A', 'GET', `/v1/grupo/peek?k=${k}`)).j.n, 'Amigas da Vila');
+    assert.strictEqual((await call('A', 'GET', `/v1/grupo/peek?k=${'0'.repeat(24)}`)).code, 404);
+    assert.strictEqual((await call('A', 'POST', `/v1/grupo/join?k=${k}&nick=Ana`)).j.st, 'pending');         // aprovação do criador
+    assert.strictEqual((await call('A', 'POST', `/v1/grupo/decide?g=${id}&to=${U.A[0]}&ok=1`)).code, 403);    // só o criador decide
+    assert.strictEqual((await call('B', 'POST', `/v1/grupo/decide?g=${id}&to=${U.A[0]}&ok=1`)).code, 204);
+    const mine = (await call('A', 'GET', '/v1/grupo/mine')).j[0];
+    assert.ok(mine.st === 'in' && mine.mem.length === 2 && !('k' in mine));                                    // convite só do criador
+    assert.strictEqual((await call('X', 'GET', `/v1/grupo/pics?g=${id}`)).code, 403);                          // fora do grupo: nada
+    assert.strictEqual((await call('X', 'POST', `/v1/grupo/photo?g=${id}`, { th: jpg('x') })).code, 403);
+    assert.strictEqual((await call('A', 'POST', `/v1/grupo/photo?g=${id}`, { th: 'nao-e-foto' })).code, 400);
+    assert.strictEqual((await call('A', 'POST', `/v1/grupo/photo?g=${id}`, { th: jpg('provisoria') })).code, 204);
+    assert.strictEqual((await call('A', 'POST', `/v1/grupo/set?g=${id}&inv=members`)).code, 403);              // só o criador muda regra
+    assert.strictEqual((await call('B', 'POST', `/v1/grupo/set?g=${id}&inv=members&ap=open`)).code, 204);
+    assert.ok((await call('A', 'GET', '/v1/grupo/mine')).j[0].k);                                               // agora ela recebe o link
+    const rot = await call('B', 'POST', `/v1/grupo/rotate?g=${id}`); assert.ok(/^[0-9a-f]{24}$/.test(rot.j.k) && rot.j.k !== k);
+    assert.strictEqual((await call('X', 'POST', `/v1/grupo/join?k=${k}&nick=Xis`)).code, 404);                // o link antigo morreu
+    assert.strictEqual((await call('X', 'POST', `/v1/grupo/join?k=${rot.j.k}&nick=Xis`)).j.st, 'in');         // entrada livre
+    assert.strictEqual((await call('B', 'POST', `/v1/grupo/kick?g=${id}&to=${U.X[0]}`)).code, 204);
+    assert.strictEqual((await call('X', 'POST', `/v1/grupo/join?k=${rot.j.k}&nick=Xis`)).code, 403);          // removido não volta
+    assert.strictEqual((await call('T', 'POST', `/v1/grupo/join?k=zz&nick=Tom`)).code, 404);
+    assert.strictEqual((await call('B', 'POST', '/v1/grupo/kick?g=zz&to=' + U.A[0])).code, 400);
+
+    // ---- apresentar: A (Esquematizadora) → amiga B → estranho T
+    assert.deepStrictEqual((await call('A', 'GET', '/v1/apres/mates')).j, [{ id: U.B[0], nick: 'Bia', on: 1 }]);
+    assert.deepStrictEqual((await near('A', 0, 0)).j, []);                                                     // sem escolher amigo, não vê nada
+    const seen = (await near('A', 0, 0, U.B[0])).j; assert.deepStrictEqual(seen.map((o) => o.id).sort(), [U.T[0], U.X[0]].sort());
+    assert.ok(seen.every((o) => o.th && !o.nick && !o.w && !o.a));                                         // só a foto pequena
+    const ph = 'Minha amiga quer ficar com você';
+    assert.strictEqual((await call('A', 'POST', `/v1/apres/new?for=${U.B[0]}&to=${U.T[0]}&x=oi`)).code, 400);   // frase curta
+    assert.strictEqual((await call('A', 'POST', `/v1/apres/new?for=${U.X[0]}&to=${U.T[0]}&x=${encodeURIComponent(ph)}`)).code, 403);   // não é amigo
+    const ap = await call('A', 'POST', `/v1/apres/new?for=${U.B[0]}&to=${U.T[0]}&x=${encodeURIComponent(ph)}`); assert.strictEqual(ap.code, 200);
+    assert.deepStrictEqual((await call('T', 'GET', '/v1/radar/mine')).j.inc, []);                              // nada chega a T antes de B autorizar
+    const inb = (await call('B', 'GET', '/v1/apres/mine')).j.inc[0];
+    assert.ok(inb.t === ph && inb.nick === 'Ana' && inb.th.length === 1);
+    assert.strictEqual((await call('A', 'POST', `/v1/apres/decide?r=${inb.r}&ok=1`)).code, 403);
+    assert.strictEqual((await call('B', 'POST', `/v1/apres/decide?r=${inb.r}&ok=1`)).code, 200);
+    assert.deepStrictEqual((await call('T', 'GET', '/v1/radar/mine')).j.inc.map((i) => i.v.t), [ph]);
+    // A é Esquematizadora: T não pode trocar (ela não tem perfil de paquera); o interesse da amiga continua
+    assert.strictEqual((await call('T', 'POST', `/v1/apres/swap?from=${U.B[0]}`)).code, 409);
+    assert.strictEqual((await call('T', 'POST', '/v1/apres/swap?from=zz')).code, 400);
+    assert.strictEqual((await call('T', 'POST', `/v1/radar/like?to=${U.B[0]}&m=10`)).j.match, true);         // "também quero": esquema com a amiga
+    const e = (await call('B', 'GET', '/v1/radar/mine')).j; assert.ok(e.matches.includes(U.T[0]) && e.ask.includes(U.T[0]) && e.ap.length === 0);
+    assert.strictEqual((await call('B', 'POST', `/v1/radar/act?to=${U.T[0]}&a=ok`)).code, 204);   // ela aceita a aproximação
+    assert.strictEqual((await call('B', 'POST', `/v1/grupo/end?g=${id}`)).code, 204);
+    assert.strictEqual((await call('A', 'GET', '/v1/grupo/mine')).j.length, 0);
+    console.log('grupos e apresentações (HTTP): todos os testes passaram');
+  } catch (err) { console.error(err); process.exitCode = 1; }
+  server.close(); setTimeout(() => process.exit(process.exitCode || 0), 100);
+});

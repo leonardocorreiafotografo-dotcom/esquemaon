@@ -4,8 +4,9 @@ set -euo pipefail
 RAW="https://raw.githubusercontent.com/leonardocorreiafotografo-dotcom/esquemaon/main/server"
 V="$(date +%s)"   # pula o cache do GitHub (até 5 min): sempre a versão que acabou de entrar no main
 mkdir -p /opt/esquemaon
-for f in relay.js places.js panels.js radar.js esquema.js accounts.js words.js dono.js dono.html qr.js; do
+for f in relay.js places.js panels.js radar.js esquema.js grupos.js apresenta.js accounts.js words.js dono.js dono.html qr.js; do
   curl -fsSL "$RAW/$f?v=$V" -o "/opt/esquemaon/$f.new"
+  case "$f" in *.js) cp "/opt/esquemaon/$f.new" "/tmp/eo-check.js" && node --check /tmp/eo-check.js || { echo "Arquivo com erro: $f (nada foi trocado)"; rm -f /opt/esquemaon/*.new /tmp/eo-check.js; exit 1; } ;; esac
   mv "/opt/esquemaon/$f.new" "/opt/esquemaon/$f"
 done
 # o PWA (app instalável pelo navegador): https://srv2189090.hstgr.cloud/app/

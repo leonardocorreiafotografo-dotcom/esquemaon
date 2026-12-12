@@ -226,7 +226,7 @@ async function shareInvite() {
 // O criador escolhe como se entra (aprovando ou livre), quem convida e pode fechar, trocar o link e remover gente.
 // Quem do grupo chega ao ponto de encontro aparece no radar com a cor do grupo, só para os outros membros.
 // Fotos, só entre membros: antes do dia vale uma foto provisória; no dia vale a foto do dia (a que se tira na hora), que se atualiza sozinha.
-S.grp = []; S.gnear = []; S.gpics = {}; S.gsent = new Set(); S.via = new Map(); S.apInc = []; S.mates = []; S.ex = []; S.exFor = ''; S.gk = (location.hash.match(/grupo=([0-9a-f]{24})/) || [])[1] || store.get('gk', '');
+S.grp = []; S.gnear = []; S.gpics = {}; S.gsent = new Set(); S.via = new Map(); S.exs = []; S.apInc = []; S.mates = []; S.ex = []; S.exFor = ''; S.gk = (location.hash.match(/grupo=([0-9a-f]{24})/) || [])[1] || store.get('gk', '');
 if (location.hash.includes('grupo=')) history.replaceState(null, '', location.pathname);
 if (S.gk) store.set('gk', S.gk);
 const fmtWhen = (at) => new Date(at).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -242,7 +242,9 @@ const dayStart = (g) => g.at - 12 * 3600000;                                  //
 async function sendGroupPhoto(g, force) {
   if (S.sim || !S.tonight.photo) return false;                          // antes do dia o servidor guarda como provisória; no dia, como foto do dia
   const key = g.id + (Date.now() >= dayStart(g) ? 'd' : 't'); if (!force && S.gsent.has(key)) return false; S.gsent.add(key);
-  const r = await api('POST', '/v1/grupo/photo?g=' + g.id, { th: S.tonight.photo }); return !!(r && r.status === 204);
+  const r = await api('POST', '/v1/grupo/photo?g=' + g.id, { th: S.tonight.photo }); const ok = !!(r && r.status === 204);
+  if (!ok) S.gsent.delete(key);                                          // falhou: tenta de novo na próxima vez
+  return ok;
 }
 /** Abriu o app no dia, tirou a foto e confirmou perfil e interesses: a foto de hoje vai para os grupos (no dia, ela vale no lugar da provisória). */
 function refreshGroupPhotos() { S.grp.forEach((g) => { if (g.st === 'in') sendGroupPhoto(g, true); }); loadGroups(); }
@@ -607,8 +609,8 @@ async function tick() {
     if (r && r.ok && S.prof.who === 'e') { S.ex = await r.json(); S.people = new Map(); S.dots = 0; mapUpdate([]); }   // Esquematizar: só fotos pequenas
     else if (r && r.ok) {
       const list = await r.json(); const m = new Map(); let dots = 0;
-      for (const o of list) { if (o.ph && o.th && o.w) m.set(o.id, o); else if (!o.gr) dots++; }
-      S.gnear = list.filter((o) => o.gr);
+      for (const o of list) { if (o.ex) continue; if (o.ph && o.th && o.w) m.set(o.id, o); else if (!o.gr) dots++; }   // o.ex: Esquematizadora (só aparece, não se chama)
+      S.gnear = list.filter((o) => o.gr); S.exs = list.filter((o) => o.ex);
       S.people = m; S.dots = dots; mapUpdate(list);
     }
   } finally {
@@ -891,7 +893,11 @@ function frame(now) {
     }
   } else if (S.fxFor) S.fxFor = null;
   for (const L of live) if (L.x.d.ph) {
-    const d = L.x.d; const p = S.people.get(d.id) || d; ctx.globalAlpha = L.x.a;
+    const d = L.x.d; if (d.ex) {                                      // Esquematizadora: aparece, mas não é clicável (não entra em hits)
+      ctx.globalAlpha = L.x.a * 0.9; photo(img(d.th), L.sx, L.sy, Math.max(9, r - 3), '#FFD166', 2.5);
+      pillText('🤝 Esquematizadora', L.sx, L.sy - Math.max(9, r - 3) - 10, '#FFD166', '#0D0E12'); ctx.globalAlpha = 1; continue;
+    }
+    const p = S.people.get(d.id) || d; ctx.globalAlpha = L.x.a;
     if (tgt && d.id === esqId) { balloon(img(p.th), L.sx, L.sy, r + 3, t, img(p.th2)); pillText(nameOf(p) + ' 💜', L.sx, L.sy - r - 32, RED, '#fff'); ctx.globalAlpha = 1; hits.push({ kind: 'person', id: d.id, x: L.sx, y: L.sy, r: r + 8 }); continue; }
     const esq = S.matches.has(d.id) || d.m; const col = esq ? pairColor(S.eid || P, d.id) : S.likes.has(d.id) ? '#B388FF' : PUB;
     if (esq) { const pu = (t % 1.4) / 1.4; ctx.strokeStyle = col; ctx.globalAlpha = L.x.a * (1 - pu); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(L.sx, L.sy, r + 4 + pu * 18, 0, 7); ctx.stroke(); ctx.globalAlpha = L.x.a; }
@@ -1366,7 +1372,8 @@ function renderApp(v) {
     const dots = gl + (S.dots ? `<p class="mini center">+ ${S.dots} ponto${S.dots > 1 ? 's' : ''} sem nome por perto (gente invisível).</p>` : '');
     if (!open()) { v.innerHTML = `<div class="card center"><h2>👻 Você está invisível</h2><p class="sub">Você vê as pessoas só como pontos, e ninguém sabe quem você é.</p><button class="btn" id="goOpen">Ficar aberto(a) a conhecer</button></div>` + dots; return; }
     const empty = !list.length ? `<div class="card center"><p class="sub" style="margin:0">Ninguém aberto e que combina com você por perto agora. A lista se atualiza sozinha.</p><button class="btn ghost" id="simLink">Ver simulação</button></div>` : '';
-    v.innerHTML = empty + list.sort((a, b) => (b.m || 0) - (a.m || 0) || dist(a) - dist(b)).map((p) => `<div class="person" data-p="${p.id}">${photos(p)}<div class="info"><b>${esc(nameOf(p))}</b><div class="meta">${about(p)}</div><div>${tags(p)}${S.par.has(p.id) && !S.likes.has(p.id) ? '<span class="tag fr">seu par curtiu</span>' : ''}${S.inPlace && p.pl === S.inPlace.id ? '<span class="tag same">aqui dentro</span>' : ''}</div></div><div class="heart">${S.matches.has(p.id) ? '💜' : S.likes.has(p.id) ? '⏳' : '♡'}</div>${S.matches.has(p.id) ? '' : `<button class="x" data-hide="${p.id}" aria-label="Ocultar">✕</button>`}</div>`).join('') + dots + (list.length ? '<p class="mini center">✕ oculta a pessoa para você e você para ela, em silêncio.</p>' : '');
+    const exr = (S.exs || []).map((o) => `<div class="person" style="cursor:default"><img class="ph" src="${esc(o.th)}" alt=""><div class="info"><b>🤝 Esquematizadora</b><div class="meta">Só apresenta amigos. Não dá para chamar.</div></div></div>`).join('');
+    v.innerHTML = empty + exr + list.sort((a, b) => (b.m || 0) - (a.m || 0) || dist(a) - dist(b)).map((p) => `<div class="person" data-p="${p.id}">${photos(p)}<div class="info"><b>${esc(nameOf(p))}</b><div class="meta">${about(p)}</div><div>${tags(p)}${S.par.has(p.id) && !S.likes.has(p.id) ? '<span class="tag fr">seu par curtiu</span>' : ''}${S.inPlace && p.pl === S.inPlace.id ? '<span class="tag same">aqui dentro</span>' : ''}</div></div><div class="heart">${S.matches.has(p.id) ? '💜' : S.likes.has(p.id) ? '⏳' : '♡'}</div>${S.matches.has(p.id) ? '' : `<button class="x" data-hide="${p.id}" aria-label="Ocultar">✕</button>`}</div>`).join('') + dots + (list.length ? '<p class="mini center">✕ oculta a pessoa para você e você para ela, em silêncio.</p>' : '');
   }
   if (S.tab === 'esq') {
     S.unread = 0;

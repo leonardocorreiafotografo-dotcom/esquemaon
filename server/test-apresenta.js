@@ -34,8 +34,16 @@ assert.strictEqual(put(Tt, 20, 10, ELE, 'Tom'), 204);
 assert.strictEqual(put(M, 30, 0, MULHER2, 'Mel'), 204);
 assert.strictEqual(put(N, 5, 5, ELE, 'Nando'), 204);
 
-// ---- quem é Esquematizar não aparece para ninguém (nem como ponto)
-for (const p of [B, Tt, M, N]) assert.ok(!near(p, 10, 0).some((o) => o.id === A), 'esquematizar invisível para ' + p);
+// ---- quem é Esquematizadora aparece no radar (regras de visualização normais), com a marca, mas NÃO pode ser chamada
+for (const p of [B, Tt, M, N]) {
+  const o = near(p, 10, 0).find((x) => x.id === A);
+  assert.ok(o && o.ex === 1 && o.th && o.ph === 1, 'esquematizadora visível para ' + p);
+  for (const k of ['nick', 'w', 'a', 'tp', 'sk', 'rc', 'm']) assert.ok(!(k in o), 'sem ' + k);     // só a foto pequena e a marca
+  assert.ok(!radar.sees(p, A), 'não é candidata');
+  assert.strictEqual(esq.like(p, A, radar.sees(p, A), 10).code, 400);                                  // não dá para chamar
+}
+assert.ok(!near(N, 300, 0).some((x) => x.id === A), 'fora do alcance, some como qualquer pessoa');
+assert.strictEqual(esq.block(M, A), 204); assert.ok(!near(M, 10, 0).some((x) => x.id === A), 'bloqueio vale');   // bloquear some com ela
 assert.deepStrictEqual(near(A), []);                                      // sem escolher um amigo, não vê ninguém
 
 // ---- amizade = grupo em comum

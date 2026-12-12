@@ -64,7 +64,9 @@ convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido 
 
 Quem entra no sistema só para fazer esquema para outra pessoa (pode ser casado(a) ou namorando) escolhe **Esquematizar**
 no cadastro. Esse perfil:
-- **Não aparece para ninguém**, nem como ponto, e não tem perfil de paquera (só idade, para o 18+).
+- **Aparece no radar** pelas regras normais de visão (distância, borrão do GPS), só com a foto pequena e a marca
+  **🤝 Esquematizadora**; **não pode ser clicada** (sem esquema, sem fotos, sem apresentação) e nunca é candidata.
+  Não tem perfil de paquera (só idade, para o 18+).
 - **Vê só a foto pequena** de quem combina com o AMIGO escolhido: sem nome, sem idade, sem dados.
 - Só tem uma função: **conectar duas pessoas**. Escolhe o amigo(a) (alguém do mesmo grupo, no app agora), aponta uma
   pessoa e escreve uma frase ("Minha amiga quer ficar com você").
