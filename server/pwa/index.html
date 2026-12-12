@@ -1116,12 +1116,13 @@ function frame(now) {
   hits = [];
   // lugares (retângulos como no app)
   const all = S.places.slice(); if (ip && !all.some((x) => x.id === ip.id)) all.push(Object.assign({ lvl: 0, inn: 0, go: 0 }, ip));
-  let rect = null; const bub = [];
+  let rect = null; const bub = [], badges = [];
   for (const p of all) {
     if (!S.loc) break;
     const [e, n] = offM(S.loc, [p.lat, p.lng]); const R = placeR(p); const rp = R * pp; const cx = X(e), cy = Y(n);
     const mine = ip && ip.id === p.id; if (mine) rect = { e, n, r: R };
     if (cx - rp > W + 40 || cy - rp > H + 40 || cx + rp < -40 || cy + rp < -40) continue;
+    if (!mine && (p.cred || p.ev) && rp < BADGE_R + 4) { badges.push({ p, x: cx, y: cy }); continue; }   // local/festa pago: de longe vira um selo em tamanho padrão
     if (rp < (mine ? 45 : 14)) { bub.push({ p, x: cx, y: cy, mine }); continue; }
     const col = placeColor(p); const [cr, cg, cb] = rgb(col); const k = cnt(p);
     if (p.hl) halo(cx, cy, rp, cr, cg, cb, t, h01(p.id));                 // destaque: o próprio contorno irradia
@@ -1148,7 +1149,7 @@ function frame(now) {
     hits.push({ kind: 'place', p, x0: cx - rp, y0: cy - rp, x1: cx + rp, y1: cy + rp });
   }
   for (const a of S.areas) { if (!S.loc) break; const [e, n] = offM(S.loc, [a.lat, a.lng]); const bx = X(e), by = Y(n); if (bx > -40 && by > -40 && bx < W + 40 && by < H + 40) bub.push({ p: a, x: bx, y: by }); }
-  drawBubbles(bub, t);
+  drawBubbles(bub, t); drawBadges(badges, t);
   // quem está no mesmo lugar que eu fica dentro do retângulo (acima da faixa do nome)
   const inside = (e, n) => {
     if (!rect || rect.r * pp < 45) return [e, n]; const lim = rect.r * 0.62; const de = e - rect.e, dn = n - rect.n; const d = Math.hypot(de, dn);
@@ -1339,6 +1340,45 @@ function halo(x, y, r, cr, cg, cb, t, ph) {
   const sp = Math.max(18, Math.min(46, r * 0.9));
   for (let i = 0; i < 3; i++) { const u = ((t / 2.4 + ph + i / 3) % 1); ctx.strokeStyle = `rgba(${cr},${cg},${cb},${0.7 * (1 - u) * (1 - u)})`; ctx.lineWidth = 3 * (1 - u) + 1; ctx.beginPath(); ctx.arc(x, y, r + u * sp, 0, 7); ctx.stroke(); }
   ctx.save(); ctx.shadowColor = `rgb(${cr},${cg},${cb})`; ctx.shadowBlur = 16; ctx.strokeStyle = `rgba(${cr},${cg},${cb},0.95)`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, r + 1.5, 0, 7); ctx.stroke(); ctx.restore();
+}
+/** Local ou festa pago visto de longe: selo com a logo em tamanho padrão (não encolhe com o zoom). Se vários ficam perto, os selos se afastam sem se cobrir, cada um ligado por uma linha ao ponto exato do local. */
+const BADGE_R = 24, BADGE_GAP = 84;
+function drawBadges(list, t) {
+  if (!list.length) return;
+  list.sort((a, b) => (b.p.hl ? 1 : 0) - (a.p.hl ? 1 : 0) || (b.p.ev ? 1 : 0) - (a.p.ev ? 1 : 0) || a.p.id.localeCompare(b.p.id));
+  const put = [];
+  for (const b of list) {
+    if (b.x < -60 || b.y < -60 || b.x > W + 60 || b.y > H + 60) continue;
+    let best = null;
+    for (let ring = 0; ring < 8 && !best; ring++) {
+      const n = ring ? 6 + ring * 4 : 1, rad = ring * (BADGE_GAP * 0.62);
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + (i / n) * 6.283 + ring * 0.4, x = b.x + Math.cos(a) * rad, y = b.y + Math.sin(a) * rad;
+        if (x < BADGE_R || y < BADGE_R + 30 || x > W - BADGE_R || y > H - BADGE_R - 40) continue;
+        if (put.every((q) => Math.hypot(q.sx - x, q.sy - y) >= BADGE_GAP)) { best = { sx: x, sy: y }; break; }
+      }
+    }
+    if (!best) best = { sx: Math.max(BADGE_R, Math.min(W - BADGE_R, b.x)), sy: Math.max(BADGE_R + 30, Math.min(H - BADGE_R - 40, b.y)) };
+    put.push({ ...b, ...best });
+  }
+  for (const q of put) {                                              // linhas e pontos exatos primeiro, por baixo dos selos
+    const col = placeColor(q.p), moved = Math.hypot(q.sx - q.x, q.sy - q.y) > 6;
+    if (moved) { ctx.strokeStyle = col; ctx.globalAlpha = 0.85; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.sx, q.sy); ctx.stroke(); ctx.globalAlpha = 1; }
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(q.x, q.y, moved ? 4 : 3, 0, 7); ctx.fill(); ctx.strokeStyle = '#0D0E12'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  for (const q of put) {
+    const p = q.p, col = placeColor(p), [cr, cg, cb] = rgb(col), x = q.sx, y = q.sy;
+    if (p.hl) halo(x, y, BADGE_R, cr, cg, cb, t, h01(p.id));
+    ctx.fillStyle = `rgb(${cr * 0.2 | 0},${cg * 0.2 | 0},${cb * 0.2 | 0})`; ctx.beginPath(); ctx.arc(x, y, BADGE_R, 0, 7); ctx.fill();
+    const lgi = logoImg(p);
+    if (lgi) { ctx.save(); ctx.beginPath(); ctx.arc(x, y, BADGE_R - 1, 0, 7); ctx.clip(); const ks = Math.min(2 * BADGE_R * 0.9 / lgi.naturalWidth, 2 * BADGE_R * 0.9 / lgi.naturalHeight); ctx.drawImage(lgi, x - lgi.naturalWidth * ks / 2, y - lgi.naturalHeight * ks / 2, lgi.naturalWidth * ks, lgi.naturalHeight * ks); ctx.restore(); }
+    else { ctx.font = '22px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(p.ev ? '🎉' : '📍', x, y + 1); }
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, y, BADGE_R, 0, 7); ctx.stroke();
+    ctx.font = '700 12px system-ui,sans-serif'; let nm = p.name; while (nm.length > 2 && ctx.measureText('✔ ' + nm).width > BADGE_GAP - 14) nm = nm.slice(0, -2) + '…';
+    pillText((p.cred ? '✔ ' : '') + nm, x, y + BADGE_R + 3, col, '#0D0E12');
+    if (p.ev) pillText((p.hl ? '★ ' : '🎉 ') + evShort(p.ev), x, y - BADGE_R - 25, '#B388FF', '#0D0E12');
+    hits.push({ kind: 'place', p, x0: x - BADGE_R, y0: y - BADGE_R, x1: x + BADGE_R, y1: y + BADGE_R + 25 });
+  }
 }
 function drawBubbles(list, t) {
   const cl = [];
