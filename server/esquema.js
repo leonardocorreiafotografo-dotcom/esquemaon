@@ -70,8 +70,12 @@ function createEsquema(opts = {}) {
     for (const [q] of likes.get(p) || []) if (liked(p, q) && !matched(e, q) && !l.includes(q)) l.push(q);
     return l;
   }
-  /** Deu esquema: os outros interesses de [e] que esperavam resposta acabam agora (como prazo vencido). */
+  /**
+   * Deu esquema: os outros interesses de [e] que esperavam resposta acabam agora (como prazo vencido), e quem já
+   * tinha marcado [e] sai da lista dele como num "agora não" (quem marcou só percebe no fim do prazo).
+   */
   function dropPending(e) {
+    for (const [k, v] of ints) { const [a, b] = k.split('>'); if (b === e && v.until > now() && !matched(e, a)) { setHide(e, a, now()); setHide(a, e, v.until); } }
     for (const [k, v] of ints) { const [a, b] = k.split('>'); if (a === e && v.until > now() && !matched(e, b)) { v.until = now(); tell(mem(b), { k: 'xint', id: e }); } }
     for (const x of mem(e)) for (const [q] of likes.get(x) || []) if (!matched(e, q)) likes.get(x).delete(q);
   }

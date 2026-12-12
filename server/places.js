@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 
 const RADIUS_M = 100;              // raio de presença a partir do centro do lugar
+const ENTER_M = 20;                // para entrar: dentro do retângulo do lugar ou a até 20 m da borda (GPS)
 const LEAVE_M = 150;               // passou disso, saiu do lugar
 const CREATE_M = 50;               // só cria um lugar quem está a até 50 m do ponto central dele
 const IN_TTL_MS = 4 * 60_000;
@@ -147,9 +148,9 @@ function createPlaces(opts = {}) {
       return 204;
     }
     if (s === 'going') { going.set(p, { id, at: t, lat: pl.lat, lng: pl.lng }); return 204; }
-    // s === 'in': só conta perto do centro
+    // s === 'in': só entra quem está dentro do lugar ou muito perto dele
     if (!hasPos) return 400;
-    if (meters(x, y, pl.lat, pl.lng) > RADIUS_M) return 409;
+    if (gap(pl, x, y) > ENTER_M) return 409;
     pos.get(p).id = id;
     setWho(id, p, 'in', t, q.v !== '0');                   // v=0: privado (só quem está dentro vê); o resto é público
     if (going.get(p)?.id === id) going.delete(p);
@@ -337,6 +338,14 @@ function createPlaces(opts = {}) {
   }
 
   /** Os quatro cantos do retângulo de [pl] em metros (leste, norte) a partir de [ref]; [a] em graus, anti-horário a partir do leste. */
+  /** Distância em metros de (x, y) até o retângulo do lugar (0 = dentro). */
+  function gap(pl, x, y) {
+    const w = pl.w || (pl.k === 's' ? 24 : 40), h = pl.h || (pl.k === 's' ? 16 : 28);
+    const e = (y - pl.lng) * 111320 * Math.cos(((x + pl.lat) / 2) * Math.PI / 180), n = (x - pl.lat) * 111320;
+    const r = (-(pl.a || 0) * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
+    const u = e * c - n * sn, v = e * sn + n * c;                   // no sistema do retângulo (sem giro)
+    return Math.hypot(Math.max(0, Math.abs(u) - w / 2), Math.max(0, Math.abs(v) - h / 2));
+  }
   function corners(pl, ref, w, h, a) {
     const dx = (pl.lng - ref.lng) * 111320 * Math.cos(((pl.lat + ref.lat) / 2) * Math.PI / 180), dy = (pl.lat - ref.lat) * 111320;
     const r = ((a || 0) * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
@@ -393,4 +402,4 @@ function createPlaces(opts = {}) {
   };
 }
 
-module.exports = { createPlaces, cellId, meters, RADIUS_M, FEW_MIN, NUM_MIN, FIX_JOINERS };
+module.exports = { createPlaces, cellId, meters, RADIUS_M, ENTER_M, FEW_MIN, NUM_MIN, FIX_JOINERS };
