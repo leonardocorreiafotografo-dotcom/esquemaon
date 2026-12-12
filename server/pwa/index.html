@@ -102,7 +102,8 @@
   nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:440px;display:flex;background:var(--card);border-top:1px solid var(--line);padding:8px 0 calc(8px + env(safe-area-inset-bottom));z-index:5}
   nav button{flex:1;background:none;border:0;color:var(--t2);font-size:12px;cursor:pointer;padding:4px;position:relative} nav button.sel{color:var(--on)} nav button span{display:block;font-size:20px}
   nav em{position:absolute;top:0;left:55%;background:var(--bad);color:#fff;font-style:normal;font-size:11px;border-radius:999px;padding:0 6px}
-  .toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--elev);border:1px solid var(--line);color:#fff;padding:10px 16px;border-radius:12px;font-size:14px;display:none;z-index:20;max-width:90%;text-align:center;pointer-events:none}
+  .toast{display:none;background:#0c3a24;border:1px solid var(--on);color:#d9ffea;padding:9px 14px;border-radius:14px;font-size:14px;font-weight:600;line-height:1.35;text-align:center;pointer-events:none;margin:6px 0 2px}
+  .toast.fx{position:fixed;top:calc(8px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:calc(100% - 24px);max-width:416px;z-index:30;margin:0;box-shadow:0 8px 24px #000a}
   .hide{display:none!important}
   /* chat do encontro */
   .chat{background:rgba(13,14,18,.55);border:1px solid var(--line);border-radius:16px;padding:10px 12px;margin:10px 0}
@@ -133,6 +134,7 @@
   <header><img src="icon-192.png" alt=""><b>EsquemaOn</b><button class="pill hide" id="pill"></button></header>
   <main>
     <div id="top"></div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <div id="mapWrap" class="hide">
       <canvas id="map"></canvas>
       <div class="mbtns"><button id="zin" aria-label="Aproximar">＋</button><button id="zout" aria-label="Afastar">－</button><button id="zme" aria-label="Voltar para mim">◎</button><button id="zfesta" aria-label="Festas perto">🎉</button></div>
@@ -148,7 +150,6 @@
   </nav>
 </div>
 <div class="sheet" id="sheet"><div class="in" id="sheetIn"></div></div>
-<div class="toast" id="toast"></div>
 
 <script src="face.js?v=1"></script>
 <script>
@@ -226,7 +227,17 @@ async function api(method, path, body) {
     S.online = true; return r;
   } catch (_) { S.online = false; return null; }
 }
-function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', 3200); }
+/** Dentro de um lugar, o app inteiro pega um tom bem clarinho da cor dele (fundo, cartões e bordas). */
+const BASE = { bg: '#0D0E12', card: '#181A20', elev: '#20232B', line: '#262932' };
+function tint() {
+  const ip = S.step === 'app' && S.inPlace; const q = ip && (S.places.find((x) => x.id === ip.id) || ip); const col = q ? placeColor(q) : '';
+  if (col === tint.col) return; tint.col = col; const st = document.documentElement.style;
+  const mix = (a, b, k) => '#' + [0, 1, 2].map((i) => Math.round(parseInt(a.substr(1 + 2 * i, 2), 16) * (1 - k) + parseInt(b.substr(1 + 2 * i, 2), 16) * k).toString(16).padStart(2, '0')).join('');
+  for (const [k, v] of Object.entries(BASE)) { if (col) st.setProperty('--' + k, mix(v, col, k === 'line' ? 0.28 : k === 'bg' ? 0.13 : 0.16)); else st.removeProperty('--' + k); }
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = col ? mix(BASE.bg, col, 0.13) : BASE.bg;
+}
+/** Aviso numa faixa verde logo acima do mapa (não cobre o mapa). Com a ficha aberta ou sem mapa, fica no alto da tela. */
+function toast(t) { const el = $('#toast'); el.textContent = t; const put = () => el.classList.toggle('fx', $('#mapWrap').classList.contains('hide') || $('#sheet').classList.contains('open')); put(); setTimeout(put, 0); el.style.display = 'block'; clearTimeout(toast.h); toast.h = setTimeout(() => el.style.display = 'none', 3200); }
 const pairColor = (a, b) => { const k = a < b ? a + b : b + a; let h = 0; for (const c of k) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 const pr = (p, a, b, c) => (p.w === 'c' ? c : p.w === 'm' ? a : b);
 const dist = (p) => Math.round(Math.hypot(p.e, p.n));
@@ -1020,6 +1031,7 @@ function selTab() { document.querySelectorAll('nav button').forEach((x) => x.cla
 
 /** Barra de cima da aba Aqui: avisos, lugar (entrar / estou dentro) e Mapa | Lista. O mapa fica fora e não pisca. */
 function renderTop() {
+  tint();
   const top = $('#top'); const showMap = S.step === 'app' && S.tab === 'here' && S.mode === 'map';
   const mw = $('#mapWrap'); const was = mw.classList.contains('hide'); mw.classList.toggle('hide', !showMap); if (showMap && was) resize();
   const pill = $('#pill');
@@ -1191,12 +1203,14 @@ async function festasList() {
   document.querySelectorAll('[data-fi]').forEach((b) => b.onclick = () => showOnMap(list[+b.dataset.fi]));
 }
 /** Leva o mapa até o lugar (ele fica no meio, inteiro na tela) e abre a ficha. */
-function showOnMap(p) {
+function centerOn(p) {
   if (!S.places.some((x) => x.id === p.id)) S.places.push(p);
+  if (S.tab !== 'here' || S.mode !== 'map') { S.tab = 'here'; S.mode = 'map'; store.set('mode', 'map'); selTab(); render(); resize(); }
   if (S.loc) { const ip = S.inPlace; const io = ip ? offM(S.loc, [ip.lat, ip.lng]) : [0, 0]; const o = offM(S.loc, [p.lat, p.lng]); S.follow = false; S.zoom = zoomFor((Math.min(W, H) / 2 - 70) / (placeR(p) * 2.2)); S.pan = [o[0] - io[0], o[1] - io[1]]; }
-  if (S.mode !== 'map') { S.mode = 'map'; store.set('mode', 'map'); render(); }
-  openPlace(p);
 }
+function showOnMap(p) { centerOn(p); openPlace(p); }
+/** Rota até o lugar no app de mapas do celular (Google Maps; no iPhone, Apple Mapas). */
+const routeUrl = (p) => /iPhone|iPad|iPod/.test(navigator.userAgent) ? `https://maps.apple.com/?daddr=${p.lat},${p.lng}&dirflg=d` : `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`;
 function openPlace(p) {
   if (p.ps) {
     S.sheetFor = null; S.sheetMatch = false; $('#sheetIn').className = 'in';
@@ -1206,6 +1220,7 @@ function openPlace(p) {
   const dentro = S.inPlace && S.inPlace.id === p.id; const d = S.loc ? meters(S.loc, [p.lat, p.lng]) : null; const ph = placeHere();
   S.sheetFor = null; S.sheetMatch = false; $('#sheetIn').className = 'in';
   $('#sheetIn').innerHTML = `${p.cred ? brandHead(p) : `<h2>📍 ${esc(p.name)}</h2>`}<p class="sub">${p.lvl === 2 ? (p.inn + p.go) + ' pessoas agora' : p.lvl === 1 ? 'Poucas pessoas ainda' : 'Ainda vazio'}${d != null ? ' · a ' + fmtD(d) : ''}</p>
+  ${!dentro && (p.ev || (d != null && d > 150)) ? `<div style="display:flex;gap:8px"><button class="btn ghost" id="plMap" style="flex:1">📍 Ver no mapa</button><a class="btn ghost" id="plRoute" href="${esc(routeUrl(p))}" target="_blank" rel="noopener noreferrer" style="flex:1">🧭 Ir até ${p.ev ? 'a festa' : 'lá'}</a></div>` : ''}
   ${p.ev && p.ev.info ? `<p style="margin:6px 0 4px;white-space:pre-line">${esc(p.ev.info)}</p>` : ''}
   ${p.ev && p.ev.link && Date.now() < p.ev.until ? `<a class="btn" href="${esc(p.ev.link)}" target="_blank" rel="noopener noreferrer nofollow" style="display:block;text-align:center;text-decoration:none">🎟️ Comprar ingresso</a><p class="mini">Abre o site de ingressos da festa (${esc(hostOf(p.ev.link))}). A compra é com eles.</p>` : ''}
   ${p.ev ? `<div class="tip">🎉 <b>Festa:</b> ${esc(evLong(p.ev))}<br>${p.vao ? '<b>' + p.vao + '</b> ' + (p.vao === 1 ? 'pessoa programou' : 'pessoas programaram') + ' ir com o app' : 'Seja o primeiro a programar a ida'}</div>` : ''}
@@ -1217,6 +1232,7 @@ function openPlace(p) {
   <button class="btn ghost" id="close">Fechar</button>`;
   $('#sheet').classList.add('open');
   const a = $('#plIn'); if (a) a.onclick = () => enterPlace(p);
+  const pm = $('#plMap'); if (pm) pm.onclick = () => { centerOn(p); closeSheet(); toast('📍 ' + p.name + ' no meio do mapa.'); };
   const wk = $('#plWalk'); if (wk) wk.onclick = () => simWalk(p);
   const gv = $('#plGo'); if (gv) gv.onclick = () => goTo(p);
   const ng = $('#plNoGo'); if (ng) ng.onclick = () => { stopGoing(); openPlace(p); };
