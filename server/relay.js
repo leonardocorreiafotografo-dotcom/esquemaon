@@ -57,9 +57,9 @@ const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
 const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
 const PLACE_ID = /^[0-9a-f]{12}$/;
 
-// ------------------------------------------------------------------ mapa de fundo (marca d'água): ruas da CARTO/OpenStreetMap
+// ------------------------------------------------------------------ mapa de fundo (marca d'água): ruas do OpenStreetMap (TILE_URL troca a fonte)
 // O servidor busca e guarda as imagens; o celular só fala com este servidor (o serviço de mapas não vê quem está onde).
-const TILE_URL = process.env.TILE_URL || 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png';
+const TILE_URL = process.env.TILE_URL || 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const tileCache = new Map();          // "z/x/y" -> Buffer (mais recentes no fim)
 const TILE_MAX = 3000;
 const tileWait = new Map();           // "z/x/y" -> [callbacks] (pedidos iguais ao mesmo tempo viram um só)
@@ -83,7 +83,7 @@ function tile(req, res, u) {
   const done = (buf) => { const l = tileWait.get(k) || []; tileWait.delete(k); if (buf) { tileCache.set(k, buf); if (tileCache.size > TILE_MAX) tileCache.delete(tileCache.keys().next().value); } l.forEach((f) => f(buf)); };
   const url = TILE_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y);
   const lib = url.startsWith('https:') ? require('https') : http;
-  const rq = lib.get(url, { headers: { 'user-agent': 'EsquemaOn/1 (mapa de fundo)' }, timeout: 8000 }, (r) => {
+  const rq = lib.get(url, { headers: { 'user-agent': 'EsquemaOn/1 (+https://srv2189090.hstgr.cloud/app/)' }, timeout: 8000 }, (r) => {
     if (r.statusCode !== 200) { r.resume(); return done(null); }
     const parts = []; let len = 0;
     r.on('data', (d) => { len += d.length; if (len > 400_000) { r.destroy(); return; } parts.push(d); });
