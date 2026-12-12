@@ -213,7 +213,7 @@ const Face = (() => {
     if (!loading) loading = fetch('facefinder.bin').then((r) => r.arrayBuffer()).then((b) => { classify = pico.unpack_cascade(new Int8Array(b)); return true; }).catch(() => { loading = null; return false; });
     return loading;
   }
-  function find(src, sw, sh, mirror) {
+  function find(src, sw, sh, mirror, minq = 30) {
     if (!classify || !sw || !sh) return null;
     const h = Math.round(SZ * sh / sw); cv.width = SZ; cv.height = h;
     g.setTransform(1, 0, 0, 1, 0, 0); if (mirror) { g.translate(SZ, 0); g.scale(-1, 1); }
@@ -222,7 +222,7 @@ const Face = (() => {
     for (let i = 0, j = 0; i < px.length; i++, j += 4) px[i] = (2 * d[j] + 7 * d[j + 1] + d[j + 2]) / 10;
     let dets = pico.run_cascade({ pixels: px, nrows: h, ncols: SZ, ldim: SZ }, classify, { shiftfactor: 0.1, minsize: Math.round(SZ * 0.15), maxsize: SZ, scalefactor: 1.1 });
     dets = pico.cluster_detections(dets, 0.2);
-    let best = null; for (const t of dets) if (t[3] > 50 && (!best || t[2] > best[2])) best = t;
+    let best = null; for (const t of dets) if (t[3] > minq && (!best || t[2] > best[2])) best = t;
     return best ? { x: best[1] / SZ, y: best[0] / h, s: best[2] / SZ, q: best[3] } : null;
   }
   return { load, find };
