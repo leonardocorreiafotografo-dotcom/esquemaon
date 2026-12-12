@@ -166,7 +166,7 @@ function createAccounts(opts = {}) {
     pl.acct = c.uid; pl.k = 'v'; pl.fx = true; pl.at = now(); c.st = 'aprovado'; dirty = true; places.touch();
     const cp = [...coupons.values()].find((x) => x.used && x.pend === pl.id);   // cupom resgatado antes da aprovação: o plano já vale
     if (cp) { markPaid(pl.id, cp.plan || (subs.get(pl.id) || {}).want || DEFAULT_PLAN, cp.days); cp.pend = null; }
-    if (gp && !cp) { markPaid(pl.id, gp.id, Math.max(1, Math.min(366, parseInt(grant.days, 10) || 30))); const s = subs.get(pl.id); if (s) s.free = 1; dirty = true; }
+    if (gp && !cp) { markPaid(pl.id, gp.id, Math.max(1, Math.min(366, parseInt(grant.days, 10) || 30))); const s = subs.get(pl.id); if (s) { s.free = 1; setAntes(pl.id, grant.antes); } dirty = true; }
     return { id: pl.id, ...(gp ? { free: 1 } : {}) };
   }
   function rejectClaim(cid) { const c = claims.find((x) => x.cid === cid && x.st === 'novo'); if (!c) return false; c.st = 'recusado'; dirty = true; return true; }
@@ -195,6 +195,8 @@ function createAccounts(opts = {}) {
     const s = subs.get(id) || {}; s.want = pid; subs.set(id, s); dirty = true; return 204;
   }
   /** O dono do app registrou um pagamento: o plano vale por mais [dias] dias (a partir de hoje ou do fim do período atual). */
+  /** Quantos dias antes a data da festa aparece no mapa (1 a 90 = 3 meses); vazio volta ao padrão do plano. */
+  function setAntes(id, d) { const s = subs.get(id); if (!s) return false; const n = parseInt(d, 10); if (n >= 1) s.antes = Math.min(90, n); else delete s.antes; dirty = true; return true; }
   function markPaid(id, pid, days = 30) {
     const pl = places.get(id); if (!pl || !pl.acct) return false;
     const s = subs.get(id) || {}; const p = plan(pid || s.want || s.plan); if (!p) return false;
@@ -275,7 +277,7 @@ function createAccounts(opts = {}) {
   }
   function okPeriod(from, until, p) { const t = now(); return Number.isFinite(from) && Number.isFinite(until) && from >= t - 3600_000 && from <= t + AHEAD_MS && until > from && until - from <= Math.min(MAX_EV_MS, (p && p.dur) || MAX_EV_MS); }
   /** A data da festa já aparece no mapa? Básica e de vários dias: 1 dia antes. Destaque: até 15 dias antes. */
-  function evOpen(pl) { if (!pl.ev) return false; const s = subs.get(pl.id) || {}; const p = plan(s.plan) || plan(s.want); const antes = p && p.unica ? p.antes : DAY; return now() >= pl.ev.from - antes; }
+  function evOpen(pl) { if (!pl.ev) return false; const s = subs.get(pl.id) || {}; const p = plan(s.plan) || plan(s.want); const antes = s.antes ? s.antes * DAY : (p && p.unica ? p.antes : DAY); return now() >= pl.ev.from - antes; }
   /** Destaque no mapa: contorno irradiando; logo sólida só em festa (em local ela fica de marca d'água). */
   function looks(pl) { const p = planOf(pl.id); if (!p) return null; const o = {}; if (p.brilho) o.hl = 1; if (p.logoSolida && pl.ev) o.ls = 1; return o.hl || o.ls ? o : null; }
 
@@ -343,13 +345,13 @@ function createAccounts(opts = {}) {
       claims: claims.slice(-100).reverse().map((c) => ({ ...c, email: email(c.uid), user: (users.get(c.uid) || {}).user })),
       pagar: [...subs.entries()].filter(([, s]) => s.want).map(([id, s]) => ({ id, n: (places.get(id) || {}).n, want: s.want, user: (users.get([...places.all()].find((p) => p.id === id)?.acct) || {}).user })),
       logos: [...brand.entries()].filter(([, b]) => b.logo && !b.ok).map(([id, b]) => ({ id, n: (places.get(id) || {}).n, mime: b.mime, img: `data:${b.mime};base64,${b.logo}` })),
-      ativos: [...subs.entries()].filter(([, s]) => s.until).map(([id, s]) => ({ id, n: (places.get(id) || {}).n, plan: s.plan, until: s.until, free: s.free ? 1 : 0 })),
+      ativos: [...subs.entries()].filter(([, s]) => s.until).map(([id, s]) => ({ id, n: (places.get(id) || {}).n, plan: s.plan, until: s.until, free: s.free ? 1 : 0, antes: s.antes || 0 })),
     };
   }
 
   function tick() { const t = now(); for (const [k, v] of sess) if (v.exp < t) { sess.delete(k); dirty = true; } for (const [k, v] of fails) if (v.until && v.until < t) fails.delete(k); save(); }
 
-  return { newCoupon, cancelCoupon, redeem, radiusOf, tierOf, visible, evOpen, looks, setEventInfo, cleanEvInfo, setRad, register, login, userOf, logout, claimPlace, addPlace, approveClaim, rejectClaim, edit, canEdit, placeIds, sub, planOf, choosePlan, markPaid, setBrand, approveLogo, brandOf, logo, addStaff, staff, removeStaff, overview, search, adminView, tick, save, PLANS };
+  return { setAntes, newCoupon, cancelCoupon, redeem, radiusOf, tierOf, visible, evOpen, looks, setEventInfo, cleanEvInfo, setRad, register, login, userOf, logout, claimPlace, addPlace, approveClaim, rejectClaim, edit, canEdit, placeIds, sub, planOf, choosePlan, markPaid, setBrand, approveLogo, brandOf, logo, addStaff, staff, removeStaff, overview, search, adminView, tick, save, PLANS };
 }
 
 module.exports = { createAccounts, PLANS };
