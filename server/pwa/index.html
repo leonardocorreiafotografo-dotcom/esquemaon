@@ -239,7 +239,7 @@ async function coupleKey(cs) {
 const inviteLink = () => location.origin + location.pathname + '#casal=' + S.prof.cs;
 async function shareInvite() {
   const url = inviteLink(); const text = 'Vamos aparecer como casal no EsquemaOn? Abre este link no seu celular e tira sua foto: ' + url;
-  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn · casal', text, url }); return; } } catch (_) { return; }
+  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn · casal', text }); return; } } catch (_) { return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
 }
 
@@ -257,7 +257,7 @@ const gLink = (k) => location.origin + location.pathname + '#grupo=' + k;
 async function shareGroup(g) {
   if (!g.k) return; const url = gLink(g.k);
   const text = 'Bora juntas? Entra no grupo "' + g.n + '" no EsquemaOn (' + fmtWhen(g.at) + (g.pn ? ' · ' + g.pn : '') + '). Só as amigas do grupo veem sua foto: ' + url;
-  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn · ' + g.n, text, url }); return; } } catch (_) { return; }
+  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn · ' + g.n, text }); return; } } catch (_) { return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
 }
 const dayStart = (g) => g.at - 12 * 3600000;                                  // a partir daqui vale só a foto do dia
@@ -409,9 +409,10 @@ async function feAccept(x) {
 const sLink = (k) => location.origin + location.pathname + '#saida=' + k;
 async function shareSaida(x) {
   const url = sLink(x.k); const nick = S.prof.nick;
-  const text = x.fe ? '🎉 ' + x.pn + '\n🗓️ ' + feWhen(x.fe) + '\n' + nick + ' te chamou para essa festa! Abra o link no EsquemaOn, veja no mapa e responda "Aceitar" ou "Hoje não": ' + url
-    : 'Bora sair hoje? ' + nick + ' te chamou para ' + x.pn + ' (' + hhmm(x.at) + '). Abra o link no EsquemaOn e responda "Aceitar" ou "Hoje não": ' + url;
-  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn · bora sair?', text, url }); return; } } catch (_) { return; }
+  const text = x.fe
+    ? '🎉 *' + x.pn + '*\n🗓️ ' + feWhen(x.fe) + '\n\n' + nick + ' te chamou para essa festa! Veja no mapa do EsquemaOn e responda "Aceitar" ou "Hoje não":\n' + url
+    : '🚪 ' + nick + ' te chamou para sair: *' + x.pn + '*\n🗓️ ' + feWhen({ from: x.at }) + '\n\nAbra o link no EsquemaOn e responda "Aceitar" ou "Hoje não":\n' + url;
+  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn · bora sair?', text }); return; } } catch (_) { return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
 }
 /** Formulário: chamar amigos(as) e/ou grupos para sair. [pt] = { name, lat, lng } (lugar ou ponto do mapa); sem [pt], escolhe-se. */
@@ -480,6 +481,7 @@ async function openLocais() {
 $('#locTab').onclick = openLocais;
 /** Toque num ponto do mapa (sem lugar nem pessoa): chamar para sair ali. */
 function openMapPoint(lat, lng) {
+  const fz = S.places.find((q) => q.ev && q.cred && Date.now() < q.ev.until && q.lat != null && meters([lat, lng], [q.lat, q.lng]) <= Math.max(40, placeR(q) + 15)); if (fz) return openPlace(fz);   // tocou em cima de uma festa: é o convite da festa, não de um ponto qualquer
   const d = S.loc ? meters(S.loc, [lat, lng]) : null; const box = $('#sheetIn'); box.className = 'in'; S.sheetFor = null; S.sheetMatch = false;
   const pt = { name: 'Ponto no mapa', lat, lng };
   box.innerHTML = `<h2>📍 Ponto no mapa</h2><p class="sub">${d != null ? 'a ' + fmtD(d) + ' de você' : ''}</p><button class="btn" id="mpSai">🚪 Convidar pra sair</button><a class="btn ghost" href="${esc(routeUrl(pt))}" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none">🧭 Ir até lá</a><button class="btn ghost" id="close">Fechar</button>`;
@@ -616,7 +618,7 @@ async function inviteFriend() {
   const r = await api('POST', '/v1/amigo/new?nick=' + encodeURIComponent(S.prof.nick)); if (!r || !r.ok) return toast(r && r.status === 429 ? 'Você já tem convites abertos demais. Espere um pouco.' : r && r.status === 409 ? 'Sua lista de amigos está cheia.' : 'Não deu agora. Tente de novo.');
   const k = (await r.json()).k; const url = location.origin + location.pathname + '#amigo=' + k;
   const text = 'Quer ser minha amiga(o) no EsquemaOn? Assim a gente pode fazer esquema uma para a outra(o). O convite vale 24 h e é de uma pessoa só: ' + url;
-  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn', text, url }); return; } } catch (_) { return; }
+  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn', text }); return; } } catch (_) { return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
 }
 async function checkFriendInvite() {
@@ -638,7 +640,7 @@ async function checkFriendInvite() {
 const APP_LINK = () => location.origin + '/app/convite';
 async function shareApp() {
   const url = APP_LINK(); const text = 'Conhece o EsquemaOn? Veja onde tem festa boa e ache seu par pra noite ou pra vida. Abre no navegador, sem baixar (só 18+): ' + url;
-  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn', text, url }); return; } } catch (_) { return; }
+  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn', text }); return; } } catch (_) { return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
 }
 async function copyApp() { const url = APP_LINK(); try { await navigator.clipboard.writeText(url); toast('Link copiado: ' + url); } catch (_) { prompt('Copie o link:', url); } }
