@@ -34,6 +34,7 @@ const MINS = [5, 10, 15, 20];    // prazos que quem marca pode escolher (minutos
 function createEsquema(opts = {}) {
   const now = opts.now || (() => Date.now());
   const notify = opts.notify || (() => {});
+  const stable = opts.stable || null;              // (p, q) => já se bloquearam de forma permanente?
   const needs = opts.needs || (() => false);       // entidade tem mulher: ela precisa aceitar a aproximação
   const groups = opts.groups || { entityId: (p) => p, members: (e) => [e] };
   const likes = new Map();       // apelido -> Map(entidade -> { at, until })
@@ -61,7 +62,10 @@ function createEsquema(opts = {}) {
     return [a, b].every((x) => !needs(x) || m.ap.has(x));
   }
   function blockedBy(p, e) { const at = blocks.get(p)?.get(e); return !!(at && now() - at < 2 * TTL_MS); }
-  function blocked(a, b) { return mem(a).some((p) => blockedBy(p, b)) || mem(b).some((p) => blockedBy(p, a)); }
+  function blocked(a, b) {
+    return mem(a).some((p) => blockedBy(p, b)) || mem(b).some((p) => blockedBy(p, a)) ||
+      (stable !== null && mem(a).some((p) => mem(b).some((q) => stable(p, q))));        // bloqueio que dura além da noite (contatos.js)
+  }
   /** [a] não vê mais [b]: recusou, ocultou, desistiu, ou um interesse entre os dois venceu sem esquema. */
   function hidden(a, b) {
     if (matched(a, b)) return false;
@@ -204,6 +208,8 @@ function createEsquema(opts = {}) {
     return { code: 200, left: MSG_MAX - n - 1 };
   }
 
+  /** Tira o bloqueio da noite de [p] sobre [q] (o permanente sai em contatos.js). */
+  function unblock(p, q) { blocks.get(p)?.delete(q); for (const x of mem(ent(p) || p)) blocks.get(x)?.delete(q); }
   function block(p, q) {
     const e = ent(p) || p;
     if (e === q) return 400;
@@ -247,7 +253,7 @@ function createEsquema(opts = {}) {
     for (const [p, m] of blocks) { for (const [q, at] of m) if (now() - at >= 2 * TTL_MS) m.delete(q); if (!m.size) blocks.delete(p); }
   }
 
-  return { like, unlike, act, say, block, hide, mine, matched, approached, active, blocked, hidden, tick };
+  return { like, unlike, act, say, block, unblock, hide, mine, matched, approached, active, blocked, hidden, tick };
 }
 
 /** Texto de chat: sem caracteres de controle nem de direção, espaços juntados, no máximo 140 caracteres. */

@@ -38,6 +38,8 @@ const pname = (s) => String(s || '').replace(/[\u0000-\u001f\u007f<>]/g, '').tri
 function createGrupos(opts = {}) {
   const now = opts.now || (() => Date.now());
   const notify = opts.notify || (() => {});
+  const friendsApi = opts.friends || null;           // contatos.js: amigos(as) fora de grupo ({ areFriends, friends })
+  const isBlocked = opts.blocked || (() => false);   // bloqueados (nos dois sentidos) nunca são "amigos"
   const dayThumb = opts.dayThumb || (() => '');      // foto do dia de quem está no radar agora (tirada na hora)
   const groups = new Map();        // id -> grupo
   const byKey = new Map();         // segredo do convite -> id
@@ -210,6 +212,8 @@ function createGrupos(opts = {}) {
 
   /** [a] e [b] estão juntos em algum grupo (são amigos): é o que permite apresentar um ao outro. */
   function mates(a, b) {
+    if (isBlocked(a, b)) return false;
+    if (friendsApi && friendsApi.areFriends(a, b)) return true;
     for (const g of groups.values()) if (alive(g) && g.mem.has(a) && g.mem.has(b)) return true;
     return false;
   }
@@ -217,7 +221,8 @@ function createGrupos(opts = {}) {
   function matesOf(p) {
     const m = new Map();
     for (const g of groups.values()) if (alive(g) && g.mem.has(p)) for (const [q, x] of g.mem) if (q !== p && !m.has(q)) m.set(q, x.nick);
-    return [...m].map(([id, nick]) => ({ id, nick }));
+    if (friendsApi) for (const f of friendsApi.friends(p)) if (!m.has(f.id)) m.set(f.id, f.nick);
+    return [...m].filter(([id]) => !isBlocked(p, id)).map(([id, nick]) => ({ id, nick }));
   }
 
   /** Para o radar: grupos de [p] no horário, com quem são os membros. */
