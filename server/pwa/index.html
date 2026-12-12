@@ -529,7 +529,7 @@ function frame(now) {
   }
   hits.push({ kind: 'me', x: mx, y: my, r: r + 8 });
   { const view = Math.min(W, H) / 2 / pp; const lb = 'raio ~' + (view >= 10000 ? Math.round(view / 1000) + ' km' : view >= 1000 ? (view / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(view) + ' m'); ctx.font = '600 11px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = 'rgba(156,163,175,0.9)'; ctx.fillText(lb, 14, 14); }
-  if (tilesOk) { ctx.font = '9px system-ui'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(156,163,175,0.7)'; ctx.fillText('© OpenStreetMap © CARTO', W - 10, H - 46); }
+  if (tilesOk) { ctx.font = '9px system-ui'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(156,163,175,0.7)'; ctx.fillText('© colaboradores do OpenStreetMap', W - 10, H - 46); }
   const txt = (S.sim ? '🎬 ' : '') + (S.inPlace && !S.out ? '🔒 ' : '') + (open() ? S.people.size + (S.people.size === 1 ? ' pessoa combina' : ' combinam com você') : 'Invisível: você vê só pontos') + (S.dots ? ' · ' + S.dots + ' ponto' + (S.dots > 1 ? 's' : '') : '');
   const mc = $('#mcount'); if (mc.textContent !== txt) mc.textContent = txt;
 }
@@ -537,10 +537,17 @@ function frame(now) {
 // Imagens de 256 px em Web Mercator, pedidas a este servidor (/v1/tile), que as busca e guarda. A escala da imagem é
 // ajustada para que 1 metro do mapa de ruas = 1 metro dos anéis, das pessoas e dos lugares.
 const tiles = new Map(); let tilesOk = false;
+// Mapa claro (OpenStreetMap) vira escuro e cinza aqui, uma vez por imagem, para ficar de fundo discreto.
+function darken(im) {
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.drawImage(im, 0, 0, 256, 256);
+  let light = true; try { const d = g.getImageData(0, 0, 256, 256).data; let s = 0; for (let i = 0; i < d.length; i += 64) s += d[i] + d[i + 1] + d[i + 2]; light = s / (d.length / 64) / 3 > 128; } catch (e) {}
+  if (light) { g.globalCompositeOperation = 'difference'; g.fillStyle = '#fff'; g.fillRect(0, 0, 256, 256); g.globalCompositeOperation = 'saturation'; g.fillStyle = '#808080'; g.fillRect(0, 0, 256, 256); }
+  return c;
+}
 function tileImg(z, x, y) {
   const k = z + '/' + x + '/' + y; let i = tiles.get(k);
-  if (!i) { i = new Image(); i.onload = () => { tilesOk = true; }; i.src = '/v1/tile/' + k; tiles.set(k, i); if (tiles.size > 500) tiles.delete(tiles.keys().next().value); }
-  return i.complete && i.naturalWidth ? i : null;
+  if (!i) { i = { c: null }; const im = new Image(); im.onload = () => { i.c = darken(im); tilesOk = true; }; im.src = '/v1/tile/' + k + '.png?s=2'; tiles.set(k, i); if (tiles.size > 500) tiles.delete(tiles.keys().next().value); }
+  return i.c;
 }
 function drawTiles(lat0, lng0, pp) {
   const zf = Math.log2(156543.034 * Math.cos(lat0 * Math.PI / 180) * pp); const z = Math.max(3, Math.min(19, Math.round(zf)));
@@ -555,7 +562,7 @@ function drawTiles(lat0, lng0, pp) {
       const im = tileImg(z, wx, ty);
       if (im) { ctx.drawImage(im, sx, sy, ts + 0.6, ts + 0.6); any = true; continue; }
       const up = tiles.get((z - 1) + '/' + (wx >> 1) + '/' + (ty >> 1));      // enquanto carrega: o pedaço do mapa de cima
-      if (up && up.complete && up.naturalWidth) { ctx.drawImage(up, (wx & 1) * 128, (ty & 1) * 128, 128, 128, sx, sy, ts + 0.6, ts + 0.6); any = true; }
+      if (up && up.c) { ctx.drawImage(up.c, (wx & 1) * 128, (ty & 1) * 128, 128, 128, sx, sy, ts + 0.6, ts + 0.6); any = true; }
     }
   }
   ctx.restore(); return any;
