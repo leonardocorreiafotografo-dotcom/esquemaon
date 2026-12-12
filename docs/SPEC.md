@@ -27,6 +27,67 @@ Um seletor só, no topo do Radar: **Invisível** (padrão de cada noite), **Disc
 5. **Esquema feito** → vira uma **conexão** (guardada só neste aparelho) e o app volta Invisível. **Não deu certo** →
    os dois deixam de se ver nesta noite.
 
+## Aproximação (a linha só liga com o sim dela)
+
+Depois do esquema, o chat funciona, mas o **ponto exato e a linha no mapa ficam desligados** até a mulher do encontro
+tocar **"Aceito me aproximar"**. Antes disso ninguém vê o ponto exato nem a roupa ("como reconhecer") do outro, e os
+recados "estou indo", "vem você" e "cheguei" são recusados. "Agora não" é só não tocar: ela segue no chat, sem aviso e
+sem prazo. Se as duas partes têm mulher (ou o casal tem), as duas precisam aceitar. Num encontro sem mulher, a
+aproximação já nasce ligada. Só vale na versão por link (PWA e servidor); o app Android ainda não tem a linha.
+
+## Grupos de amigas (aba Grupos, sem conta)
+
+Amigas (ou amigos) que vão juntas a um ponto de encontro, com dia e horário aproximados. Não precisa de conta: o link de
+convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido da noite.
+
+- **Fotos, só entre membros.** Antes do dia do encontro vale uma **foto provisória** (a última que a pessoa tinha, enviada
+  ao entrar, e que ela pode atualizar). A partir do **dia** (12 h antes do horário) a provisória deixa de valer e é
+  apagada: vale a **foto do dia**, a que ela tira ao abrir o app no dia (ao entrar, ver pessoas e confirmar perfil e
+  interesses). O app a manda para os grupos nesse momento, mesmo sem a pessoa estar no radar, e ela se atualiza sozinha
+  sempre que ela refaz a foto. Quem não é do grupo nunca recebe foto, nome nem lista. A lista de grupos não carrega fotos (elas vêm
+  numa chamada à parte, só para membros).
+
+- **O criador decide e pode mudar a qualquer momento:** entrada com aprovação ou livre; só ele convida ou qualquer
+  membro convida; fechar e reabrir o grupo; remover membros (quem sai assim não volta); trocar o link (o antigo morre);
+  encerrar. Voltar para "só eu convido" também troca o link. Passar para "livre" admite quem estava esperando.
+- **Privacidade:** quem abre o link só vê nome, lugar e horário. Só membros veem a lista (apelidos). Quem não é do grupo
+  não vê nada, nem contagem.
+- **No radar:** quem do grupo chega ao ponto (dentro do raio, na janela do horário) aparece como **qualquer pessoa do
+  radar**: mesmo tamanho, mesmo ponto de GPS e a mesma regra de distância do app. A única diferença, e só para os outros
+  membros, é um **contorno na cor do grupo** em cada pessoa, com o apelido. Não existe círculo nem área do grupo.
+  Antes de chegar aparece como qualquer pessoa, sem contorno. Bloqueio vale.
+- **Sair:** qualquer membro sai quando quiser e **não entra mais** (nem pelo mesmo link). Se quem sai é o criador, o
+  grupo passa para o membro mais antigo; se não sobra ninguém, o grupo acaba.
+- Até 3 grupos por criador, 30 membros. Tudo em memória; some 12 h depois do horário.
+
+## Esquematizar: apresentar um amigo(a) (versão por link)
+
+Quem entra no sistema só para fazer esquema para outra pessoa (pode ser casado(a) ou namorando) escolhe **Esquematizar**
+no cadastro. Esse perfil:
+- **Aparece no radar** pelas regras normais de visão (distância, borrão do GPS), só com a foto pequena e a marca
+  **🤝 Esquematizadora**; **não pode ser clicada** (sem esquema, sem fotos, sem apresentação) e nunca é candidata.
+  Não tem perfil de paquera (só idade, para o 18+).
+- **Vê só a foto pequena** de quem combina com o AMIGO escolhido: sem nome, sem idade, sem dados.
+- Só tem uma função: **conectar duas pessoas**. Escolhe o amigo(a) (alguém do mesmo grupo, no app agora), aponta uma
+  pessoa e escreve uma frase ("Minha amiga quer ficar com você").
+- Pode **mudar o cadastro** a qualquer momento para entrar e fazer esquema para si.
+
+**Qualquer pessoa do app** também apresenta: na ficha de alguém, "Apresentar um amigo(a)".
+
+Regras do pedido:
+1. **Nada chega à pessoa apontada antes de o amigo autorizar.** O amigo recebe o pedido em Interesses, com a foto pequena
+   de quem foi apontado e a frase, e decide. Recusar ou deixar passar é silêncio (quem apresentou não sabe qual dos dois).
+   O pedido vale 10 minutos.
+2. Autorizado, vira um interesse do amigo na pessoa, marcado "apresentado por X" e com a frase. A pessoa responde como
+   em qualquer esquema ("Também quero" ou "Agora não"). **Só recebe se o perfil dela também combina com o do amigo.**
+3. Se ela quiser, vale tudo o que já vale num esquema (a aproximação só liga com o sim dela).
+4. **Quem recebeu pode recusar o amigo e escolher quem o apontou** ("Prefiro [quem me apresentou]"). O interesse sai para
+   quem apontou, que responde como em qualquer esquema. O amigo **não fica sabendo**: para ele o interesse só acaba no
+   fim do prazo. Só vale se quem apontou também está disponível para esquema (pessoa comum no radar que combina com
+   quem recebeu e está perto); quem entrou como Esquematizar não tem perfil de paquera, então a opção não existe.
+   Vale uma vez por apresentação.
+5. Limites: 6 pedidos por noite por quem apresenta; 3 pedidos esperando cada amigo.
+
 Limites: 3 esquemas ativos, 12 por noite. Roupa ("como me reconhecer") e ponto só aparecem depois do aceite.
 
 ## Apresentar pessoas (consensual)

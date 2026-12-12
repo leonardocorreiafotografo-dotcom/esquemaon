@@ -14,6 +14,10 @@
  *    interesse novo até concluir o encontro ("nos encontramos") ou desistir.
  *  - Chat do encontro: só entre quem deu esquema, 5 mensagens de cada lado (os 5 passos até se encontrarem), até 140
  *    caracteres cada.
+ *  - Aproximação: depois do esquema, o ponto exato e a linha entre os dois só ligam quando a mulher do encontro disser
+ *    "aceito me aproximar" (recado 'ok'). Até lá o chat funciona, mas ninguém vê o ponto exato do outro e ninguém
+ *    manda "estou indo" / "vem você" / "cheguei". Se as duas partes têm mulher, as duas precisam aceitar. Num
+ *    encontro sem mulher, a aproximação já nasce ligada. "Agora não" é só não tocar: ela segue no chat, sem aviso.
  *  - Tudo só na memória e com prazo de uma noite (12 h). Nada vai para o disco.
  * Os ids aqui são de "entidade": uma pessoa (o apelido da noite) ou um casal (o apelido de um dos dois). [groups] diz
  * quem é quem: entityId(apelido) e members(entidade).
@@ -21,7 +25,8 @@
 
 const TTL_MS = 12 * 3600_000;
 const MAX_LIKES = 40;            // interesses por noite (contra quem marca todo mundo)
-const ACTS = new Set(['going', 'come', 'here', 'bye', 'met']);
+const ACTS = new Set(['going', 'come', 'here', 'bye', 'met', 'ok']);
+const MOVES = new Set(['going', 'come', 'here']);   // recados de quem vai até quem: só depois do 'ok'
 const MSG_MAX = 5;               // mensagens de cada lado no chat do encontro
 const MSG_LEN = 140;             // caracteres por mensagem
 const MINS = [5, 10, 15, 20];    // prazos que quem marca pode escolher (minutos)
@@ -29,10 +34,11 @@ const MINS = [5, 10, 15, 20];    // prazos que quem marca pode escolher (minutos
 function createEsquema(opts = {}) {
   const now = opts.now || (() => Date.now());
   const notify = opts.notify || (() => {});
+  const needs = opts.needs || (() => false);       // entidade tem mulher: ela precisa aceitar a aproximação
   const groups = opts.groups || { entityId: (p) => p, members: (e) => [e] };
   const likes = new Map();       // apelido -> Map(entidade -> { at, until })
   const ints = new Map();        // "a>b" (entidades) -> { at, until }: o interesse de a em b valendo (todos do casal marcaram)
-  const matches = new Map();     // "a|b" (entidades, ordenado) -> { at, done }  (done: quando concluíram o encontro)
+  const matches = new Map();     // "a|b" (entidades, ordenado) -> { at, done, ap }  (done: concluíram; ap: entidades que aceitaram se aproximar)
   const chats = new Map();       // "a|b" -> [{ f: entidade, t, at }]
   const hides = new Map();       // entidade -> Map(entidade -> desde quando não vê): recusa, ocultar e "desisti"
   const blocks = new Map();      // apelido -> Map(entidade -> quando)  (vale 24 h; o apelido da noite muda todo dia)
@@ -49,6 +55,11 @@ function createEsquema(opts = {}) {
   /** A entidade [a] (todos os seus membros) marcou [b], dentro do prazo. */
   function wants(a, b) { const m = mem(a); return m.length > 0 && m.every((p) => liked(p, b)); }
   function matched(a, b) { const m = matches.get(key(a, b)); return !!(m && fresh(m.at)); }
+  /** Aproximação ligada: toda parte que tem mulher já aceitou (sem mulher nenhuma, já nasce ligada). */
+  function approached(a, b) {
+    const m = matches.get(key(a, b)); if (!m || !fresh(m.at)) return false;
+    return [a, b].every((x) => !needs(x) || m.ap.has(x));
+  }
   function blockedBy(p, e) { const at = blocks.get(p)?.get(e); return !!(at && now() - at < 2 * TTL_MS); }
   function blocked(a, b) { return mem(a).some((p) => blockedBy(p, b)) || mem(b).some((p) => blockedBy(p, a)); }
   /** [a] não vê mais [b]: recusou, ocultou, desistiu, ou um interesse entre os dois venceu sem esquema. */
@@ -88,7 +99,7 @@ function createEsquema(opts = {}) {
    * Marca interesse com prazo [mins]. 200 {match, par, s}; 400 não dá (saiu, não combina, já acabou); 409 bloqueado;
    * 423 {busy: 'esq'|'int', id} um interesse por vez; 429 limite.
    */
-  function like(p, q, ok = true, mins = 10) {
+  function like(p, q, ok = true, mins = 10, via = null) {
     const e = ent(p);
     if (!e || e === q || !ok) return { code: 400 };
     if (blocked(e, q)) return { code: 409 };
@@ -108,7 +119,7 @@ function createEsquema(opts = {}) {
     const par = wants(e, q);
     if (!par) { tell(mem(e), { k: 'par', id: q }, p); return { code: 200, match: false, par: false }; }   // casal: falta o par
     if (wants(q, e) && !hidden(q, e)) {                                   // a outra parte já tinha marcado: deu esquema
-      matches.set(key(e, q), { at: now() }); ints.delete(e + '>' + q); ints.delete(q + '>' + e);
+      matches.set(key(e, q), { at: now(), ap: new Set() }); ints.delete(e + '>' + q); ints.delete(q + '>' + e);
       dropPending(e); dropPending(q);
       tell(mem(q), { k: 'esq', id: e }); tell(mem(e), { k: 'esq', id: q });
       return { code: 200, match: true, par: true };
@@ -116,8 +127,8 @@ function createEsquema(opts = {}) {
     const k = e + '>' + q;
     if (!ints.has(k) || ints.get(k).until <= now()) {
       const until = Math.min(...mem(e).map((x) => likes.get(x).get(q).until));
-      ints.set(k, { at: now(), until });
-      if (!hidden(q, e)) tell(mem(q), { k: 'int', id: e, s: left(until) });   // avisa na hora: quem foi e quanto tempo tem
+      ints.set(k, { at: now(), until, via });
+      if (!hidden(q, e)) tell(mem(q), via ? { k: 'int', id: e, s: left(until), v: via } : { k: 'int', id: e, s: left(until) });   // via: apresentado por um amigo   // avisa na hora: quem foi e quanto tempo tem
     }
     return { code: 200, match: false, par: true, s: left(ints.get(k).until) };
   }
@@ -165,6 +176,16 @@ function createEsquema(opts = {}) {
       if (!m.done) { m.done = now(); tell(mem(q), { k: 'met', id: e }); tell(mem(e), { k: 'met', id: q }, p); }
       return 204;
     }
+    if (a === 'ok') {                                                    // aceito me aproximar (só quem tem mulher precisa)
+      if (!needs(e)) return 403;
+      const m = matches.get(key(e, q)); if (m.done) return 403;
+      if (m.ap.has(e)) return 204;
+      m.ap.add(e);
+      tell(mem(q), { k: 'ap', id: e, on: approached(e, q) ? 1 : 0 });
+      tell(mem(e), { k: 'ap', id: q, on: approached(e, q) ? 1 : 0, me: 1 }, p);
+      return 204;
+    }
+    if (MOVES.has(a) && !approached(e, q)) return 409;                   // ninguém se aproxima antes do sim dela
     tell(mem(q), { k: 'act', id: e, a });
     tell(mem(e), { k: 'act', id: q, a, par: 1 }, p);
     return 204;
@@ -205,14 +226,15 @@ function createEsquema(opts = {}) {
     const e = ent(p) || p;
     const l = []; for (const [q, v] of likes.get(p) || []) if (v.until > now() && fresh(v.at) && !matched(e, q)) l.push({ id: q, s: left(v.until) });
     const par = []; for (const x of mem(e)) if (x !== p) for (const [q] of likes.get(x) || []) if (liked(x, q) && !par.includes(q) && !matched(e, q)) par.push(q);
-    const inc = []; for (const [k, v] of ints) { const [a, b] = k.split('>'); if (b === e && v.until > now() && !hidden(e, a) && !matched(e, a)) inc.push({ id: a, s: left(v.until) }); }
-    const m = [], done = [], chat = {};
+    const inc = []; for (const [k, v] of ints) { const [a, b] = k.split('>'); if (b === e && v.until > now() && !hidden(e, a) && !matched(e, a)) inc.push(v.via ? { id: a, s: left(v.until), v: v.via } : { id: a, s: left(v.until) }); }
+    const m = [], done = [], ap = [], ask = [], chat = {};
     for (const [k, v] of matches) if (fresh(v.at)) {
       const [a, b] = k.split('|'); const o = a === e ? b : b === e ? a : null; if (!o) continue;
       m.push(o); if (v.done) done.push(o);
+      if (approached(e, o)) ap.push(o); else if (needs(e) && !v.ap.has(e)) ask.push(o);   // ask: falta o MEU sim
       chat[o] = (chats.get(k) || []).map((x) => ({ me: x.f === e ? 1 : 0, t: x.t }));
     }
-    return { likes: l, par, inc, matches: m, done, chat };
+    return { likes: l, par, inc, matches: m, done, ap, ask, chat };
   }
 
   function tick() {
@@ -225,7 +247,7 @@ function createEsquema(opts = {}) {
     for (const [p, m] of blocks) { for (const [q, at] of m) if (now() - at >= 2 * TTL_MS) m.delete(q); if (!m.size) blocks.delete(p); }
   }
 
-  return { like, unlike, act, say, block, hide, mine, matched, blocked, hidden, tick };
+  return { like, unlike, act, say, block, hide, mine, matched, approached, blocked, hidden, tick };
 }
 
 /** Texto de chat: sem caracteres de controle nem de direção, espaços juntados, no máximo 140 caracteres. */

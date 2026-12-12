@@ -89,7 +89,7 @@
 
 <script>
 const $ = (s) => document.querySelector(s);
-const S = { step: 'cad', who: '', nick: '', age: '', want: [], seek: [], partner: false, signal: '', photo: '', tab: 'here', likes: new Set(), matches: [], waiting: new Set(), intro: false, mode: 'list', ctx: 'festa', going: {} };
+const S = { step: 'cad', who: '', nick: '', age: '', want: [], seek: [], partner: false, signal: '', photo: '', tab: 'here', likes: new Set(), matches: [], waiting: new Set(), ap: new Set(), intro: false, mode: 'list', ctx: 'festa', going: {} };
 
 // Pessoas fictícias da festa. "back" = já marcou interesse em você (em segredo).
 const PEOPLE = [
@@ -126,10 +126,12 @@ function fits(p) {
 
 // Antes do esquema: ponto aproximado (desvio fixo + tremida a cada 3 s). Depois do esquema: ponto preciso, só para os dois.
 const FIX = {}; PEOPLE.forEach((p) => FIX[p.id] = [(Math.random() * 2 - 1) * 15, (Math.random() * 2 - 1) * 15]);
+const hasWoman = (p) => p.who === 'Mulher' || p.who === 'Casal' || S.who === 'Mulher';   // casal conta como tendo mulher
+const apOn = (p) => !hasWoman(p) || S.ap.has(p.id);                             // sem mulher no encontro, já nasce ligada
 function where(p) {
   const g = S.going[p.id]; const k = g ? Math.max(0.12, 1 - (Date.now() - g) / 40000) : 1;       // "estou indo": a distância cai
   const e = p.e * k, n = p.n * k;
-  if (S.matches.includes(p.id)) return [e, n, true];
+  if (S.matches.includes(p.id) && apOn(p)) return [e, n, true];                   // ponto exato e linha só depois do sim dela
   return [e + FIX[p.id][0] + (Math.random() * 2 - 1) * 8, n + FIX[p.id][1] + (Math.random() * 2 - 1) * 8, false];
 }
 function dirTxt(e, n) {
@@ -151,7 +153,7 @@ function radarSvg(list) {
   }
   g += `<circle r="9" fill="#fff" stroke="#b06cff" stroke-width="3"/><text class="lbl" x="0" y="24" text-anchor="middle">você</text></svg>`;
   return `<div class="radar">${g}</div><div class="legend"><span><i style="background:#b06cff"></i>aberto(a) a conhecer</span><span><i style="background:#ff6b8b"></i>deu esquema (pisca na cor de vocês)</span></div>
-  <p class="mini center">Antes do esquema, os pontos são aproximados (mudam um pouco a cada 3 s). Depois que dá esquema, o ponto fica preciso só para vocês dois.</p>`;
+  <p class="mini center">Antes do esquema, os pontos são aproximados (mudam um pouco a cada 3 s). Depois que dá esquema e ela aceita se aproximar, o ponto fica preciso só para vocês dois.</p>`;
 }
 
 function render() {
@@ -243,14 +245,16 @@ function showMatch(id) {
   $('#sheetIn').innerHTML = `<div class="center"><div style="font-size:15px;color:#e5d2ff">Deu esquema 💜</div><h1>Você e ${p.nick}</h1>
   <p class="sub" style="margin:4px 0">${pr(p, 'Ela sabe', 'Ele sabe', 'Eles sabem')} que você vai chegar. Os dois querem.</p>
   <div class="color" style="background:${color};color:${color}"></div><div class="mini">A cor de vocês: os dois veem a mesma na tela. Mostre o celular para se reconhecer.</div></div>
+  ${apOn(p) ? '' : S.who === 'Mulher' ? '<div class="tip"><b>📍 Aproximação</b><br>Só você libera. Antes do seu sim, ' + p.nick + ' não vê seu ponto exato nem a linha, e ninguém pode dizer "estou indo".<div class="row" style="margin-top:8px"><button class="btn green" id="apOk">Aceito me aproximar</button></div></div>' : '<div class="tip"><b>📍 Aproximação</b><br>Aguardando ' + p.nick + ' aceitar a aproximação. Até lá o ponto exato e a linha ficam desligados.</div>'}
   <div class="tip">👀 <b>Onde:</b> ${p.look}</div>
   <div class="tip">💬 <b>Para quebrar o gelo:</b><br>${ice.join('<br>')}</div>
-  <button class="btn green" id="going">Estou indo</button>
-  <div class="row"><button class="btn ghost" id="come">Vem você (fico onde estou)</button></div>
+  ${apOn(p) ? '<button class="btn green" id="going">Estou indo</button><div class="row"><button class="btn ghost" id="come">Vem você (fico onde estou)</button></div>' : ''}
   <div class="row"><button class="btn ghost" id="nope">Desisti (sem aviso chato)</button></div>`;
   $('#sheet').classList.add('open');
-  $('#going').onclick = () => { S.going[id] = Date.now(); S.mode = 'radar'; S.tab = 'here'; close(); render(); toast(p.nick + ' recebeu: "está indo até você". Boa! 💜'); };
-  $('#come').onclick = () => { S.going[id] = Date.now(); S.mode = 'radar'; S.tab = 'here'; close(); render(); toast('Pedimos para ' + p.nick + ' vir até você. Fique onde está.'); };
+  if (!apOn(p) && S.who !== 'Mulher') setTimeout(() => { S.ap.add(id); toast(p.nick + ' aceitou se aproximar 📍 A linha ligou.'); render(); if ($('#sheet').classList.contains('open')) showMatch(id); }, 6000);   // na demonstração, ela aceita sozinha
+  const AO = $('#apOk'); if (AO) AO.onclick = () => { S.ap.add(id); toast('Aproximação ligada. A linha apareceu.'); render(); showMatch(id); };
+  if ($('#going')) $('#going').onclick = () => { S.going[id] = Date.now(); S.mode = 'radar'; S.tab = 'here'; close(); render(); toast(p.nick + ' recebeu: "está indo até você". Boa! 💜'); };
+  if ($('#come')) $('#come').onclick = () => { S.going[id] = Date.now(); S.mode = 'radar'; S.tab = 'here'; close(); render(); toast('Pedimos para ' + p.nick + ' vir até você. Fique onde está.'); };
   $('#nope').onclick = () => { close(); toast('Tudo bem. ' + p.nick + ' só vê que o esquema terminou.'); };
 }
 function close() { $('#sheet').classList.remove('open'); $('#sheetIn').className = 'in'; }

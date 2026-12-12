@@ -29,7 +29,7 @@ const offset = (aLat, aLng, bLat, bLng) => [((bLng - aLng) * 111320 * Math.cos((
 // casal, e aí cr = com quem do casal me relaciono). Casal: cada um entra pelo PRÓPRIO celular com w='c', o próprio gênero
 // (g) e com quem se relaciona (rl), e a mesma chave do casal (ck, resumo de um segredo que só os dois têm). O casal só
 // existe no radar quando os dois estão ON; aí vira um perfil só, com as duas fotos.
-const WHO = new Set(['h', 'm', 'c', 'o']);
+const WHO = new Set(['h', 'm', 'c', 'o', 'e']);      // e = Esquematizar: só apresenta amigos, não aparece para ninguém
 const GEN = new Set(['h', 'm', 'o']);
 const WANTS = new Set(['cv', 'dc', 'fc', 'sr', 'am', 'cs']);   // conversar, dançar, ficar, algo sério, amizade, conhecer casal
 const setOf = (v, ok, n) => [...new Set((Array.isArray(v) ? v : []).map(String).filter((x) => ok.has(x)))].slice(0, n);
@@ -38,6 +38,7 @@ function profile(o) {
   if (typeof o !== 'object') return undefined;
   const w = String(o.w || ''); const a = Math.floor(Number(o.a));
   if (!WHO.has(w) || !(a >= 18 && a <= 99)) return undefined;
+  if (w === 'e') return { w, a, tp: [], sk: [], rc: '', cr: [] };       // Esquematizar: sem perfil de paquera
   const tp = setOf(o.tp, WANTS, 6);
   const sk = setOf(o.sk, WHO, 4);
   if (!sk.length) return undefined;
@@ -63,6 +64,8 @@ function fits(A, B) {
 function createRadar(opts = {}) {
   const now = opts.now || (() => Date.now());
   const rel = opts.rel || { matched: () => false, blocked: () => false };
+  const near2 = (a, b) => !!(rel.approached && rel.approached(a, b));   // aproximação ligada: ela aceitou
+  const grupos = opts.grupos || null;                                     // grupos de amigas: quem chegou ao ponto aparece colorido, só para o grupo
   const goingOf = opts.goingOf || (() => null);                          // apelido -> lugar para onde disse que vai (ou null)
   const hid = (a, b) => !!(rel.hidden && rel.hidden(a, b));             // recusou, ocultou ou o prazo venceu
   const ppl = new Map();       // apelido -> { lat, lng, at, nick, thumb, fn, fe, seed }
@@ -110,7 +113,7 @@ function createRadar(opts = {}) {
   function entities(t) {
     const out = []; const cps = new Map();
     for (const [q, e] of ppl) {
-      if (!fresh(e, t) || !e.sg) continue;
+      if (!fresh(e, t) || !e.sg || e.sg.w === 'e') continue;                // Esquematizar nunca é candidato
       if (e.sg.w !== 'c') { out.push({ id: q, kind: 's', g: e.sg.w, a: e.sg.a, sk: e.sg.sk, tp: e.sg.tp, rl: e.sg.sk.filter((x) => GEN.has(x)), cr: e.sg.cr, lead: e, ents: [[q, e]] }); continue; }
       let l = cps.get(e.sg.ck); if (!l) { l = []; cps.set(e.sg.ck, l); } l.push([q, e]);
     }
@@ -138,6 +141,10 @@ function createRadar(opts = {}) {
     if (fresh(e, t) && e.sg && e.sg.w === 'c') { const x = entityOf(eid, t); if (x) return x.ents.map(([q]) => q); }
     return [eid];
   }
+  /** A foto do dia de [p] (a que ele tirou para entrar no radar), se está no radar agora. */
+  function dayThumb(p) { const e = ppl.get(p); return e && fresh(e, now()) && e.vis && e.thumb ? e.thumb : ''; }
+  /** A entidade tem mulher (sozinha, ou alguém do casal): é ela quem libera a aproximação. */
+  function hasWoman(eid) { const x = entities(now()).find((y) => y.id === eid); return !!x && (x.kind === 'c' ? x.mb.some((m) => m.g === 'm') : x.g === 'm'); }
   /** 0 = não sou casal, 1 = casal esperando o par entrar, 2 = casal completo. */
   function coupleState(p) { const t = now(); const e = ppl.get(p); if (!fresh(e, t) || !e.sg || e.sg.w !== 'c') return 0; return entityOf(p, t) ? 2 : 1; }
 
@@ -169,13 +176,85 @@ function createRadar(opts = {}) {
     return out;
   }
 
+  /**
+   * Camada dos grupos: quem do MEU grupo já chegou ao ponto de encontro aparece com a cor do grupo e o apelido, só para
+   * os outros membros. Nunca foto. Vale o bloqueio. Antes de chegar, a pessoa aparece como qualquer outra.
+   */
+  function groupLayer(p, lat, lng, t, out) {
+    if (!grupos) return out;
+    const me = ppl.get(p);
+    for (const g of grupos.of(p)) {
+      if (t < g.from || t > g.to) continue;
+      for (const [q, nick] of g.members) {
+        if (q === p) continue;
+        const e = ppl.get(q); if (!fresh(e, t) || rel.blocked(p, q)) continue;
+        if (meters(e.lat, e.lng, g.lat, g.lng) > g.r) continue;            // ainda não chegou ao ponto
+        if (meters(lat, lng, e.lat, e.lng) > (me && sameIn(me, e) ? 2 * VIEW_M : VIEW_M)) continue;   // a mesma regra de distância do app
+        const eid = entityId(q) || q;
+        let o = out.find((x) => x.id === eid);
+        if (!o) {
+          const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
+          o = { id: eid, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 }; out.push(o);
+        }
+        if (o.ph && !o.m && !o.ex) { for (const f of ['th', 'th2', 'w', 'tp', 'sk', 'a', 'mb', 'cr', 'nick', 'rc']) delete o[f]; o.ph = 0; }   // amiga do grupo: sem perfil de paquera
+        o.gr = g.id; o.gc = g.color; o.gn = nick; if (e.vis && e.thumb) o.gth = e.thumb;   // a foto do DIA (tirada na hora), só para o grupo
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Quem é Esquematizador(a) aparece para quem está aberto, com as MESMAS regras de visualização das outras pessoas
+   * (alcance, dentro e fora, bloqueio, ocultar) e a marca ex:1, mas sem perfil e SEM poder ser chamada: não vira candidata
+   * (sees() é falso, então nem esquema nem foto de corpo inteiro). Só a foto pequena, sem nome e sem dados.
+   */
+  function exLayer(p, lat, lng, t, out) {
+    const me = ppl.get(p); if (!me) return out;
+    for (const [q, e] of ppl) {
+      if (q === p || !fresh(e, t) || !e.sg || e.sg.w !== 'e' || !e.vis || !e.thumb) continue;
+      if (rel.blocked(p, q) || hid(p, q) || !link(me, e)) continue;
+      if (meters(lat, lng, e.lat, e.lng) > (sameIn(me, e) ? 2 * VIEW_M : VIEW_M)) continue;
+      if (out.some((o) => o.id === q)) continue;
+      const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
+      out.push({ id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 1, th: e.thumb, ex: 1 });
+    }
+    return out;
+  }
+  /**
+   * Modo Esquematizar: quem só apresenta amigos vê UMA coisa: a foto pequena de quem combina com o AMIGO escolhido
+   * ([forId], que precisa estar num grupo com ele e no radar agora). Sem nome, sem idade, sem perfil. Dá para apontar
+   * uma pessoa (id) para o amigo; o resto é com o amigo (ver apresenta.js).
+   */
+  function nearEx(p, lat, lng, t, forId) {
+    const out = [];
+    if (!forId || !grupos || !grupos.mates(p, forId)) return out;
+    const all = entities(t); const F = entityOf(forId, t, all);
+    if (!F || F.kind === 'c') return out;                                  // só amigo individual
+    for (const E of all) {
+      if (E === F || rel.blocked(F.id, E.id) || hid(F.id, E.id) || rel.matched(F.id, E.id)) continue;
+      const L = E.lead;
+      if (!fits(F, E) || !link(F.lead, L)) continue;
+      if (meters(lat, lng, L.lat, L.lng) > VIEW_M || meters(F.lead.lat, F.lead.lng, L.lat, L.lng) > 2 * VIEW_M) continue;
+      const [bl, bo] = blurred(L, t); const [ex, ny] = offset(lat, lng, bl, bo);
+      const o = { id: E.id, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: L.pl ? 1 : 0, ph: 1, th: E.kind === 'c' ? E.ents[0][1].thumb : L.thumb };
+      if (E.kind === 'c') o.th2 = E.ents[1][1].thumb;
+      out.push(o);
+    }
+    return out;
+  }
+  /** [p] pode receber apresentação agora: está no radar, é uma pessoa (não casal, não Esquematizar). */
+  function introOk(p) { const e = ppl.get(p); return !!(e && fresh(e, now()) && e.sg && e.sg.w !== 'c' && e.sg.w !== 'e'); }
+  const nickOf = (p) => { const e = ppl.get(p); return e ? e.nick : ''; };
+  /** Fotos pequenas da entidade [eid] (uma, ou duas se for casal). */
+  function thumbsOf(eid) { const x = entities(now()).find((y) => y.id === eid); return x ? x.ents.map(([, e]) => e.thumb).slice(0, 2) : []; }
+
   function nearSg(p, lat, lng, t) {
     const me = ppl.get(p);
     const all = entities(t); const V = entityOf(p, t, all); if (!V) return dots(p, lat, lng, t, new Set(), []);
     const out = [];
     for (const E of all) {
       if (E === V || rel.blocked(V.id, E.id) || hid(V.id, E.id)) continue;
-      const L = E.lead; const esq = rel.matched(V.id, E.id);
+      const L = E.lead; const esq = rel.matched(V.id, E.id); const ap = esq && near2(V.id, E.id);
       if (!esq && !link(me, L)) {                                          // dentro e fora (quem deu esquema continua se vendo)
         // eu estou dentro "só aqui dentro" e a pessoa não se opõe (está fora ou ligou "dentro e fora"): vira ponto sem nome e sem foto
         if (!(L.pl && L.pub !== true) && meters(lat, lng, L.lat, L.lng) <= VIEW_M && !rel.blocked(V.id, E.id) && !hid(V.id, E.id)) {
@@ -186,18 +265,20 @@ function createRadar(opts = {}) {
       }
       if (meters(lat, lng, L.lat, L.lng) > (sameIn(me, L) ? 2 * VIEW_M : VIEW_M)) continue;
       if (!fits(V, E)) continue;
-      const [bl, bo] = esq ? [L.lat, L.lng] : blurred(L, t); const [ex, ny] = offset(lat, lng, bl, bo);
+      const [bl, bo] = ap ? [L.lat, L.lng] : blurred(L, t); const [ex, ny] = offset(lat, lng, bl, bo);   // ponto exato só depois do sim dela
       const o = { id: E.id, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: L.pl ? 1 : 0, ph: 1, w: typ(E), tp: E.tp, sk: E.sk };
       if (E.kind === 'c') {
         let [[, a], [, b]] = E.ents; let mb = E.mb;
         if (b.sg.g === 'm' && a.sg.g !== 'm') { [a, b] = [b, a]; mb = [mb[1], mb[0]]; }      // ela primeiro
         o.th = a.thumb; o.th2 = b.thumb; o.mb = mb;
-        if (esq) { o.nick = a.nick + ' & ' + b.nick; o.rc = [a.sg.rc, b.sg.rc].filter(Boolean).join(' / '); }   // nome só depois do esquema
+        if (esq) o.nick = a.nick + ' & ' + b.nick;                         // nome só depois do esquema
+        if (ap) o.rc = [a.sg.rc, b.sg.rc].filter(Boolean).join(' / ');   // como reconhecer: só depois do sim dela
       } else {
         o.th = L.thumb; o.a = E.a; if (E.sk.includes('c')) o.cr = E.cr;
-        if (esq) { o.nick = L.nick; o.rc = L.sg.rc; }                     // nome só depois do esquema
+        if (esq) o.nick = L.nick;                                          // nome só depois do esquema
+        if (ap) o.rc = L.sg.rc;                                          // como reconhecer: só depois do sim dela
       }
-      if (esq) o.m = 1;
+      if (ap) o.m = 1;                                                    // m=1: ponto exato (e a linha no mapa)
       if (E.ents.some(([q]) => goingOf(q))) o.go = 1;
       if (me.pl && L.pl === me.pl) o.pl = L.pl;                           // no mesmo lugar que eu: desenho dentro dele
       out.push(o);
@@ -205,15 +286,17 @@ function createRadar(opts = {}) {
     return dots(p, lat, lng, t, new Set(all.flatMap((x) => x.ents.map(([q]) => q))), out);
   }
 
-  function near(p, lat, lng) {
+  function near(p, lat, lng, forId) {
     if (!okLat(lat) || !okLng(lng)) return null;
     const t = now(); const me = ppl.get(p); const out = [];
-    if (fresh(me, t) && me.sg) return nearSg(p, lat, lng, t);
+    if (fresh(me, t) && me.sg && me.sg.w === 'e') return okLat(lat) && okLng(lng) ? nearEx(p, lat, lng, t, forId) : null;
+    if (fresh(me, t) && me.sg) return groupLayer(p, lat, lng, t, exLayer(p, lat, lng, t, nearSg(p, lat, lng, t)));
     for (const [q, e] of ppl) {
       if (t - e.at > TTL_MS) { ppl.delete(q); continue; }
       if (q === p) continue;
       if (rel.blocked(p, q)) continue;
       const mine = me && t - me.at <= TTL_MS ? me : null;
+      if (e.sg && e.sg.w === 'e') continue;                                // Esquematizar não aparece nem como ponto
       if (e.sg) {                                                          // quem usa o sinal: para quem está invisível, é só um ponto
         if (mine && !link(mine, e) && e.pl && e.pub !== true) continue;   // só some se a OUTRA pessoa pediu para não ser vista
         if (meters(lat, lng, e.lat, e.lng) > (mine && sameIn(mine, e) ? 2 * VIEW_M : VIEW_M)) continue;
@@ -247,7 +330,7 @@ function createRadar(opts = {}) {
     const t = now(); const all = entities(t); const V = entityOf(p, t, all); const E = all.find((x) => x.id === q);
     return !!(V && E && V !== E && fits(V, E) && !hid(V.id, E.id) && link(ppl.get(p), E.lead) && meters(V.lead.lat, V.lead.lng, E.lead.lat, E.lead.lng) <= 2 * VIEW_M);
   }
-  return { on, off, near, tick, count, sees, entityId, members, coupleState, _ppl: ppl, _blurred: blurred };
+  return { on, off, near, tick, count, sees, entityId, members, coupleState, hasWoman, dayThumb, introOk, nickOf, thumbsOf, _ppl: ppl, _blurred: blurred };
 }
 
 module.exports = { createRadar, VIEW_M, HOP_M, FIXED_M };
