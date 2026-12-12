@@ -60,6 +60,26 @@ convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido 
   grupo passa para o membro mais antigo; se não sobra ninguém, o grupo acaba.
 - Até 3 grupos por criador, 30 membros. Tudo em memória; some 12 h depois do horário.
 
+## App Android = atalho para a versão por link
+
+O app abre o endereço `https://srv2189090.hstgr.cloud/app/` dentro de um WebView (`WebActivity`): toda atualização do site vale na
+próxima abertura, como no navegador. Tem GPS (permissão do Android), câmera (prova de rosto), avisos nativos e abre os links de
+convite (`/app/...#grupo=` etc.) dentro do app. A versão nativa antiga continua no APK, sem ser a porta de entrada.
+
+## Visibilidade, tela apagada e segundo plano
+
+- **Visível** (com nome e foto, como "Aberto(a)") enquanto a pessoa usa o app com o GPS mandando localização, e por até
+  **30 min depois da última localização enviada** (tela apagada ou app inativo).
+- Passou disso e o GPS ainda manda posição: vira **ponto invisível**, com as regras do botão Invisível (os outros veem só um ponto sem
+  nome e sem foto, e ela(e) vê só pontos). Voltar ao app normaliza na hora (e avisa "Você ficou invisível por inatividade").
+- **Navegador (link / PWA):** o celular congela a página com a tela apagada e o GPS para. A pessoa continua **visível no último lugar por
+  até 30 min contados da última localização enviada**; depois some do mapa, mas segue **ativa** (esquema, interesses e avisos valem)
+  até 2 h. Ao apagar a tela o app avisa o servidor (`POST /v1/radar/bg`). Os chamados chegam por **notificação (Web Push)**, com
+  conteúdo cifrado que leva só o tipo do aviso; o texto é montado no aparelho.
+- **App Android:** um serviço (aviso fixo discreto) mantém o GPS e a página rodando com a tela apagada: visível até 30 min depois da
+  última interação, depois ponto invisível; **teto de 2 h** sem uso, quando serviço e página param ("Radar pausado: abra o app").
+- O limite existe para ninguém ficar sendo visto sem estar interagindo.
+
 ## Links para divulgar e convidar
 
 - **Divulgação:** `https://srv2189090.hstgr.cloud/app/convite` (página de apresentação, com prévia no WhatsApp; o botão abre o app).

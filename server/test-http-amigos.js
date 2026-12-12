@@ -128,6 +128,16 @@ server.listen(0, '127.0.0.1', async () => {
     assert.strictEqual((await call('T', 'POST', `/v1/bloq/off?b=${lst[0].b}`)).code, 204);
     assert.deepStrictEqual((await call('T', 'GET', '/v1/bloq/mine')).j, []);
     const free = (await near('T', 20, 10)).j.find((o) => o.id === U.X2[0]); assert.ok(free && !free.bk && free.ph === 0);   // sem cinza (e, em esquema com a Bia, é só um ponto)   // voltou ao normal
+    // ---- avisos com a tela apagada e segundo plano
+    const pk = await call('A', 'GET', '/v1/push/key', undefined, false); assert.strictEqual(Buffer.from(pk.j.k, 'base64url').length, 65);
+    assert.strictEqual((await call('A', 'POST', '/v1/push/sub', { endpoint: 'http://x', keys: {} })).code, 400);
+    const ecdh = require('crypto').createECDH('prime256v1'); const kb = ecdh.generateKeys();
+    assert.strictEqual((await call('A', 'POST', '/v1/push/sub', { endpoint: 'https://push.example.test/x', keys: { p256dh: kb.toString('base64url'), auth: require('crypto').randomBytes(16).toString('base64url') } })).code, 204);
+    assert.ok(require('./relay.js').wpush.has(require('crypto').createHash('sha256').update(U.A[1]).digest('hex')));
+    assert.strictEqual((await call('A', 'POST', '/v1/push/off')).code, 204);
+    assert.strictEqual((await call('T', 'POST', '/v1/radar/bg')).code, 204);                              // a tela apagou: segue ativa
+    assert.strictEqual((await call('zzzzzzzz', 'POST', '/v1/radar/bg')).code, 400);
+    assert.strictEqual((await on('T', 20, 10, { w: 'h', a: 30, tp: ['cv'], sk: ['m'] }, 'Tom')).code, 204);   // voltou ao app: renovou
     console.log('grupos e apresentações (HTTP): todos os testes passaram');
   } catch (err) { console.error(err); process.exitCode = 1; }
   server.close(); setTimeout(() => process.exit(process.exitCode || 0), 100);
