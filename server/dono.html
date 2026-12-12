@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>EsquemaOn · painel do dono do lugar</title>
+<style>
+:root{--bg:#0D0E12;--card:#181A20;--line:#262932;--on:#00E676;--tx:#F4F4F6;--t2:#A3AAB6;--bad:#FF5252;--amb:#FFB300;--acc:#B388FF;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,#1b1440 0,transparent 60%),var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{width:min(980px,100% - 28px);margin:24px auto 60px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:18px}header b{font-size:1.25rem}header span.t{color:var(--t2);font-size:.9rem}header .sp{flex:1}
+h1{font-size:1.5rem;margin:6px 0 4px}h2{font-size:1.1rem;margin:0 0 10px}p.s{color:var(--t2);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0}
+label{display:block;font-size:.88rem;color:var(--t2);margin:12px 0 4px}
+input,select,textarea{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0f1115;color:var(--tx);font:inherit}
+input[type=color]{padding:2px;height:44px;width:70px}input[type=file]{padding:9px}
+button{padding:11px 18px;border-radius:999px;border:0;background:var(--on);color:#05140C;font:700 .95rem system-ui,sans-serif;cursor:pointer;margin:12px 8px 0 0}
+button.g{background:transparent;color:var(--tx);border:1px solid var(--line)}button.d{background:transparent;color:var(--bad);border:1px solid #5a2a2a}button:disabled{opacity:.45}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--on);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:12px}.row>*{flex:1 1 220px}.tabs{display:flex;gap:8px;margin-bottom:6px}.tabs button{margin:0;background:transparent;color:var(--t2);border:1px solid var(--line)}.tabs button.on{background:var(--on);color:#05140C;border-color:var(--on)}
+.err{color:var(--bad);min-height:1.3em;margin:8px 0 0}.ok{color:var(--on);margin:8px 0 0}.mut{color:var(--t2);font-size:.9rem}
+.chip{display:inline-block;font-size:.78rem;padding:3px 11px;border-radius:999px;border:1px solid var(--line);color:var(--t2);margin-right:6px}
+.chip.ok{color:var(--on);border-color:#0c5a37}.chip.w{color:var(--amb);border-color:#5a4308}.chip.b{color:var(--bad);border-color:#5a2a2a}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.plan{border:2px solid var(--line);border-radius:16px;padding:16px;background:#12141a}
+.plan.sel{border-color:var(--acc);box-shadow:0 0 24px rgba(179,136,255,.25)}.plan b{font-size:1.1rem}.plan .pr{font-size:1.7rem;font-weight:800;color:var(--on)}.plan .pr small{font-size:.8rem;color:var(--t2);font-weight:400}
+.plan ul{padding-left:18px;margin:8px 0;color:var(--t2);font-size:.9rem}
+.lt{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.pv{display:block;width:100%;max-width:360px;margin:8px auto;border-radius:16px;background:#101319}
+svg.bars{width:100%;height:auto;display:block}
+.sw{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.sw i{width:30px;height:30px;border-radius:50%;cursor:pointer;border:2px solid #0008}
+.mp{position:relative;margin-top:8px}.mp canvas{width:100%;height:300px;display:block;border-radius:14px;background:#0f1115;touch-action:none;cursor:crosshair}
+.mp .zb{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}.mp .zb button{margin:0;width:38px;height:38px;padding:0;border-radius:50%;background:#181A20cc;color:#fff;border:1px solid var(--line);font-size:20px}
+.mp .at{position:absolute;left:8px;bottom:6px;font-size:11px;color:#bbb;background:#0008;padding:1px 6px;border-radius:6px}
+.cep{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}.cep>div{flex:1 1 160px}.cep button{margin:0 0 2px}
+.rads{display:flex;gap:8px;flex-wrap:wrap}.rads button{margin:0}
+.kit{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}.kit canvas{width:220px;border-radius:12px;border:1px solid var(--line)}
+.found{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+</style></head><body><main>
+<header><b>EsquemaOn</b><span class="t">painel do dono do lugar</span><span class="sp"></span><span id="quem" class="mut"></span><button class="g" id="sair" hidden style="margin:0">Sair</button></header>
+
+<section id="entrada">
+  <h1>Seu lugar no EsquemaOn</h1>
+  <p class="s">Cadastre-se com e-mail, usuário e senha, reivindique o seu local, escolha um plano mensal e deixe o mapa com a cara da sua casa.</p>
+  <div class="card">
+    <div class="tabs"><button id="tEntrar" class="on">Entrar</button><button id="tCriar">Criar conta</button></div>
+    <div id="fEntrar"><label for="lu">Usuário ou e-mail</label><input id="lu" autocomplete="username"><label for="lp">Senha</label><input id="lp" type="password" autocomplete="current-password"><button id="bEntrar">Entrar</button></div>
+    <div id="fCriar" hidden><label for="ce">E-mail</label><input id="ce" type="email" autocomplete="email"><label for="cu">Usuário (letras minúsculas, números, _ ou .)</label><input id="cu" autocomplete="username" maxlength="24"><label for="cp">Senha (mínimo 8 caracteres)</label><input id="cp" type="password" autocomplete="new-password"><button id="bCriar">Criar conta</button></div>
+    <p class="err" id="eEntrada"></p>
+  </div>
+</section>
+
+<section id="painel" hidden>
+  <div id="locais"></div>
+  <div class="card" id="novo">
+    <h2>Reivindicar ou cadastrar um local</h2>
+    <p class="s">Procure o seu local no mapa pelo nome. Se não estiver, cadastre. Antes de liberar a edição, o EsquemaOn confere que o local é seu.</p>
+    <div class="row"><div><label for="q">Buscar pelo nome</label><input id="q" placeholder="Ex.: Bar do Zé" maxlength="40"></div><div><label for="cont">Seu telefone ou CNPJ (para conferir)</label><input id="cont" maxlength="100"></div></div>
+    <button class="g" id="bBuscar">Buscar</button><div id="achados"></div>
+    <details style="margin-top:12px" id="novoDet"><summary class="mut" style="cursor:pointer">Não achei: cadastrar meu local ou uma festa</summary>
+      <label for="nn">Nome do local ou da festa</label><input id="nn" maxlength="40">
+      <div id="nMapa"></div>
+      <label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="nFesta" style="width:auto"> É uma festa, com data ou período</label>
+      <div id="nDatas" hidden><label for="nPlano">Plano da festa</label><select id="nPlano"></select><p class="mut" id="nPlanoTx" style="margin:6px 0 0"></p><div class="row"><div><label for="nIni">Começa</label><input id="nIni" type="datetime-local"></div><div><label for="nFim">Termina</label><input id="nFim" type="datetime-local"></div></div><label for="nInfo">Detalhes (aparecem para quem abre a festa no app)</label><textarea id="nInfo" maxlength="280" rows="3" placeholder="Atrações, horário, idade mínima, dress code…"></textarea><label for="nLink">Link de compra do ingresso (opcional)</label><input id="nLink" type="url" maxlength="300" placeholder="https://…"></div>
+      <button id="nCad">Cadastrar e pedir conferência</button></details>
+    <p class="err" id="eNovo"></p><p class="ok" id="oNovo"></p>
+  </div>
+  <div class="card" id="equipe" hidden>
+    <h2>Equipe (logins de gerente)</h2><p class="s">O gerente corrige nome e posição, cuida da marca e vê o movimento. Não escolhe plano nem cria outros logins.</p>
+    <div id="gerentes"></div>
+    <div class="row"><div><label for="gu">Usuário do gerente</label><input id="gu" maxlength="24"></div><div><label for="gp">Senha (mínimo 8)</label><input id="gp" type="password" autocomplete="new-password"></div></div>
+    <button id="gAdd">Criar login de gerente</button><p class="err" id="eEq"></p><p class="ok" id="oEq"></p>
+  </div>
+</section>
+
+<script src="/v1/dono/qr.js"></script>
+<script>
+const $ = (i) => document.getElementById(i); let TOKEN = sessionStorage.getItem('eo_dono') || '', ME = null;
+const H = (t, a, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a || {})) { if (n === 'on') for (const [ev, f] of Object.entries(v)) e.addEventListener(ev, f); else if (n === 'class') e.className = v; else e.setAttribute(n, v); } for (const c of k.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c)); return e; };
+async function api(path, body) { const r = await fetch('/v1/dono/' + path, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', ...(TOKEN ? { authorization: 'Bearer ' + TOKEN } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) }); let j = {}; try { j = await r.json(); } catch (_) { } return { ok: r.ok, status: r.status, j }; }
+const MSG = { email: 'E-mail inválido.', usuario: 'Usuário: 3 a 24 letras minúsculas, números, _ ou .', senha: 'A senha precisa de 8 caracteres ou mais.', existe: 'Já existe uma conta com esse e-mail ou usuário.', dados: 'Usuário ou senha incorretos.', espere: 'Muitas tentativas. Espere 10 minutos.', cheio: 'Cadastros indisponíveis agora.',
+  curto: 'O nome é curto demais.', longo: 'O nome é longo demais.', palavras: 'Use no máximo 5 palavras.', caracteres: 'Use só letras e números.', contato: 'Não vale telefone, e-mail nem link no nome.', impropria: 'Esse nome não é aceito.', limite: 'Limite de logins atingido.', permissao: 'Sem permissão.', periodo: 'Período inválido para o plano: começa em até 180 dias; a Festa básica dura até 1 dia, as outras até 7 dias.', info_longa: 'Detalhes com no máximo 280 letras.', link: 'O link do ingresso precisa ser um endereço https válido.', contato_falta: 'Informe um telefone ou CNPJ para conferir.' };
+const say = (id, t, ok) => { const e = $(id); e.textContent = t || ''; if (ok != null) e.className = ok ? 'ok' : 'err'; };
+
+$('tEntrar').onclick = () => { $('fEntrar').hidden = false; $('fCriar').hidden = true; $('tEntrar').className = 'on'; $('tCriar').className = ''; };
+$('tCriar').onclick = () => { $('fEntrar').hidden = true; $('fCriar').hidden = false; $('tCriar').className = 'on'; $('tEntrar').className = ''; };
+async function entrou(r) { if (!r.ok) return say('eEntrada', MSG[r.j.err] || 'Não deu certo. Tente de novo.'); TOKEN = r.j.token; sessionStorage.setItem('eo_dono', TOKEN); say('eEntrada', ''); load(); }
+$('bEntrar').onclick = async () => entrou(await api('entrar', { login: $('lu').value, pass: $('lp').value }));
+$('bCriar').onclick = async () => entrou(await api('registrar', { email: $('ce').value, user: $('cu').value, pass: $('cp').value }));
+$('lp').onkeydown = (e) => { if (e.key === 'Enter') $('bEntrar').click(); };
+$('sair').onclick = async () => { await api('sair', {}); TOKEN = ''; sessionStorage.removeItem('eo_dono'); location.reload(); };
+
+async function load() {
+  if (!TOKEN) return; const r = await api('eu'); if (!r.ok) { TOKEN = ''; sessionStorage.removeItem('eo_dono'); return; }
+  ME = r.j; $('entrada').hidden = true; $('painel').hidden = false; $('sair').hidden = false; $('quem').textContent = ME.me.user + ' · ' + (ME.me.role === 'dono' ? 'dono' : 'gerente');
+  const box = $('locais'); box.replaceChildren();
+  if (!ME.places.length) box.append(H('div', { class: 'card' }, H('h2', {}, 'Nenhum local ainda'), H('p', { class: 's' }, ME.me.role === 'dono' ? 'Reivindique ou cadastre o seu local abaixo.' : 'O dono ainda não liberou nenhum local para você.')));
+  for (const p of ME.places) box.append(card(p));
+  $('novo').hidden = ME.me.role !== 'dono'; $('equipe').hidden = ME.me.role !== 'dono'; if (ME.me.role === 'dono') equipe();
+}
+const fmtD = (t) => new Date(t).toLocaleDateString('pt-BR');
+function card(p) {
+  const c = H('div', { class: 'card' });
+  if (p.st === 'pendente') { c.append(H('div', { class: 'lt' }, H('h2', {}, p.n), H('span', { class: 'chip w' }, 'Aguardando conferência')), H('p', { class: 's' }, 'Estamos conferindo que o local é seu. Assim que aprovar, você poderá editar e escolher o plano.')); return c; }
+  const s = p.sub; const chip = s.st === 'ativo' ? H('span', { class: 'chip ok' }, 'Plano ' + s.plan + ' ativo até ' + fmtD(s.until)) : s.st === 'tolerancia' ? H('span', { class: 'chip w' }, 'Vencido: tolerância de 3 dias') : s.st === 'vencido' ? H('span', { class: 'chip b' }, 'Plano vencido') : s.st === 'aguardando' ? H('span', { class: 'chip w' }, 'Plano ' + s.want + ': aguardando pagamento') : H('span', { class: 'chip' }, 'Sem plano');
+  c.append(H('div', { class: 'lt' }, H('h2', {}, p.n), H('div', {}, H('span', { class: 'chip ok' }, '✔ verificado'), chip)));
+  // --- editar
+  if (p.ev) c.append(H('p', { class: 'ok', style: 'margin:6px 0 0' }, '🎉 ' + (p.festa ? 'Festa' : 'Festa neste local') + ': ' + fmtP(p.ev) + ' · ' + p.vao + (p.vao === 1 ? ' pessoa programou' : ' pessoas programaram') + ' ir pelo app'));
+  if (p.ev) {                                                           // detalhes da festa e link do ingresso (aparecem no app)
+    const ti = H('textarea', { maxlength: 280, rows: 3, placeholder: 'Atrações, horário, idade mínima, dress code…' }); ti.value = p.ev.info || '';
+    const li = H('input', { type: 'url', maxlength: 300, placeholder: 'https://…', value: p.ev.link || '' }); const fm = H('p', { class: 'mut' });
+    c.append(H('h2', { style: 'margin-top:14px' }, 'Detalhes da festa'), H('label', {}, 'Texto que aparece no app'), ti, H('label', {}, 'Link de compra do ingresso'), li,
+      H('button', { on: { click: async () => { const r = await api('festa', { id: p.id, info: ti.value, link: li.value }); fm.className = r.ok ? 'ok' : 'err'; fm.textContent = r.ok ? 'Salvo. Já aparece no app.' : (MSG[r.j.err] || 'Não deu para salvar.'); } } }, 'Salvar detalhes'), fm);
+  }
+  const n = H('input', { maxlength: 40, value: p.n }); const ms = H('p', { class: 'err' });
+  const box = H('div', {}); const mp = picker(box, p.lat, p.lng, p.rad, p.marca.col);
+  c.append(H('h2', { style: 'margin-top:14px' }, 'Dados do local'), H('label', {}, 'Nome correto'), n, H('p', { class: 'mut', style: 'margin:10px 0 0' }, 'Posição: busque pelo CEP, use o GPS estando no local ou toque no mapa para apontar o lugar exato.'), box,
+    H('button', { on: { click: async () => { const g = mp.get(); const r = await api('editar', { id: p.id, n: n.value, lat: g[0], lng: g[1] }); ms.className = r.ok ? 'ok' : 'err'; ms.textContent = r.ok ? 'Salvo.' : (MSG[r.j.err] || 'Não deu para salvar.'); if (r.ok) setTimeout(load, 900); } } }, 'Salvar nome e posição'), ms);
+  // --- tamanho (raio) conforme o plano
+  const pa = ME.planos.find((x) => x.id === s.plan); const ativo = (s.active || s.grace) && pa;
+  c.append(H('h2', { style: 'margin-top:18px' }, 'Tamanho no mapa'), H('p', { class: 's', style: 'margin:0 0 8px' }, ativo ? 'Raio inicial do círculo. Ele cresce sozinho quando entra mais gente.' : 'Sem plano ativo o local fica com 10 m de raio, em branco. Os planos liberam 20 a 50 m.'));
+  if (ativo) { const rm = H('p', { class: 'mut' }); c.append(H('div', { class: 'rads' }, pa.raios.map((r) => H('button', { class: r === p.rad ? '' : 'g', on: { click: async () => { const q = await api('raio', { id: p.id, r }); rm.textContent = q.ok ? 'Salvo.' : 'Não deu.'; if (q.ok) load(); } } }, r + ' m'))), rm); }
+  // --- plano
+  if (ME.me.role === 'dono') {
+    const pl = H('div', { class: 'plans' }); const pm = H('p', { class: 'mut' });
+    for (const pn of ME.planos.filter((x) => !p.festa || x.unica)) {
+      const di = pn.unica ? H('input', { type: 'datetime-local' }) : null, df = pn.unica ? H('input', { type: 'datetime-local' }) : null;
+      pl.append(H('div', { class: 'plan' + ((s.want || s.plan) === pn.id ? ' sel' : '') }, H('b', {}, pn.n), H('div', { class: 'pr' }, 'R$ ' + pn.preco, H('small', {}, ' /' + pn.per)), H('ul', {}, pn.itens.map((i) => H('li', {}, i))),
+        pn.unica ? H('div', {}, H('label', {}, 'Começa'), di, H('label', {}, 'Termina'), df) : null,
+        H('button', { class: (s.want || s.plan) === pn.id ? 'g' : '', on: { click: async () => {
+          const b = { id: p.id, plan: pn.id }; if (pn.unica) { b.from = Date.parse(di.value); b.until = Date.parse(df.value); if (!b.from || !b.until) { pm.textContent = 'Escolha quando a festa começa e termina.'; return; } }
+          const r = await api('plano', b); pm.textContent = r.ok ? 'Plano escolhido. Entraremos em contato pelo e-mail do cadastro para combinar o pagamento (Pix). Ele ativa assim que for confirmado.' : (pn.unica ? MSG.periodo : 'Não deu certo.'); if (r.ok) setTimeout(load, 1800); } } }, (s.plan === pn.id && s.active) ? 'Plano atual' : 'Escolher')));
+    }
+    c.append(H('h2', { style: 'margin-top:18px' }, p.festa ? 'Plano da festa' : 'Plano'), pl, pm);
+  }
+  // --- marca
+  const mk = ME.planos.find((x) => x.id === s.plan); const podeMarca = (s.active || s.grace) && mk && mk.marca;
+  c.append(H('h2', { style: 'margin-top:18px' }, 'Marca no mapa'));
+  if (!podeMarca) c.append(H('p', { class: 's' }, 'Cor própria, logo e marca d’água no fundo do lugar são dos planos Marca e Completo (ativos).'));
+  else marca(c, p);
+  // --- movimento
+  c.append(H('h2', { style: 'margin-top:18px' }, 'Movimento (média de pessoas por hora)')); const gr = H('div', {}); c.append(gr); movimento(gr, p.id);
+  // --- divulgação: cartaz e stories com QR que abre o app direto no local
+  c.append(H('h2', { style: 'margin-top:18px' }, 'Divulgação do app no local'));
+  if (!ativo) c.append(H('p', { class: 's' }, 'Com um plano ativo você baixa o cartaz e o stories com o QR do seu local.'));
+  else kit(c, p);
+  return c;
+}
+function marca(c, p) {
+  let col = p.marca.col || '#b388ff', logo = undefined, img = null; const ms = H('p', { class: 'mut' });
+  const cv = H('canvas', { class: 'pv', width: 360, height: 300 }); const x = cv.getContext('2d');
+  const draw = () => {
+    x.clearRect(0, 0, 360, 300); x.fillStyle = '#101319'; x.fillRect(0, 0, 360, 300);
+    const R = 100, cx = 180, cy = 130, r = parseInt(col.slice(1, 3), 16), g = parseInt(col.slice(3, 5), 16), b = parseInt(col.slice(5, 7), 16);
+    const gl = x.createRadialGradient(cx, cy, R * .7, cx, cy, R + 22); gl.addColorStop(0, 'rgba(' + r + ',' + g + ',' + b + ',.35)'); gl.addColorStop(1, 'rgba(' + r + ',' + g + ',' + b + ',0)'); x.fillStyle = gl; x.beginPath(); x.arc(cx, cy, R + 22, 0, 7); x.fill();
+    x.fillStyle = 'rgba(' + (r * .35 | 0) + ',' + (g * .35 | 0) + ',' + (b * .35 | 0) + ',.55)'; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.fill();
+    if (img) { x.save(); x.beginPath(); x.arc(cx, cy, R - 2, 0, 7); x.clip(); x.globalAlpha = .3; const s = Math.min(2 * R * .8 / img.width, 2 * R * .8 / img.height); x.drawImage(img, cx - img.width * s / 2, cy - img.height * s / 2, img.width * s, img.height * s); x.restore(); }
+    x.strokeStyle = col; x.lineWidth = 3; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.stroke();
+    x.font = '700 15px system-ui'; const t = p.n; const w = x.measureText(t).width + 24; x.fillStyle = col; x.beginPath(); x.roundRect(cx - w / 2, cy + R + 12, w, 28, 14); x.fill(); x.fillStyle = '#0D0E12'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t, cx, cy + R + 26);
+  };
+  const cor = H('input', { type: 'color', value: col, on: { input: (e) => { col = e.target.value; draw(); } } });
+  const sw = H('div', { class: 'sw' }, ['#FF6B8B', '#3CC8FF', '#FFD166', '#B388FF', '#2EE6A8', '#FF9F43', '#FF4D4D', '#8CE04F'].map((k) => H('i', { style: 'background:' + k, on: { click: () => { col = k; cor.value = k; draw(); } } })));
+  const f = H('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', on: { change: (e) => { const fl = e.target.files[0]; if (!fl) return; const fr = new FileReader(); fr.onerror = () => { ms.textContent = 'Não consegui ler essa imagem.'; }; fr.onload = () => { const im = new Image(); im.onload = () => {
+    const S = 256, k = Math.min(S / im.width, S / im.height, 1), c2 = document.createElement('canvas'); c2.width = Math.round(im.width * k); c2.height = Math.round(im.height * k); c2.getContext('2d').drawImage(im, 0, 0, c2.width, c2.height);
+    logo = c2.toDataURL('image/png'); if (logo.length > 150000) logo = c2.toDataURL('image/webp', .8); img = c2; draw(); }; im.onerror = () => { ms.textContent = 'Não consegui ler essa imagem.'; }; im.src = fr.result; }; fr.readAsDataURL(fl); } } });
+  if (p.marca.logo) { ms.textContent = p.marca.ok ? 'Logo aprovada e no ar.' : 'Logo enviada, aguardando aprovação.'; }
+  c.append(H('div', { class: 'row' }, H('div', {}, H('label', {}, 'Cor do lugar'), cor, sw, H('label', {}, 'Logo (PNG com fundo transparente fica melhor)'), f, H('p', { class: 'mut' }, 'A logo aparece bem fraquinha no fundo do círculo do seu local. Passa por uma conferência antes de ir ao ar.'), ms,
+    H('button', { on: { click: async () => { const b = { id: p.id, col }; if (logo) b.logo = logo; const r = await api('marca', b); ms.className = r.ok ? 'ok' : 'err'; ms.textContent = r.ok ? 'Salvo.' + (logo ? ' A logo vai ao ar depois da conferência.' : '') : (r.status === 413 ? 'Imagem grande demais.' : r.status === 402 ? 'O plano não inclui marca.' : 'Não deu para salvar.'); if (r.ok) setTimeout(load, 1500); } } }, 'Salvar marca'),
+    p.marca.logo ? H('button', { class: 'd', on: { click: async () => { await api('marca', { id: p.id, logo: null }); load(); } } }, 'Tirar logo') : null), H('div', {}, H('label', {}, 'Como aparece no mapa'), cv)));
+  if (p.marca.logo) { /* sem pré-visualização da logo já salva (fica no servidor) */ }
+  draw();
+}
+const fmtP = (ev) => { const o = { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }; return new Date(ev.from).toLocaleString('pt-BR', o) + ' até ' + new Date(ev.until).toLocaleString('pt-BR', o); };
+/** Mapa para apontar o local: ruas do OpenStreetMap (pelo servidor), arrastar, +/−, toque marca o ponto. CEP e GPS movem o pino. */
+function picker(box, lat0, lng0, rad, col) {
+  let lat = +lat0 || -14.235, lng = +lng0 || -51.925, z = lat0 ? 18 : 4, cLat = lat, cLng = lng;
+  const cv = H('canvas'); const g = cv.getContext('2d'); const tiles = new Map(); const st = H('p', { class: 'mut', style: 'margin:6px 0 0' });
+  const cep = H('input', { inputmode: 'numeric', maxlength: 9, placeholder: '00000-000' });
+  const wrap = H('div', { class: 'mp' }, cv, H('div', { class: 'zb' }, H('button', { type: 'button', on: { click: () => { z = Math.min(20, z + 1); draw(); } } }, '+'), H('button', { type: 'button', on: { click: () => { z = Math.max(3, z - 1); draw(); } } }, '−')), H('div', { class: 'at' }, '© OpenStreetMap'));
+  box.append(H('div', { class: 'cep' }, H('div', {}, H('label', {}, 'CEP'), cep), H('button', { type: 'button', class: 'g', on: { click: async () => {
+    st.textContent = 'Buscando o CEP…'; const r = await api('cep?c=' + encodeURIComponent(cep.value)); if (!r.ok) { st.textContent = 'CEP não encontrado.'; return; }
+    st.textContent = r.j.end + (r.j.lat == null ? ' (sem posição: aponte no mapa)' : ' — confira e toque no ponto exato do local'); if (r.j.lat != null) { lat = cLat = r.j.lat; lng = cLng = r.j.lng; z = 18; draw(); } } } }, 'Buscar CEP'),
+    H('button', { type: 'button', class: 'g', on: { click: () => { if (!navigator.geolocation) return; st.textContent = 'Pegando sua posição…'; navigator.geolocation.getCurrentPosition((q) => { lat = cLat = q.coords.latitude; lng = cLng = q.coords.longitude; z = 19; st.textContent = 'Posição do GPS. Ajuste tocando no mapa, se preciso.'; draw(); }, () => { st.textContent = 'Não consegui a posição.'; }, { enableHighAccuracy: true }); } } }, '📍 Minha posição')), wrap, st);
+  const W = () => cv.clientWidth || 600, HH = 300;
+  const proj = (la, lo, zz) => { const n = 256 * 2 ** zz, s = Math.sin(la * Math.PI / 180); return [(lo + 180) / 360 * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n]; };
+  const unproj = (x, y, zz) => { const n = 256 * 2 ** zz; const lo = x / n * 360 - 180; const k = Math.PI - 2 * Math.PI * y / n; return [180 / Math.PI * Math.atan(Math.sinh(k)), lo]; };
+  function draw() {
+    const w = W(); cv.width = w * devicePixelRatio; cv.height = HH * devicePixelRatio; g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    g.fillStyle = '#12151b'; g.fillRect(0, 0, w, HH); const zi = Math.min(19, Math.round(z)); const [cx, cy] = proj(cLat, cLng, zi); const x0 = cx - w / 2, y0 = cy - HH / 2;
+    for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + w) / 256); tx++) for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + HH) / 256); ty++) {
+      if (ty < 0 || ty >= 2 ** zi) continue; const k = zi + '/' + (((tx % 2 ** zi) + 2 ** zi) % 2 ** zi) + '/' + ty; let im = tiles.get(k);
+      if (!im) { im = new Image(); im.onload = draw; im.src = '/v1/tile/' + k; tiles.set(k, im); }
+      if (im.complete && im.naturalWidth) { g.globalAlpha = 0.85; g.drawImage(im, tx * 256 - x0, ty * 256 - y0); g.globalAlpha = 1; }
+      else { g.strokeStyle = '#1e222b'; g.strokeRect(tx * 256 - x0, ty * 256 - y0, 256, 256); }
+    }
+    const [px, py] = proj(lat, lng, zi); const X = px - x0, Y = py - y0; const mpp = 156543.03 * Math.cos(lat * Math.PI / 180) / 2 ** zi; const rr = (rad || 10) / mpp; const c = col || '#00E676';
+    g.fillStyle = c + '33'; g.strokeStyle = c; g.lineWidth = 2; g.beginPath(); g.arc(X, Y, Math.max(6, rr), 0, 7); g.fill(); g.stroke();
+    g.fillStyle = '#FF2D55'; g.beginPath(); g.arc(X, Y - 18, 9, Math.PI, 0); g.lineTo(X, Y); g.closePath(); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(X, Y - 18, 3.5, 0, 7); g.fill();
+  }
+  let drag = null;
+  cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, moved: false, c: proj(cLat, cLng, Math.round(z)) }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.hypot(dx, dy) > 5) drag.moved = true; if (drag.moved) { [cLat, cLng] = unproj(drag.c[0] - dx, drag.c[1] - dy, Math.round(z)); draw(); } });
+  cv.addEventListener('pointerup', (e) => { const d = drag; drag = null; if (!d || d.moved) return; const b = cv.getBoundingClientRect(); const zi = Math.round(z); const [cx, cy] = proj(cLat, cLng, zi); [lat, lng] = unproj(cx - W() / 2 + (e.clientX - b.left), cy - HH / 2 + (e.clientY - b.top), zi); st.textContent = 'Ponto marcado: ' + lat.toFixed(5) + ', ' + lng.toFixed(5); draw(); });
+  cv.addEventListener('wheel', (e) => { e.preventDefault(); z = Math.max(3, Math.min(20, z + (e.deltaY < 0 ? 1 : -1))); draw(); }, { passive: false });
+  setTimeout(draw, 0); addEventListener('resize', draw);
+  return { get: () => [Math.round(lat * 1e5) / 1e5, Math.round(lng * 1e5) / 1e5], set: (a, b) => { lat = cLat = a; lng = cLng = b; draw(); } };
+}
+/** Kit de divulgação: cartaz (feed) e stories com o QR que abre o app direto neste local. */
+function kit(c, p) {
+  const url = location.origin + '/app/#pl=' + p.id; const col = p.marca.col || '#00E676';
+  const logo = new Image(); let ok = false; if (p.marca.logo && p.marca.ok) { logo.onload = () => { ok = true; paint(); }; logo.src = '/v1/logo?id=' + p.id; }
+  const a = H('canvas', { width: 1080, height: 1350 }), b = H('canvas', { width: 1080, height: 1920 });
+  function art(cv) {
+    const g = cv.getContext('2d'), W = cv.width, Hh = cv.height; g.fillStyle = '#0D0E12'; g.fillRect(0, 0, W, Hh);
+    const gl = g.createRadialGradient(W * 0.5, Hh * 0.05, 10, W * 0.5, Hh * 0.05, Hh * 0.75); gl.addColorStop(0, col + '88'); gl.addColorStop(1, col + '00'); g.fillStyle = gl; g.fillRect(0, 0, W, Hh);   // brilho na cor do local, fundo escuro
+    let y = Hh > 1500 ? 200 : 120; g.textAlign = 'center';
+    if (ok) { const s = 180 / Math.max(logo.width, logo.height); g.drawImage(logo, W / 2 - logo.width * s / 2, y, logo.width * s, logo.height * s); y += 220; }
+    g.fillStyle = '#fff'; g.font = '800 82px system-ui,sans-serif'; g.fillText(p.n, W / 2, y + 60, W - 120); y += 120;
+    if (p.ev) { g.fillStyle = col; g.font = '700 44px system-ui,sans-serif'; g.fillText('🎉 ' + fmtP(p.ev), W / 2, y + 10, W - 120); y += 80; }
+    g.fillStyle = '#F4F4F6'; g.font = '700 58px system-ui,sans-serif'; g.fillText('Conheça quem está aqui', W / 2, y + 40); g.fillStyle = '#A3AAB6'; g.font = '400 40px system-ui,sans-serif'; g.fillText('Aponte a câmera e abra o EsquemaOn', W / 2, y + 100); y += 150;
+    const q = qrcode(0, 'M'); q.addData(url); q.make(); const n = q.getModuleCount(), box = Math.min(600, Hh - y - 200), cell = Math.floor(box / (n + 8)), qz = cell * 4, qs = cell * n, bx = Math.round(W / 2 - qs / 2 - qz);   // margem branca de 4 módulos (leitura fácil)
+    g.fillStyle = '#fff'; g.beginPath(); g.roundRect(bx, y, qs + 2 * qz, qs + 2 * qz, 28); g.fill(); g.fillStyle = '#000';
+    for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) if (q.isDark(i, k)) g.fillRect(bx + qz + k * cell, y + qz + i * cell, cell, cell);
+    y += qs + 2 * qz + 70; g.fillStyle = col; g.font = '800 50px system-ui,sans-serif'; g.fillText('EsquemaOn', W / 2, y); g.fillStyle = '#C9CED8'; g.font = '400 30px system-ui,sans-serif'; g.fillText('Só maiores de 18 anos · ninguém vê seu nome antes de dar esquema', W / 2, y + 50, W - 100);
+  }
+  const paint = () => { art(a); art(b); };
+  const dl = (cv, nm) => { const l = H('a', { href: cv.toDataURL('image/png'), download: nm }); document.body.append(l); l.click(); l.remove(); };
+  c.append(H('p', { class: 's', style: 'margin:0 0 8px' }, 'Imprima o cartaz na entrada e no balcão, e poste o stories. O QR abre o app direto no seu local.'), H('div', { class: 'kit' }, a, b),
+    H('button', { on: { click: () => dl(a, 'esquemaon-cartaz.png') } }, '⬇ Cartaz (feed / impressão)'), H('button', { class: 'g', on: { click: () => dl(b, 'esquemaon-stories.png') } }, '⬇ Stories'),
+    H('p', { class: 'mut' }, 'Link do QR: ' + url));
+  paint();
+}
+async function movimento(box, id) {
+  const r = await api('movimento?id=' + id); if (!r.ok) { box.append(H('p', { class: 'mut' }, r.status === 402 ? 'Disponível com um plano ativo.' : 'Sem dados ainda.')); return; }
+  const S = r.j; let day = S.hoje; const D = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+  const kp = H('p', { class: 'mut' }, 'Agora no lugar: ' + S.agora + ' · indo: ' + S.indo); const dv = H('div', { class: 'sw' }); const sv = H('div', {});
+  const draw = () => { dv.replaceChildren(...D.map((d, i) => H('button', { class: i === day ? '' : 'g', style: 'margin:0', on: { click: () => { day = i; draw(); } } }, d)));
+    const v = S.dias[day], max = Math.max(1, ...v.filter((q) => q != null)); let s = ''; const W = 720, Hh = 200, P = 6, bw = (W - P) / 24;
+    for (let h = 0; h < 24; h++) { const q = v[h], hh = q == null ? 0 : (Hh - 40) * q / max; s += '<rect x="' + (P + h * bw + 2) + '" y="' + (Hh - 22 - hh) + '" width="' + (bw - 4) + '" height="' + Math.max(hh, q == null ? 0 : 2) + '" rx="3" fill="' + (q == null ? '#262932' : '#00E676') + '"/>'; if (h % 3 === 0) s += '<text x="' + (P + h * bw + bw / 2) + '" y="' + (Hh - 6) + '" fill="#A3AAB6" font-size="12" text-anchor="middle">' + h + 'h</text>'; }
+    sv.innerHTML = '<svg class="bars" viewBox="0 0 720 200">' + s + '</svg>'; };
+  box.append(kp, dv, sv); draw();
+}
+$('bBuscar').onclick = async () => {
+  const r = await api('buscar?q=' + encodeURIComponent($('q').value)); const box = $('achados'); box.replaceChildren(); say('eNovo', ''); say('oNovo', '');
+  if (!r.ok || !r.j.length) return box.append(H('p', { class: 'mut' }, 'Nada encontrado com esse nome.'));
+  for (const p of r.j) box.append(H('div', { class: 'found' }, H('span', {}, p.n), p.livre ? H('button', { style: 'margin:0', on: { click: async () => { const q = await api('reivindicar', { id: p.id, contato: $('cont').value }); if (q.ok) { say('oNovo', 'Pedido enviado. Vamos conferir e liberar.', true); load(); } else say('eNovo', q.status === 400 ? 'Informe um telefone ou CNPJ para conferir.' : 'Não deu para pedir agora.', false); } } }, 'Este local é meu') : H('span', { class: 'chip' }, 'já reivindicado')));
+};
+let novoMapa = null; $('novoDet').addEventListener('toggle', () => { if ($('novoDet').open && !novoMapa) novoMapa = picker($('nMapa'), null, null, 20); });
+const festaPlanos = () => (ME ? ME.planos : []).filter((x) => x.unica);
+const planoTx = () => { const x = festaPlanos().find((q) => q.id === $('nPlano').value); $('nPlanoTx').textContent = x ? 'R$ ' + x.preco + ' por festa · ' + x.itens.join(' · ') : ''; };
+$('nFesta').onchange = () => { $('nDatas').hidden = !$('nFesta').checked; if (!$('nPlano').options.length) { $('nPlano').replaceChildren(...festaPlanos().map((x) => H('option', { value: x.id }, x.n + ' · R$ ' + x.preco))); planoTx(); } };
+$('nPlano').onchange = planoTx;
+$('nCad').onclick = async () => {
+  if (!novoMapa) return; const [lat, lng] = novoMapa.get(); const b = { n: $('nn').value, lat, lng, contato: $('cont').value };
+  if ($('nFesta').checked) { b.plano = $('nPlano').value; b.info = $('nInfo').value; b.link = $('nLink').value; b.from = Date.parse($('nIni').value); b.until = Date.parse($('nFim').value); if (!b.from || !b.until) return say('eNovo', 'Escolha quando a festa começa e termina.', false); }
+  const r = await api('local', b); if (r.ok) { say('oNovo', $('nFesta').checked ? 'Festa cadastrada. Depois da conferência e do pagamento, ela aparece no mapa com a data.' : 'Local cadastrado. Vamos conferir e liberar.', true); say('eNovo', ''); load(); }
+  else say('eNovo', MSG[r.j.err] || (r.status === 409 ? 'Já existe um local nesse ponto: busque pelo nome.' : 'Confira nome, posição e o telefone ou CNPJ.'), false); };
+async function equipe() {
+  const g = $('gerentes'); g.replaceChildren(...ME.equipe.map((e) => H('div', { class: 'found' }, H('span', {}, '👤 ' + e.user), H('button', { class: 'd', style: 'margin:0', on: { click: async () => { await api('equipe/remover', { user: e.user }); load(); } } }, 'Remover'))));
+}
+$('gAdd').onclick = async () => { const r = await api('equipe', { user: $('gu').value, pass: $('gp').value }); if (r.ok) { say('oEq', 'Login criado. Passe o usuário e a senha ao gerente.', true); say('eEq', ''); $('gu').value = ''; $('gp').value = ''; load(); } else say('eEq', MSG[r.j.err] || 'Não deu certo.', false); };
+load();
+</script></main></body></html>

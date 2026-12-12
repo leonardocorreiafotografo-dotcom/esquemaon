@@ -77,7 +77,7 @@ function createPlaces(opts = {}) {
     if (!file) return;
     try {
       const j = JSON.parse(fs.readFileSync(file, 'utf8'));
-      for (const p of j.places || []) places.set(p.id, { ...p, joiners: new Set(p.joiners || []), who: new Map() });
+      for (const p of j.places || []) places.set(p.id, { ...p, joiners: new Set(p.joiners || []), vao: new Set(p.vao || []), who: new Map() });
       for (const [id, h] of Object.entries(j.hist || {})) hist.set(id, h);
       for (const c of j.claims || []) claims.push(c);
       for (const r of j.reports || []) reports.push(r);
@@ -88,7 +88,7 @@ function createPlaces(opts = {}) {
   function save() {
     if (!file || !dirty) return;
     dirty = false;
-    const keep = [...places.values()].filter((p) => p.fx || p.owner).map((p) => ({ ...p, joiners: [...p.joiners], who: undefined }));
+    const keep = [...places.values()].filter((p) => p.fx || p.owner || p.acct || p.keep).map((p) => ({ ...p, joiners: [...p.joiners], vao: p.vao ? [...p.vao] : undefined, who: undefined }));
     const data = { places: keep, hist: Object.fromEntries(hist), claims, reports };
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(data)); fs.renameSync(file + '.tmp', file); } catch (e) { console.error('places: não gravei', e.message); }
   }
@@ -105,6 +105,10 @@ function createPlaces(opts = {}) {
   if (!adminKey) { adminKey = crypto.randomBytes(18).toString('base64url'); keySource = 'memória (sem pasta de dados)'; }
   save();
   if (!opts.quiet) console.log(`painel do dono do app: chave em ${keySource} (não é mostrada no registro)`);
+
+  // Raio-base do lugar em metros (o círculo no mapa e a área para entrar). Quem decide é o plano (contas); sem plano, 10 m.
+  let radFn = (pl) => pl.rad || (pl.owner ? 20 : 10);
+  function setRadius(fn) { radFn = fn; }
 
   // ------------------------------------------------------------------ presença
   /** Conta como presença de verdade: GPS com precisão de até 60 m (g=1) nos últimos 30 min. */
@@ -221,10 +225,38 @@ function createPlaces(opts = {}) {
       if (places.size >= MAX_PLACES) return 503;
       pl = { id, k: 'v', fx: false, by: p, joiners: new Set(), who: new Map() }; places.set(id, pl);
     }
-    if (pl.owner && !owner) { pl.at = now(); return 204; }          // casa credenciada: só o gerente muda nome e lugar
+    if ((pl.owner || pl.acct || pl.n) && !owner) { pl.at = now(); return 204; }   // quem passa por aqui não renomeia nem muda de lugar: só o dono ou gerente
     pl.n = String(n).slice(0, 40); pl.lat = Math.round(lat * 1e5) / 1e5; pl.lng = Math.round(lng * 1e5) / 1e5; pl.at = now();
     dirty = true;
     return 204;
+  }
+
+  /** O dono cadastra o próprio lugar pelo painel (nome e posição certos); fica esperando a conferência. */
+  /** Festa com data: de [from] até [until] (ms). Sem data, deixa de ser festa. */
+  function setEvent(id, from, until) {
+    const pl = places.get(id); if (!pl) return 404;
+    if (from == null) { delete pl.ev; dirty = true; return 204; }
+    pl.ev = { ...(pl.ev || {}), from, until }; if (!pl.vao) pl.vao = new Set(); dirty = true; return 204;
+  }
+  /** "Vou nessa festa": entra na contagem de quem vai (só um número, sem quem é). [on] false desmarca. */
+  function rsvp(p, id, on) {
+    const pl = places.get(id); if (!pl || !pl.ev) return 404;
+    if (now() > pl.ev.until) return 410;
+    if (!pl.vao) pl.vao = new Set(); const k = sha(p).slice(0, 20);
+    if (on === false) { pl.vao.delete(k); dirty = true; return 204; }
+    if (pl.vao.size >= 20000) return 503;
+    let mine = 0; for (const q of places.values()) if (q.vao && q.vao.has(k)) mine++; if (mine >= 20 && !pl.vao.has(k)) return 429;
+    pl.vao.add(k); dirty = true; return 204;
+  }
+  function going1(p) { const g = going.get(p); return g && now() - g.at <= GO_TTL_MS ? g.id : null; }
+
+  function addVenue(n, lat, lng, by, extra) {
+    if (!okLat(lat) || !okLng(lng) || !n) return { code: 400 };
+    for (const pl of places.values()) if (meters(lat, lng, pl.lat, pl.lng) < 25) return { code: 409, id: null };
+    if (places.size >= MAX_PLACES) return { code: 503 };
+    const id = crypto.randomBytes(6).toString('hex');
+    places.set(id, { id, k: 'v', n: String(n).slice(0, 40), lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5, at: now(), fx: false, keep: true, by, joiners: new Set(), vao: new Set(), who: new Map(), ...(extra || {}) });
+    dirty = true; return { code: 200, id };
   }
 
   /** Ponto avulso criado no mapa por qualquer pessoa. Não pode nascer em cima de outro lugar. */
@@ -246,10 +278,13 @@ function createPlaces(opts = {}) {
     const t = now(); const out = [];
     for (const [id, pl] of places) {
       const ttl = pl.fx ? FIXED_TTL_MS : SPOT_TTL_MS;
-      if (t - pl.at > ttl && pl.who.size === 0 && !pl.owner) { places.delete(id); dirty = true; continue; }
+      if (t - pl.at > ttl && pl.who.size === 0 && !pl.owner && !pl.acct && !pl.keep) { places.delete(id); dirty = true; continue; }
       if (meters(lat, lng, pl.lat, pl.lng) > rKm * 1000) continue;
       const inn = insideOf(pl, t), go = goingTo(id, t);
-      out.push(pub(pl.id, pl.k, pl.n, pl.lat, pl.lng, inn, go, pl.fx, !!pl.owner, pl.pg ?? 100, pl.w, pl.h, pl.a));
+      const o = pub(pl.id, pl.k, pl.n, pl.lat, pl.lng, inn, go, pl.fx, !!(pl.owner || pl.acct), pl.pg ?? 100, pl.w, pl.h, pl.a);
+      o.r = radFn(pl);
+      if (pl.ev) { o.ev = pl.ev; o.vao = pl.vao ? pl.vao.size : 0; }   // festa com data: quantos programaram a ida pelo app
+      out.push(o);
     }
     for (const a of areas(t)) {
       if (a.inn + a.go < FEW_MIN) continue;                  // área com menos de 4 pessoas não aparece
@@ -340,6 +375,7 @@ function createPlaces(opts = {}) {
   /** Os quatro cantos do retângulo de [pl] em metros (leste, norte) a partir de [ref]; [a] em graus, anti-horário a partir do leste. */
   /** Distância em metros de (x, y) até o retângulo do lugar (0 = dentro). */
   function gap(pl, x, y) {
+    if (pl.k !== 'a') return Math.max(0, meters(x, y, pl.lat, pl.lng) - radFn(pl));   // círculo: distância até a borda
     const w = pl.w || (pl.k === 's' ? 24 : 40), h = pl.h || (pl.k === 's' ? 16 : 28);
     const e = (y - pl.lng) * 111320 * Math.cos(((x + pl.lat) / 2) * Math.PI / 180), n = (x - pl.lat) * 111320;
     const r = (-(pl.a || 0) * Math.PI) / 180, c = Math.cos(r), sn = Math.sin(r);
@@ -396,7 +432,7 @@ function createPlaces(opts = {}) {
 
   return {
     report, reports: () => reports.slice(-200).reverse(),
-    here, reg, spot, list, wave, claim, approve, reject, isAdmin, managerOk, stats, rename, shape, tick, save,
+    here, reg, spot, addVenue, setEvent, rsvp, going: going1, setRadius, radius: (pl) => radFn(pl), all: () => places.values(), touch: () => { dirty = true; }, list, wave, claim, approve, reject, isAdmin, managerOk, stats, rename, shape, tick, save,
     claims: () => claims.slice(-200).reverse(), adminKey: () => adminKey, get: (id) => places.get(id),
     _sample: () => { lastHist = 0; sample(); },
   };

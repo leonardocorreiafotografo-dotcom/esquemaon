@@ -48,15 +48,20 @@ const { createPlaces } = require('./places.js');
 const { createRadar } = require('./radar.js');
 const { createEsquema } = require('./esquema.js');
 const { panels: makePanels } = require('./panels.js');
+const { createAccounts } = require('./accounts.js');
+const { dono: makeDono } = require('./dono.js');
+const { cleanName, WHY } = require('./words.js');
 
 const places = createPlaces({ dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null, adminKey: process.env.ADMIN_KEY || null });
+const acct = createAccounts({ dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null, places });
+places.setRadius((pl) => acct.radiusOf(pl));                 // tamanho do lugar conforme o plano
 // Esquema (versão por link): o aviso vai pelo mesmo fluxo de eventos, como JSON em base64 (o app Android ignora).
 // Casal: cada um no próprio celular; o radar sabe quem forma cada casal (groups).
 const esquema = createEsquema({
   notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')),
   groups: { entityId: (p) => radar.entityId(p), members: (e) => radar.members(e) },
 });
-const radar = createRadar({ rel: esquema });
+const radar = createRadar({ rel: esquema, goingOf: (p) => places.going(p) });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
 const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'face.js': 'text/javascript; charset=utf-8', 'facefinder.bin': 'application/octet-stream', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
 const PLACE_ID = /^[0-9a-f]{12}$/;
@@ -179,25 +184,35 @@ function unsubscribe(p, list) {
   for (const x of list || []) { const set = topics.get(x); if (set) { set.delete(p); if (!set.size) topics.delete(x); } }
 }
 
-let panels = null;
+let panels = null, donoApi = null;
 
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://x');
 
   if (u.pathname.startsWith('/v1/admin') || u.pathname.startsWith('/v1/gerente')) return panels(req, res, u);
+  if (u.pathname === '/v1/dono' || u.pathname.startsWith('/v1/dono/')) return donoApi(req, res, u);
+  if (req.method === 'GET' && u.pathname === '/v1/logo') {                 // logo aprovada de um lugar com plano de marca ativo
+    const id = u.searchParams.get('id') || ''; const l = PLACE_ID.test(id) ? acct.logo(id) : null; if (!l) return bad(res, 404, 'nao');
+    res.writeHead(200, { 'content-type': l.mime, 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'" }); return res.end(l.buf);
+  }
 
   if (req.method === 'POST' && u.pathname === '/v1/here') {
     const q = Object.fromEntries(u.searchParams);
     const p = q.p; const h = tokenOk(p, q.t);
-    if (!h || !PLACE_ID.test(q.id || '') || !['reg', 'in', 'going', 'out'].includes(q.s)) return bad(res, 400, 'parametros');
+    if (!h || !PLACE_ID.test(q.id || '') || !['reg', 'in', 'going', 'out', 'vou', 'naovou'].includes(q.s)) return bad(res, 400, 'parametros');
     if (!bind(p, h)) return bad(res, 403, 'apelido em uso');
     if (limited(p)) return bad(res, 429, 'devagar');
     let code;
     if (q.s === 'reg') {
       const own = q.k && places.managerOk(q.id, q.k);
       if (places.get(q.id)?.owner && !own) code = 204;
-      else code = places.reg(p, q.id, parseFloat(q.lat), parseFloat(q.lng), (q.n || '').trim(), own);
-    } else code = places.here(p, q.id, q.s, q);
+      else {
+        const nm = places.get(q.id) && !own ? { ok: true, name: (q.n || '').trim() } : cleanName(q.n, own ? 5 : 3);          // só nome novo é conferido; ninguém renomeia lugar que existe
+        if (!nm.ok) return bad(res, 400, 'nome:' + nm.why);
+        code = places.reg(p, q.id, parseFloat(q.lat), parseFloat(q.lng), nm.name, own);
+      }
+    } else if (q.s === 'vou' || q.s === 'naovou') code = places.rsvp(p, q.id, q.s === 'vou');   // festa com data: programar a ida
+    else code = places.here(p, q.id, q.s, q);
     res.writeHead(code); return res.end();
   }
 
@@ -207,7 +222,8 @@ const server = http.createServer((req, res) => {
     if (!h) return bad(res, 400, 'parametros');
     if (!bind(q.p, h)) return bad(res, 403, 'apelido em uso');
     if (limited(q.p)) return bad(res, 429, 'devagar');
-    const r = places.spot(q.p, parseFloat(q.lat), parseFloat(q.lng), (q.n || '').trim(), parseFloat(q.x), parseFloat(q.y));
+    const nm = cleanName(q.n, 3); if (!nm.ok) return bad(res, 400, 'nome:' + nm.why);     // até 3 palavras, sem palavrão nem contato
+    const r = places.spot(q.p, parseFloat(q.lat), parseFloat(q.lng), nm.name, parseFloat(q.x), parseFloat(q.y));
     if (!r.id) return bad(res, r.code);
     return json(res, r.code, { id: r.id });
   }
@@ -232,7 +248,14 @@ const server = http.createServer((req, res) => {
     const lat = parseFloat(u.searchParams.get('lat')), lng = parseFloat(u.searchParams.get('lng'));
     const r = Math.min(parseFloat(u.searchParams.get('r') || '30') || 30, 100);
     if (!(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180)) return bad(res, 400, 'parametros');
-    return json(res, 200, places.list(lat, lng, r));
+    const out = [];
+    for (const o of places.list(lat, lng, r)) {
+      const pl = o.k === 'a' ? null : places.get(o.id);
+      if (pl && !acct.visible(pl)) continue;                                // festa ainda não paga: não aparece
+      if (pl) { o.t = acct.tierOf(pl); Object.assign(o, acct.looks(pl)); if (o.ev && !acct.evOpen(pl)) { delete o.ev; delete o.vao; } }   // faixa, destaque; a data só aparece na janela do plano
+      const b = o.cred ? acct.brandOf(o.id) : null; out.push(b ? { ...o, ...b } : o);
+    }
+    return json(res, 200, out);
   }
 
   if (req.method === 'GET' && u.pathname === '/v1/wave') {
@@ -392,13 +415,14 @@ setInterval(() => {                                // bate-coração e limpeza
   for (const [p, o] of owners) if (now - o.at > OWNER_TTL_MS) owners.delete(p);
   for (const [p, r] of rate) if (now - r.t > RATE_WINDOW_MS) rate.delete(p);
   for (const [k, r] of ipRate) if (now - r.t > 60_000) ipRate.delete(k);
-  places.tick(); radar.tick(); esquema.tick();
+  places.tick(); acct.tick(); radar.tick(); esquema.tick();
 }, 20_000).unref();
 
-panels = makePanels({ places, json, bad, ipLimited });
+panels = makePanels({ places, acct, json, bad, ipLimited });
+donoApi = makeDono({ acct, places, json, bad, ipLimited });
 server.keepAliveTimeout = 65_000;
 if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`relay ouvindo em ${HOST}:${PORT}`));
 }
-process.on('SIGTERM', () => { places.save(); process.exit(0); });
-module.exports = { server, stats, places, radar, topics, esquema };
+process.on('SIGTERM', () => { places.save(); acct.save(); process.exit(0); });
+module.exports = { server, stats, places, radar, topics, esquema, acct };
