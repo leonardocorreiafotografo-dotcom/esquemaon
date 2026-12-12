@@ -75,8 +75,8 @@ assert.strictEqual(esq.like(A, Tt, radar.sees(A, Tt), 10).code, 400);      // e 
 sent.length = 0;
 const d1 = ap.decide(B, r1.id, true); assert.strictEqual(d1.code, 200); assert.strictEqual(d1.match, false);
 assert.deepStrictEqual(sent.map((m) => m.to + ':' + m.k).sort(), [A + ':aprok', Tt + ':int']);
-assert.deepStrictEqual(sent.find((m) => m.to === Tt), { to: Tt, k: 'int', id: B, s: 600, v: { n: 'Ana', t: ph } });
-assert.deepStrictEqual(esq.mine(Tt).inc, [{ id: B, s: 600, v: { n: 'Ana', t: ph } }]);
+assert.deepStrictEqual(sent.find((m) => m.to === Tt), { to: Tt, k: 'int', id: B, s: 600, v: { n: 'Ana', t: ph, a: A } });
+assert.deepStrictEqual(esq.mine(Tt).inc, [{ id: B, s: 600, v: { n: 'Ana', t: ph, a: A } }]);
 assert.strictEqual(ap.decide(B, r1.id, true).code, 404);                   // decidir de novo não duplica
 // o estranho responde "também quero": deu esquema entre ele e a amiga (a aproximação segue a regra do sim dela)
 assert.deepStrictEqual(esq.like(Tt, B, radar.sees(Tt, B), 10), { code: 200, match: true, par: true });
@@ -102,5 +102,36 @@ radar.off(B); assert.strictEqual(ap.create(A, { for: B, to: Tt, t: ph }).code, 4
 // ---- prazo: o pedido vence em 10 min e a amiga não decide mais
 assert.strictEqual(put(B, 10, 0, ELA, 'Bia'), 204);
 T += 11 * 60_000; assert.strictEqual(ap.decide(B, r3.id, true).code, 404); assert.deepStrictEqual(ap.mine(B).inc, []);
+
+// ================================================================ o estranho recusa o amigo e quer QUEM O APONTOU
+T += 3600_000; radar.off(A); radar.off(B); radar.off(Tt); radar.off(N); radar.off(C);
+const W = 'ab000007', B2 = 'ba000008', T2 = 'da000009';
+const ELAS = { w: 'm', a: 28, tp: ['cv'], sk: ['h'] };                    // quem apresenta, também disponível para esquema
+assert.strictEqual(put(W, 0, 0, ELAS, 'Wal'), 204); assert.strictEqual(put(B2, 8, 0, { w: 'm', a: 26, tp: ['cv'], sk: ['h'] }, 'Bel'), 204);
+assert.strictEqual(put(T2, 20, 5, ELE, 'Teo'), 204); assert.strictEqual(put(A, 3, 3, ESQ, 'Ana'), 204);
+const g2 = gr.create(B2, { n: 'Meninas', pn: 'Bar', lat: mv(0, 0)[0], lng: mv(0, 0)[1], at: T + 3600_000, ap: 'open', nick: 'Bel' });
+assert.strictEqual(gr.join(W, 'Wal', g2.k).st, 'in'); assert.strictEqual(gr.join(A, 'Ana', g2.k).st, 'in');
+const q1 = ap.create(W, { for: B2, to: T2, t: 'Minha amiga quer ficar com você' }); assert.strictEqual(q1.code, 200);
+assert.strictEqual(ap.swap(T2, B2).code, 404);                             // antes de a amiga autorizar não há o que trocar
+assert.strictEqual(ap.decide(B2, q1.id, true).code, 200);
+sent.length = 0;
+assert.strictEqual(ap.swap(Tt, B2).code, 404);                              // outra pessoa não tem apresentação
+const sw = ap.swap(T2, B2); assert.strictEqual(sw.code, 200); assert.strictEqual(sw.a, W);
+// quem apontou recebe o interesse do estranho (marcado como troca); a amiga NÃO é avisada de nada
+assert.deepStrictEqual(sent, [{ to: W, k: 'int', id: T2, s: 600, v: { sw: 1 } }]);
+assert.deepStrictEqual(esq.mine(T2).inc, []);                               // o interesse da amiga sai da lista dele
+assert.deepStrictEqual(esq.mine(T2).likes.map((x) => x.id), [W]);
+assert.strictEqual(ap.swap(T2, B2).code, 404);                              // vale uma vez
+// quem apontou responde "também quero": esquema entre os dois
+assert.deepStrictEqual(esq.like(W, T2, radar.sees(W, T2), 10), { code: 200, match: true, par: true });
+// quem apontou é Esquematizar (sem perfil de paquera): não dá para trocar, e o interesse da amiga fica como estava
+esq.act(W, T2, 'bye'); T += 20 * 60_000;
+for (const [p, n, e, sg, nm] of [[W, 0, 0, ELAS, 'Wal'], [B2, 8, 0, { w: 'm', a: 26, tp: ['cv'], sk: ['h'] }, 'Bel'], [T2, 20, 5, ELE, 'Teo'], [A, 3, 3, ESQ, 'Ana']]) put(p, n, e, sg, nm);
+const T3 = 'db00000a'; assert.strictEqual(put(T3, 22, 6, ELE, 'Téo'), 204);   // outro estranho
+const q2 = ap.create(A, { for: B2, to: T3, t: 'Meu amigo quer te conhecer' }); assert.strictEqual(q2.code, 200);
+assert.strictEqual(ap.decide(B2, q2.id, true).code, 200);
+sent.length = 0;
+assert.strictEqual(ap.swap(T3, B2).code, 409);
+assert.deepStrictEqual(sent, []); assert.ok(esq.mine(T3).inc.some((i) => i.id === B2));
 
 console.log('apresentar amigos: todos os testes passaram');

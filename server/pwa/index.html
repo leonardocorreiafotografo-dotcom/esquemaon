@@ -386,6 +386,13 @@ async function openIntro(to, th, th2, forId) {
     toast(c === 403 ? 'Vocês precisam estar no mesmo grupo, e seu amigo(a) precisa estar no app agora.' : c === 404 ? 'Essa pessoa não combina com seu amigo(a) ou saiu do alcance.' : c === 409 ? 'Você já mandou esse pedido.' : c === 429 ? 'Limite de pedidos por agora. Espere um pouco.' : c === 400 ? 'Escreva uma frase educada, sem contatos.' : 'Não foi agora. Tente de novo.');
   };
 }
+/** Quem chegou por apresentação: "apresentado por X" e a frase. O estranho pode preferir quem o apontou (se essa pessoa também está disponível). */
+function viaHtml(id, p) {
+  const v = S.via.get(id); if (!v) return '';
+  if (v.sw) return '<div class="tip">🤝 Você apontou esta pessoa a um amigo(a), e ela prefere <b>te conhecer</b>. Seu amigo(a) não fica sabendo.</div>';
+  const a = v.a && S.people.get(v.a);
+  return `<div class="tip">🤝 <b>${esc(v.n)}</b> apresentou ${esc(nameOf(p))} a você: “${esc(v.t)}”</div>` + (a ? `<button class="btn" id="swapBtn">💜 Prefiro ${esc(nameOf(a))}, quem me apresentou</button><p class="mini">${esc(nameOf(p))} não fica sabendo que você escolheu outra pessoa.</p>` : '');
+}
 /** Pedidos que EU (o amigo) preciso decidir: a foto pequena de quem foi apontado e a frase. Nada chegou à pessoa ainda. */
 function introInboxHtml() {
   if (!S.apInc.length) return '';
@@ -627,7 +634,7 @@ function listen() {
     }
     if (S.sim) { if (o.k === 'esq' || o.k === 'int') { vibrate([80, 60, 160]); toast(o.k === 'esq' ? 'Deu esquema DE VERDADE! Saia da simulação para ver.' : 'Alguém quer te conhecer DE VERDADE! Saia da simulação para ver.'); } return; }
     const p = S.people.get(o.id); const nick = p ? nameOf(p) : 'Seu esquema';
-    if (o.k === 'int') { if (o.v) { S.via.set(o.id, o.v); toast('🤝 ' + String(o.v.n || 'Um amigo') + ' te apresentou alguém: ' + String(o.v.t || '').slice(0, 60)); } S.inc.set(o.id, Date.now() + (o.s || 600) * 1000); if (S.tab !== 'esq') S.unread++; heartFly(); render(); }   // só o coração sobe do ícone de Interesses
+    if (o.k === 'int') { if (o.v) { S.via.set(o.id, o.v); toast(o.v.sw ? '💜 Alguém que você apontou prefere te conhecer.' : '🤝 ' + String(o.v.n || 'Um amigo') + ' te apresentou alguém: ' + String(o.v.t || '').slice(0, 60)); } S.inc.set(o.id, Date.now() + (o.s || 600) * 1000); if (S.tab !== 'esq') S.unread++; heartFly(); render(); }   // só o coração sobe do ícone de Interesses
     if (o.k === 'xint') { S.inc.delete(o.id); render(); }
     if (o.k === 'esq') { await loadMine(); S.matches.add(o.id); S.likes.add(o.id); S.inc.delete(o.id); S.until.delete(o.id); dropPending(o.id); if (!S.chat.has(o.id)) S.chat.set(o.id, []); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(o.id); render(); }
     if (o.k === 'ap') {                                                   // ela aceitou se aproximar: liga o ponto exato e a linha
@@ -1488,7 +1495,7 @@ function drawPerson() {
   const liked = S.likes.has(id), m = S.matches.has(id), inc = S.inc.get(id); const ela = pr(p, 'ela', 'ele', 'eles'), Ela = pr(p, 'Ela', 'Ele', 'Eles');
   const ce = curEsq(), ci = curInt(); const busyE = ce && ce !== id, busyI = !busyE && ci && ci !== id;
   box.innerHTML = `${p.th2 ? `<div class="bigduo"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></div>` : `<img class="bigph" src="${esc(p.th)}" alt="">`}<div id="bp"></div><div class="center"><h2 style="margin:4px 0">${esc(nameOf(p))}</h2><div class="mini">${about(p)}</div><div style="margin:8px 0">${tags(p)}</div></div>
-  ${inc && !m && S.via.get(id) ? `<div class="tip">🤝 <b>${esc(S.via.get(id).n)}</b> apresentou ${esc(nameOf(p))} a você: “${esc(S.via.get(id).t)}”</div>` : ''}
+  ${inc && !m && S.via.get(id) ? viaHtml(id, p) : ''}
   ${inc && !m ? `<div class="near inc" style="cursor:default;text-align:center">💜 <b>${esc(nameOf(p))} quer te conhecer</b><br><span class="mini" style="color:#f3c6ff">Responda em até <b id="cd" data-u="${inc}">${left(inc)}</b>. Se não for para você, ${ela} não fica sabendo.</span></div>` : ''}
   ${S.prof.who === 'c' ? `<div class="tip">💑 ${S.par.has(id) ? '<b>Seu par já curtiu.</b> Se você marcar também, vale como interesse do casal.' : 'No casal, o interesse só vale quando <b>os dois</b> marcam (cada um no seu celular).'}</div>` : ''}
   ${m ? `<button class="btn fr" id="seeMatch">${S.done.has(id) ? 'Encontro concluído 🎉' : 'Deu esquema! Abrir o chat do encontro'}</button>`
@@ -1505,6 +1512,11 @@ function drawPerson() {
   const L = $('#like'); if (L) L.onclick = () => { L.disabled = true; doLike(id); };
   const Y = $('#yes'); if (Y) Y.onclick = () => { Y.disabled = true; doLike(id); };
   const N = $('#no'); if (N) N.onclick = () => doHide(id, 'Tudo bem. ' + nameOf(p) + ' não fica sabendo.');
+  const SW = $('#swapBtn'); if (SW) SW.onclick = async () => {
+    SW.disabled = true; const r = await api('POST', `/v1/apres/swap?from=${id}`);
+    if (r && r.ok) { const o = await r.json(); toast(o.match ? 'Deu esquema! 💜' : 'Avisamos quem te apresentou. ' + nameOf(p) + ' não fica sabendo.'); S.mineAt = 0; await loadMine(); closeSheet(); return; }
+    SW.disabled = false; toast(r && r.status === 409 ? 'Quem te apresentou não está disponível para esquema agora.' : r && r.status === 423 ? 'Você já tem um interesse ou esquema em andamento. Um por vez.' : 'Essa apresentação já passou.');
+  };
   const IB = $('#introBtn'); if (IB) IB.onclick = () => openIntro(id, p.th, p.th2, '');
   $('#hide').onclick = () => doHide(id, nameOf(p) + ' foi ocultada. Vocês não se veem mais hoje.');
   const U = $('#unlike'); if (U) U.onclick = async () => { if (S.sim) { const q = S.sim.ppl.find((x) => x.id === id); if (q) q.hidden = true; } else await api('POST', '/v1/radar/unlike?to=' + id); S.likes.delete(id); S.until.delete(id); S.people.delete(id); const o = objs.get(id); if (o) o.gone = true; closeSheet(); toast('Você desistiu. Vocês não se veem mais hoje.'); };

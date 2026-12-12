@@ -79,7 +79,12 @@ Regras do pedido:
 2. Autorizado, vira um interesse do amigo na pessoa, marcado "apresentado por X" e com a frase. A pessoa responde como
    em qualquer esquema ("Também quero" ou "Agora não"). **Só recebe se o perfil dela também combina com o do amigo.**
 3. Se ela quiser, vale tudo o que já vale num esquema (a aproximação só liga com o sim dela).
-4. Limites: 6 pedidos por noite por quem apresenta; 3 pedidos esperando cada amigo.
+4. **Quem recebeu pode recusar o amigo e escolher quem o apontou** ("Prefiro [quem me apresentou]"). O interesse sai para
+   quem apontou, que responde como em qualquer esquema. O amigo **não fica sabendo**: para ele o interesse só acaba no
+   fim do prazo. Só vale se quem apontou também está disponível para esquema (pessoa comum no radar que combina com
+   quem recebeu e está perto); quem entrou como Esquematizar não tem perfil de paquera, então a opção não existe.
+   Vale uma vez por apresentação.
+5. Limites: 6 pedidos por noite por quem apresenta; 3 pedidos esperando cada amigo.
 
 Limites: 3 esquemas ativos, 12 por noite. Roupa ("como me reconhecer") e ponto só aparecem depois do aceite.
 

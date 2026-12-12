@@ -34,7 +34,7 @@
  *        · set?g&ap&inv&closed=1|0 · rotate?g · end?g
  *        · POST photo?g (corpo {th}: foto provisória, só antes do dia) · GET pics?g (fotos dos membros, só para membros). Ver grupos.js.
  *   Apresentar um amigo(a) (Esquematizar ou qualquer pessoa): GET /v1/apres/mates · POST /v1/apres/new?for&to&x=frase · GET /v1/apres/mine
- *        · POST /v1/apres/decide?r&ok=1|0 (só o amigo; nada chega a quem foi apontado antes). near?for=<amigo> serve ao
+ *        · POST /v1/apres/decide?r&ok=1|0 · POST /v1/apres/swap?from=<amigo> (quem recebeu recusa o amigo e quer quem o apontou) (só o amigo decide; nada chega a quem foi apontado antes). near?for=<amigo> serve ao
  *        Esquematizar (fotos pequenas, sem nome nem dados). Ver apresenta.js.
  *   GET  /v1/radar/pics?p&t&to    as fotos de corpo inteiro de quem eu posso ver no radar (ou com quem deu esquema)
  *   POST /v1/radar/say?p&t&to&x   chat do encontro: 5 mensagens de cada lado, até 140 caracteres
@@ -309,6 +309,12 @@ const server = http.createServer((req, res) => {
       if (a === 'new') {
         const r = apres.create(p, { for: sp.get('for'), to: sp.get('to'), t: sp.get('x') });
         return r.code === 200 ? json(res, 200, { id: r.id, s: r.s }) : bad(res, r.code, r.why || 'nao');
+      }
+      if (a === 'swap') {                                                    // recusa o amigo e quer quem o apontou
+        const fr = sp.get('from') || ''; if (!PSEUDO.test(fr)) return bad(res, 400, 'parametros');
+        const r = apres.swap(p, fr);
+        if (r.code === 423) return json(res, 423, { busy: r.busy, id: r.id });
+        return r.code === 200 ? json(res, 200, { match: r.match, par: r.par, s: r.s, a: r.a }) : bad(res, r.code, 'nao');
       }
       if (a === 'decide') {
         const r = apres.decide(p, sp.get('r') || '', sp.get('ok') === '1');

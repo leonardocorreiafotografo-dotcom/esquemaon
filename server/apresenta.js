@@ -9,6 +9,7 @@
  *    esquema ("Também quero" ou "Agora não"); se T quiser, vale a regra de sempre (esquema entre B e T, e a aproximação
  *    só liga com o sim dela). T só recebe se também combina com B (o perfil dele aceita esse tipo de esquema).
  *  - B recusa ou deixa passar: silêncio. A não sabe se foi recusa ou prazo vencido.
+ *  - T pode recusar B e dizer que quer esquema com A (quem o apontou), se A também estiver disponível (ver swap).
  *  - Tudo só na memória; o pedido vale 10 minutos.
  */
 const crypto = require('crypto');
@@ -79,15 +80,33 @@ function createApresenta(d = {}) {
     if (r.b !== p) return { code: 403 };
     if (!live(r)) return { code: 404 };
     if (!ok) { r.st = 'no'; return { code: 204 }; }
-    const res = esquema.like(p, r.to, radar.sees(p, r.to), 10, { n: r.nick, t: r.t });
+    const res = esquema.like(p, r.to, radar.sees(p, r.to), 10, { n: r.nick, t: r.t, a: r.a });
     if (res.code === 423) return { code: 423, busy: res.busy, id: res.id };
     if (res.code !== 200) { r.st = 'no'; return { code: 400 }; }
     r.st = 'ok'; notify(r.a, { k: 'aprok', id: p, r: r.id });
     return { code: 200, match: res.match, par: res.par, s: res.s };
   }
 
+  /**
+   * Quem recebeu a apresentação ([t]) pode recusar o amigo ([bId]) e dizer que quer esquema com QUEM O APONTOU. Só vale se
+   * quem apontou também está disponível para esquema (pessoa comum no radar, que combina com [t] e está perto): quem entrou
+   * como Esquematizar não tem perfil de paquera. O amigo não fica sabendo; para ele, o interesse só acaba no fim do prazo.
+   * 200 {match, par, s}; 404 não há apresentação ativa desse amigo; 409 quem apontou não está disponível; 423 ocupado.
+   */
+  function swap(t, bId) {
+    let r = null;
+    for (const x of reqs.values()) if (x.st === 'ok' && x.to === t && x.b === bId && !x.sw && now() - x.at < 12 * 3600_000) r = x;
+    if (!r || !esquema.mine(t).inc.some((i) => i.id === bId)) return { code: 404 };
+    if (!radar.introOk(r.a) || !radar.sees(t, r.a)) return { code: 409 };
+    const res = esquema.like(t, r.a, true, 10, { sw: 1 });                  // o interesse de [t] em quem o apontou
+    if (res.code === 423) return { code: 423, busy: res.busy, id: res.id };
+    if (res.code !== 200) return { code: 409 };
+    esquema.hide(t, bId);                                                    // some do amigo em silêncio (sem aviso)
+    r.sw = 1; return { code: 200, match: res.match, par: res.par, s: res.s, a: r.a };
+  }
+
   function tick() { for (const [id, r] of reqs) if (now() - r.at > 12 * 3600_000) reqs.delete(id); }
-  return { create, mine, decide, tick };
+  return { create, mine, decide, swap, tick };
 }
 
 module.exports = { createApresenta, clean };
