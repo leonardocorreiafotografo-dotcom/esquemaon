@@ -26,6 +26,17 @@ async function cepLookup(cep) {
   if (cepCache.size > 2000) cepCache.clear(); cepCache.set(cep, out); return out;
 }
 
+/** Rua + cidade + estado -> posição (OpenStreetMap), para quem não sabe o CEP. */
+async function endLookup(rua, cidade, uf) {
+  const q = [rua, cidade, uf, 'Brasil'].filter(Boolean).join(', '); const ck = 'e:' + q.toLowerCase();
+  if (cepCache.has(ck)) return cepCache.get(ck);
+  const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 6000); let n = null;
+  try { const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=${encodeURIComponent(q)}`, { signal: ac.signal, headers: { 'user-agent': 'EsquemaOn/1.0 (painel de lugares)', 'accept-language': 'pt-BR' } }); n = r.ok ? await r.json() : null; } catch { n = null; } finally { clearTimeout(tm); }
+  if (!n || !n[0]) return null;
+  const out = { end: String(n[0].display_name || q).slice(0, 160), lat: Math.round(parseFloat(n[0].lat) * 1e5) / 1e5, lng: Math.round(parseFloat(n[0].lon) * 1e5) / 1e5 };
+  if (cepCache.size > 2000) cepCache.clear(); cepCache.set(ck, out); return out;
+}
+
 function dono(opts) {
   const { acct, places, json, bad, ipLimited } = opts;
   const html = fs.readFileSync(path.join(__dirname, 'dono.html'), 'utf8');
@@ -64,6 +75,13 @@ function dono(opts) {
     if (req.method === 'POST' && sub === 'sair') { acct.logout(token); acct.save(); return json(res, 200, {}); }
     if (req.method === 'GET' && sub === 'eu') return json(res, 200, acct.overview(me));
     if (req.method === 'GET' && sub === 'buscar') return json(res, 200, acct.search(u.searchParams.get('q')));
+    if (req.method === 'GET' && sub === 'endereco') {
+      const g = (k) => String(u.searchParams.get(k) || '').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 80);
+      const rua = g('rua'), cidade = g('cidade'), uf = g('uf').toUpperCase();
+      if (cidade.length < 2 || !/^[A-Z]{2}$/.test(uf)) return fail(res, 400, 'endereco');
+      (opts.endLookup || endLookup)(rua, cidade, uf).then((r) => (r ? json(res, 200, r) : fail(res, 404, 'endereco'))).catch(() => fail(res, 502, 'endereco'));
+      return;
+    }
     if (req.method === 'GET' && sub === 'cep') {
       const c = String(u.searchParams.get('c') || '').replace(/\D/g, ''); if (c.length !== 8) return fail(res, 400, 'cep');
       (opts.cepLookup || cepLookup)(c).then((r) => (r ? json(res, 200, r) : fail(res, 404, 'cep'))).catch(() => fail(res, 502, 'cep'));
