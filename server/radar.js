@@ -69,6 +69,7 @@ function fits(A, B) {
 function createRadar(opts = {}) {
   const now = opts.now || (() => Date.now());
   const rel = opts.rel || { matched: () => false, blocked: () => false };
+  const bloq = opts.bloq || null;                  // contatos.js: quem eu bloqueei (aparece em cinza para mim)
   const near2 = (a, b) => !!(rel.approached && rel.approached(a, b));   // aproximação ligada: ela aceitou
   const grupos = opts.grupos || null;                                     // grupos de amigas: quem chegou ao ponto aparece colorido, só para o grupo
   const goingOf = opts.goingOf || (() => null);                          // apelido -> lugar para onde disse que vai (ou null)
@@ -201,7 +202,7 @@ function createRadar(opts = {}) {
           const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
           o = { id: eid, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 }; out.push(o);
         }
-        if (o.ph && !o.m && !o.ex) { for (const f of ['th', 'th2', 'w', 'tp', 'sk', 'a', 'mb', 'cr', 'nick', 'rc']) delete o[f]; o.ph = 0; }   // amiga do grupo: sem perfil de paquera
+        if (o.ph && !o.m && !o.ex && !o.bk) { for (const f of ['th', 'th2', 'w', 'tp', 'sk', 'a', 'mb', 'cr', 'nick', 'rc']) delete o[f]; o.ph = 0; }   // amiga do grupo: sem perfil de paquera
         o.gr = g.id; o.gc = g.color; o.gn = nick; if (e.vis && e.thumb) o.gth = e.thumb;   // a foto do DIA (tirada na hora), só para o grupo
       }
     }
@@ -213,6 +214,20 @@ function createRadar(opts = {}) {
    * (alcance, dentro e fora, bloqueio, ocultar) e a marca ex:1, mas sem perfil e SEM poder ser chamada: não vira candidata
    * (sees() é falso, então nem esquema nem foto de corpo inteiro). Só a foto pequena, sem nome e sem dados.
    */
+  /** Quem EU bloqueei e está por perto aparece em cinza, só para mim (com a foto em preto e branco, e só dá para desbloquear). */
+  function blockLayer(p, lat, lng, t, out) {
+    if (!bloq) return out;
+    const me = ppl.get(p); if (!me) return out;
+    for (const [q, e] of ppl) {
+      if (q === p || !fresh(e, t) || !e.sg || !bloq.blockedBy(p, q)) continue;
+      if (meters(lat, lng, e.lat, e.lng) > (sameIn(me, e) ? 2 * VIEW_M : VIEW_M)) continue;
+      const eid = entityId(q) || q;
+      for (let k = out.length - 1; k >= 0; k--) if (out[k].id === eid || out[k].id === q) out.splice(k, 1);   // some como pessoa: só fica o cinza
+      const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
+      out.push({ id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 1, th: e.thumb || '', bk: 1 });
+    }
+    return out;
+  }
   function exLayer(p, lat, lng, t, out) {
     const me = ppl.get(p); if (!me) return out;
     for (const [q, e] of ppl) {
@@ -302,8 +317,8 @@ function createRadar(opts = {}) {
     if (!okLat(lat) || !okLng(lng)) return null;
     const t = now(); const me = ppl.get(p); const out = [];
     if (fresh(me, t) && me.sg && me.sg.w === 'e') return okLat(lat) && okLng(lng) ? nearEx(p, lat, lng, t, forId) : null;
-    if (fresh(me, t) && me.sg && rel.active && rel.active(entityId(p)) ) return nearSg(p, lat, lng, t);   // em esquema: sem camadas de grupo
-    if (fresh(me, t) && me.sg) return groupLayer(p, lat, lng, t, exLayer(p, lat, lng, t, nearSg(p, lat, lng, t)));
+    if (fresh(me, t) && me.sg && rel.active && rel.active(entityId(p))) return blockLayer(p, lat, lng, t, nearSg(p, lat, lng, t));   // em esquema: sem camadas de grupo
+    if (fresh(me, t) && me.sg) return groupLayer(p, lat, lng, t, exLayer(p, lat, lng, t, blockLayer(p, lat, lng, t, nearSg(p, lat, lng, t))));
     for (const [q, e] of ppl) {
       if (t - e.at > TTL_MS) { ppl.delete(q); continue; }
       if (q === p) continue;
@@ -341,7 +356,7 @@ function createRadar(opts = {}) {
   /** Está no radar agora (para só aceitar interesse em quem existe e combina). */
   function sees(p, q) {
     const t = now(); const all = entities(t); const V = entityOf(p, t, all); const E = all.find((x) => x.id === q);
-    return !!(V && E && V !== E && fits(V, E) && !hid(V.id, E.id) && link(ppl.get(p), E.lead) && meters(V.lead.lat, V.lead.lng, E.lead.lat, E.lead.lng) <= 2 * VIEW_M);
+    return !!(V && E && V !== E && fits(V, E) && !rel.blocked(V.id, E.id) && !hid(V.id, E.id) && link(ppl.get(p), E.lead) && meters(V.lead.lat, V.lead.lng, E.lead.lat, E.lead.lng) <= 2 * VIEW_M);
   }
   return { on, off, near, tick, count, sees, entityId, members, coupleState, hasWoman, dayThumb, introOk, nickOf, thumbsOf, _ppl: ppl, _blurred: blurred };
 }

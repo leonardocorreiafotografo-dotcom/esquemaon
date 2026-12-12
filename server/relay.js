@@ -57,6 +57,7 @@ const { createRadar } = require('./radar.js');
 const { createEsquema } = require('./esquema.js');
 const { createGrupos } = require('./grupos.js');
 const { createApresenta } = require('./apresenta.js');
+const { createContatos } = require('./contatos.js');
 const { rude } = require('./words.js');
 const { panels: makePanels } = require('./panels.js');
 const { createAccounts } = require('./accounts.js');
@@ -68,13 +69,20 @@ const acct = createAccounts({ dataDir: process.env.STATE_DIRECTORY || process.en
 places.setRadius((pl) => acct.radiusOf(pl));                 // tamanho do lugar conforme o plano
 // Esquema (versão por link): o aviso vai pelo mesmo fluxo de eventos, como JSON em base64 (o app Android ignora).
 // Casal: cada um no próprio celular; o radar sabe quem forma cada casal (groups).
+// Contatos que duram mais que a noite: amigos(as) e bloqueados, ligados ao aparelho (hash do token), não ao apelido do dia.
+const contatos = createContatos({
+  dataDir: process.env.STATE_DIRECTORY || process.env.DATA_DIR || null,
+  dkOf: (p) => { const o = owners.get(p); return o ? o.th : null; },
+  pOf: (d) => { let best = null, at = 0; for (const [p, o] of owners) if (o.th === d && Date.now() - o.at < OWNER_TTL_MS && o.at >= at) { best = p; at = o.at; } return best; },
+});
 const esquema = createEsquema({
+  stable: (a, b) => contatos.blocked(a, b),
   notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')),
   groups: { entityId: (p) => radar.entityId(p), members: (e) => radar.members(e) },
   needs: (e) => radar.hasWoman(e),                             // a aproximação só liga depois do sim dela
 });
-const grupos = createGrupos({ notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')), dayThumb: (p) => radar.dayThumb(p) });
-const radar = createRadar({ rel: esquema, grupos, goingOf: (p) => places.going(p) });
+const grupos = createGrupos({ friends: contatos, blocked: (a, b) => contatos.blocked(a, b), notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')), dayThumb: (p) => radar.dayThumb(p) });
+const radar = createRadar({ rel: esquema, grupos, bloq: contatos, goingOf: (p) => places.going(p) });
 const apres = createApresenta({ esquema, radar, grupos, rude, notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')) });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
 const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'face.js': 'text/javascript; charset=utf-8', 'facefinder.bin': 'application/octet-stream', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
@@ -296,11 +304,39 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'GET' && u.pathname.startsWith('/v1/tile/')) return tile(req, res, u);
 
-  if (u.pathname.startsWith('/v1/radar/') || u.pathname.startsWith('/v1/grupo/') || u.pathname.startsWith('/v1/apres/')) {
+  if (u.pathname.startsWith('/v1/radar/') || u.pathname.startsWith('/v1/grupo/') || u.pathname.startsWith('/v1/apres/') || u.pathname.startsWith('/v1/amigo/') || u.pathname.startsWith('/v1/bloq/')) {
     const p = u.searchParams.get('p'); const h = tokenOk(p, u.searchParams.get('t'));
     if (!h) return bad(res, 400, 'parametros');
     if (!bind(p, h)) return bad(res, 403, 'apelido em uso');
     if (limited(p)) return bad(res, 429, 'devagar');
+    if (u.pathname.startsWith('/v1/amigo/')) {                                // amigos(as) fora de grupo, por link
+      const sp = u.searchParams; const a = u.pathname.slice('/v1/amigo/'.length);
+      if (req.method === 'GET' && a === 'mine') return json(res, 200, contatos.friends(p).map((f) => ({ f: f.f, nick: f.nick, on: f.known && radar.introOk(f.id) ? 1 : 0 })));
+      if (req.method === 'GET' && a === 'peek') { const k = sp.get('k') || ''; const v = /^[0-9a-f]{24}$/.test(k) ? contatos.peek(k) : null; return v ? json(res, 200, v) : bad(res, 404, 'nao'); }
+      if (req.method !== 'POST') return bad(res, 404, 'nao');
+      if (a === 'new') { const r = contatos.invite(p, sp.get('nick')); return r.code === 200 ? json(res, 200, { k: r.k }) : bad(res, r.code, 'nao'); }
+      if (a === 'join') {
+        const k = sp.get('k') || ''; if (!/^[0-9a-f]{24}$/.test(k)) return bad(res, 400, 'parametros');
+        const r = contatos.join(p, k, sp.get('nick')); if (r.code !== 200) return bad(res, r.code, 'nao');
+        if (r.other) push(r.other, Buffer.from(JSON.stringify({ k: 'amigo' })).toString('base64'));
+        return json(res, 200, { nick: r.nick });
+      }
+      if (a === 'del') { const f = sp.get('f') || ''; if (!/^[0-9a-f]{12}$/.test(f)) return bad(res, 400, 'parametros'); res.writeHead(contatos.remove(p, f)); return res.end(); }
+      return bad(res, 404, 'nao');
+    }
+    if (u.pathname.startsWith('/v1/bloq/')) {                                  // bloqueados (valem além da noite, para os dois lados)
+      const sp = u.searchParams; const a = u.pathname.slice('/v1/bloq/'.length);
+      if (req.method === 'GET' && a === 'mine') return json(res, 200, contatos.blockList(p));
+      if (req.method === 'POST' && a === 'off') {
+        const b = sp.get('b') || '', to = sp.get('to') || '';
+        if (!/^[0-9a-f]{12}$/.test(b) && !PSEUDO.test(to)) return bad(res, 400, 'parametros');
+        const nicks = contatos.unblock(p, /^[0-9a-f]{12}$/.test(b) ? { b } : { to });
+        if (!nicks) return bad(res, 404, 'nao');
+        for (const q of nicks) esquema.unblock(p, q); if (PSEUDO.test(to)) esquema.unblock(p, to);
+        res.writeHead(204); return res.end();
+      }
+      return bad(res, 404, 'nao');
+    }
     if (u.pathname.startsWith('/v1/apres/')) {                                // apresentar um amigo(a): só segue se o amigo autorizar
       const sp = u.searchParams; const a = u.pathname.slice('/v1/apres/'.length);
       if (req.method === 'GET' && a === 'mine') return json(res, 200, apres.mine(p));
@@ -381,7 +417,9 @@ const server = http.createServer((req, res) => {
       if (u.pathname === '/v1/radar/hide') { res.writeHead(esquema.hide(p, to)); return res.end(); }
       if (u.pathname === '/v1/radar/unlike') { esquema.unlike(p, to); res.writeHead(204); return res.end(); }
       if (u.pathname === '/v1/radar/act') { res.writeHead(esquema.act(p, to, u.searchParams.get('a'))); return res.end(); }
-      res.writeHead(esquema.block(p, to)); return res.end();
+      const code = esquema.block(p, to);
+      if (code === 204) for (const m of radar.members(to)) { const e = radar._ppl.get(m); contatos.block(p, m, e && e.thumb); }   // o bloqueio dura além da noite
+      res.writeHead(code); return res.end();
     }
     if (req.method === 'GET' && u.pathname === '/v1/radar/pics') {
       const to = u.searchParams.get('to') || ''; if (!PSEUDO.test(to)) return bad(res, 400, 'parametros');
@@ -497,4 +535,4 @@ if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`relay ouvindo em ${HOST}:${PORT}`));
 }
 process.on('SIGTERM', () => { places.save(); acct.save(); process.exit(0); });
-module.exports = { server, stats, places, radar, topics, esquema, grupos, apres, acct };
+module.exports = { server, stats, places, radar, topics, esquema, grupos, apres, acct, contatos };

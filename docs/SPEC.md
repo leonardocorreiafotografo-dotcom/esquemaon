@@ -66,6 +66,16 @@ Você informa a idade exata; ela fica só no servidor e **nunca sai**. Os outros
 **18–24 · 25–29 · 30–34 · 35–44 · 45–54 · 55+**. Faixas de 5 anos onde a diferença pesa mais (jovem adulto, início de
 carreira e de relação) e de 10 anos depois; sempre com bastante gente em cada faixa, o que também protege a identidade.
 
+## Amigos(as) além do grupo, e bloqueados (valem além da noite)
+
+- **Amigos(as):** você gera um convite por link (`#amigo=...`, uma pessoa só, vale 24 h). Quem abre e aceita vira amigo(a) nos
+  dois sentidos e pode ser escolhido(a) para fazer esquema, como quem é do mesmo grupo. Qualquer um remove quando quiser.
+- **Bloqueados:** valem para os dois lados, em qualquer noite (o apelido muda, o aparelho não: guardamos só o hash), até quem bloqueou
+  desbloquear. Nenhum vê o outro como pessoa, nem dá esquema, apresentação ou grupo; bloquear desfaz a amizade. A pessoa bloqueada
+  não é avisada e não vê nada. Só **quem bloqueou** recebe o aviso "pessoa bloqueada por perto" e a vê **em cinza** no mapa (foto
+  única em preto e branco, clara, faixa "🚫 Bloqueada"); ao tocar, só há **Desbloquear**. Lista em Eu › Bloqueados.
+- Guardado em `contatos.json` (pasta de dados), só com hashes e a foto pequena de quem foi bloqueado.
+
 ## Em esquema: só você e a pessoa no mapa
 
 Enquanto há um esquema em andamento, todo o resto do radar vira **ponto** (sem foto, sem nome); só você e a pessoa do esquema

@@ -5,7 +5,7 @@ const http = require('http');
 const { server } = require('./relay.js');
 
 const jpg = (s) => 'data:image/jpeg;base64,' + Buffer.from(s).toString('base64');
-const U = { A: ['a1111111', 'a'.repeat(32)], B: ['b2222222', 'b'.repeat(32)], T: ['d4444444', 'd'.repeat(32)], X: ['e5555555', 'e'.repeat(32)] };
+const U = { X2: ['f6666666', 'e'.repeat(32)], A: ['a1111111', 'a'.repeat(32)], B: ['b2222222', 'b'.repeat(32)], T: ['d4444444', 'd'.repeat(32)], X: ['e5555555', 'e'.repeat(32)] };
 const LAT = -27.5954, LNG = -48.548;
 const at = (n, e) => [LAT + n / 111320, LNG + e / (111320 * Math.cos(LAT * Math.PI / 180))];
 
@@ -98,6 +98,36 @@ server.listen(0, '127.0.0.1', async () => {
     assert.ok(tn.some((o) => o.id === U.X[0] && o.ph === 0));
     assert.strictEqual((await call('B', 'POST', `/v1/grupo/end?g=${id}`)).code, 204);
     assert.strictEqual((await call('A', 'GET', '/v1/grupo/mine')).j.length, 0);
+    // ---- amigos(as) fora de grupo, por link
+    assert.deepStrictEqual((await call('T', 'GET', '/v1/amigo/mine')).j, []);
+    assert.strictEqual((await call('T', 'POST', '/v1/amigo/new?nick=x')).code, 400);
+    const fk = (await call('T', 'POST', '/v1/amigo/new?nick=Tom')).j.k; assert.ok(/^[0-9a-f]{24}$/.test(fk));
+    assert.strictEqual((await call('X', 'GET', `/v1/amigo/peek?k=${fk}`)).j.nick, 'Tom');
+    assert.strictEqual((await call('T', 'POST', `/v1/amigo/join?k=${fk}&nick=Tom`)).code, 400);      // não dá para se adicionar
+    assert.strictEqual((await call('X', 'POST', `/v1/amigo/join?k=${fk}&nick=Xis`)).code, 200);
+    assert.strictEqual((await call('X', 'POST', `/v1/amigo/join?k=${fk}&nick=Xis`)).code, 404);      // convite de uso único
+    assert.deepStrictEqual((await call('T', 'GET', '/v1/amigo/mine')).j.map((f) => [f.nick, f.on]), [['Xis', 1]]);
+    assert.ok((await call('T', 'GET', '/v1/apres/mates')).j.some((m) => m.id === U.X[0] && m.nick === 'Xis' && m.on === 1));   // já pode fazer esquema para ele(a)
+    const fid = (await call('X', 'GET', '/v1/amigo/mine')).j.length; assert.strictEqual(fid, 1);
+
+    // ---- bloqueados: valem para os dois lados, além da noite
+    assert.strictEqual((await call('T', 'POST', `/v1/radar/block?to=${U.X[0]}`)).code, 204);
+    assert.deepStrictEqual((await call('T', 'GET', '/v1/amigo/mine')).j, []);                          // bloquear desfaz a amizade
+    const gt = (await near('T', 20, 10)).j.find((o) => o.id === U.X[0]);
+    assert.ok(gt && gt.bk === 1 && gt.th && !gt.nick && !gt.w && !gt.a && !gt.tp);                      // cinza, só a foto
+    assert.ok(!(await near('X', 30, 0)).j.some((o) => o.id === U.T[0]));                                 // quem foi bloqueado não vê o outro
+    assert.strictEqual((await call('T', 'POST', `/v1/radar/like?to=${U.X[0]}&m=10`)).code, 400);
+    assert.strictEqual((await call('X', 'POST', `/v1/radar/like?to=${U.T[0]}&m=10`)).code, 400);
+    assert.strictEqual((await call('T', 'POST', `/v1/radar/pics?to=${U.X[0]}`)).code === 200, false);
+    // no dia seguinte o apelido muda, o aparelho é o mesmo: continua bloqueado
+    assert.strictEqual((await on('X2', 30, 0, { w: 'h', a: 31, tp: ['cv'], sk: ['m'] }, 'Xis')).code, 204);
+    const g2 = (await near('T', 20, 10)).j.find((o) => o.id === U.X2[0]); assert.ok(g2 && g2.bk === 1);
+    assert.ok(!(await near('X2', 30, 0)).j.some((o) => o.id === U.T[0]));
+    const lst = (await call('T', 'GET', '/v1/bloq/mine')).j; assert.strictEqual(lst.length, 1); assert.ok(/^[0-9a-f]{12}$/.test(lst[0].b) && lst[0].th);
+    assert.strictEqual((await call('X', 'POST', `/v1/bloq/off?b=${lst[0].b}`)).code, 404);              // quem foi bloqueado não desbloqueia
+    assert.strictEqual((await call('T', 'POST', `/v1/bloq/off?b=${lst[0].b}`)).code, 204);
+    assert.deepStrictEqual((await call('T', 'GET', '/v1/bloq/mine')).j, []);
+    const free = (await near('T', 20, 10)).j.find((o) => o.id === U.X2[0]); assert.ok(free && !free.bk && free.ph === 0);   // sem cinza (e, em esquema com a Bia, é só um ponto)   // voltou ao normal
     console.log('grupos e apresentações (HTTP): todos os testes passaram');
   } catch (err) { console.error(err); process.exitCode = 1; }
   server.close(); setTimeout(() => process.exit(process.exitCode || 0), 100);
