@@ -293,13 +293,15 @@ const server = http.createServer((req, res) => {
   if (req.method === 'GET' && u.pathname === '/v1/places') {
     if (ipLimited(req)) return bad(res, 429, 'devagar');
     const lat = parseFloat(u.searchParams.get('lat')), lng = parseFloat(u.searchParams.get('lng'));
-    const r = Math.min(parseFloat(u.searchParams.get('r') || '30') || 30, 100);
+    const festas = u.searchParams.get('f') === '1';                        // só festas, no Brasil todo (sem limite de distância)
+    const r = festas ? 20000 : Math.min(parseFloat(u.searchParams.get('r') || '30') || 30, 100);
     if (!(lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180)) return bad(res, 400, 'parametros');
     const out = [];
     for (const o of places.list(lat, lng, r)) {
       const pl = o.k === 'a' ? null : places.get(o.id);
       if (pl && !acct.visible(pl)) continue;                                // festa ainda não paga: não aparece
-      if (pl) { o.t = acct.tierOf(pl); Object.assign(o, acct.looks(pl)); if (o.ev && !acct.evOpen(pl)) { delete o.ev; delete o.vao; } }   // faixa, destaque; a data só aparece na janela do plano
+      if (festas && (!pl || !pl.ev)) continue;
+      if (pl) { o.t = acct.tierOf(pl); Object.assign(o, acct.looks(pl)); if (o.ev && !acct.evOpen(pl)) { delete o.ev; delete o.vao; } if (festas && !o.ev) continue; }   // faixa, destaque; a data só aparece na janela do plano
       const b = o.cred ? acct.brandOf(o.id) : null; out.push(b ? { ...o, ...b } : o);
     }
     return json(res, 200, out);

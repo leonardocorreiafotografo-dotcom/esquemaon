@@ -65,6 +65,7 @@ server.listen(0, '127.0.0.1', async () => {
       assert.strictEqual((await jr(port, 'POST', '/v1/dono/festa', { id: fid, info: 'DJ e banda', link: 'javascript:alert(1)' }, T)).code, 400);
       assert.strictEqual((await jr(port, 'POST', '/v1/dono/festa', { id: fid, info: 'DJ e banda', link: 'https://sympla.com.br/neon' }, T)).code, 204);
       fo = (await jr(port, 'GET', '/v1/places?lat=-10.91&lng=-37.07&r=1')).j.find((x) => x.id === fid); assert.deepStrictEqual([fo.ev.info, fo.ev.link], ['DJ e banda', 'https://sympla.com.br/neon']);
+      const br = (await jr(port, 'GET', '/v1/places?lat=-23.55&lng=-46.63&f=1')).j; assert.ok(br.some((x) => x.id === fid && x.ev) && br.every((x) => x.ev));   // festa aparece no Brasil todo, longe de qualquer raio
       const bas = await jr(port, 'POST', '/v1/dono/local', { n: 'Baile Simples', lat: -10.92, lng: -37.07, contato: '(79) 99999-0000', from, until: from + 2 * 86400_000, plano: 'festa' }, T);
       assert.strictEqual(bas.code, 400); }
     // cupom de 100% de desconto: só o dono do app cria; o dono do lugar resgata uma vez

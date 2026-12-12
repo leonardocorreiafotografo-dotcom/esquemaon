@@ -160,7 +160,7 @@
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <div id="mapWrap" class="hide">
       <canvas id="map"></canvas>
-      <div class="mbtns"><button id="zin" aria-label="Aproximar">＋</button><button id="zout" aria-label="Afastar">－</button><button id="zme" aria-label="Voltar para mim">◎</button><button id="zfesta" aria-label="Festas perto">🎉</button></div>
+      <div class="mbtns"><button id="zin" aria-label="Aproximar">＋</button><button id="zout" aria-label="Afastar">－</button><button id="zme" aria-label="Voltar para mim">◎</button><button id="zfesta" aria-label="Festas no Brasil">🎉</button></div>
       <div class="mcount" id="mcount"></div>
       <button class="simbtn" id="simBtn">▶ simular</button>
     </div>
@@ -1838,13 +1838,13 @@ async function vouFesta(p) {
 const evShort = (ev) => { const d = new Date(ev.from), now = new Date(); if (Date.now() >= ev.from && Date.now() <= ev.until) return 'agora'; const dia = d.toDateString() === now.toDateString() ? 'hoje' : d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''); return dia + ' ' + d.getHours() + 'h' + (d.getMinutes() ? String(d.getMinutes()).padStart(2, '0') : ''); };
 const evLong = (ev) => { const o = { weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }; return new Date(ev.from).toLocaleString('pt-BR', o) + ' até ' + new Date(ev.until).toLocaleString('pt-BR', o); };
 const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
-/** Festas perto (até 30 km), da mais próxima no tempo: um toque leva até ela no mapa. */
+/** Festas do Brasil todo, da mais próxima no tempo: um toque leva até ela no mapa. */
 async function festasList() {
   let list = S.places.filter((p) => p.ev);
-  if (!S.sim && S.loc) { const r = await api('GET', `/v1/places?lat=${S.loc[0]}&lng=${S.loc[1]}&r=30`); if (r && r.ok) list = (await r.json()).filter((o) => o.ev && o.ev.from && o.k !== 'a').map((o) => ({ id: o.id, k: o.k, name: o.n || 'Festa', lat: o.lat, lng: o.lng, lvl: o.lvl || 0, inn: o.in || 0, go: o.go || 0, cred: !!o.cred, col: /^#[0-9a-f]{6}$/i.test(o.col || '') ? o.col : '', lg: o.lg ? 1 : 0, r: o.r || 10, t: o.t || 0, ev: evClean(o.ev), vao: o.vao || 0, hl: o.hl ? 1 : 0, ls: o.ls ? 1 : 0 })); }
+  if (!S.sim && S.loc) { const r = await api('GET', `/v1/places?lat=${S.loc[0]}&lng=${S.loc[1]}&f=1`); if (r && r.ok) list = (await r.json()).filter((o) => o.ev && o.ev.from && o.k !== 'a').map((o) => ({ id: o.id, k: o.k, name: o.n || 'Festa', lat: o.lat, lng: o.lng, lvl: o.lvl || 0, inn: o.in || 0, go: o.go || 0, cred: !!o.cred, col: /^#[0-9a-f]{6}$/i.test(o.col || '') ? o.col : '', lg: o.lg ? 1 : 0, r: o.r || 10, t: o.t || 0, ev: evClean(o.ev), vao: o.vao || 0, hl: o.hl ? 1 : 0, ls: o.ls ? 1 : 0 })); }
   list = list.filter((p) => p.ev.until > Date.now()).sort((a, b) => (b.hl - a.hl) || (a.ev.from - b.ev.from)); S.festas = list;
   S.sheetFor = null; S.sheetMatch = false; $('#sheetIn').className = 'in';
-  $('#sheetIn').innerHTML = `<h2>🎉 Festas perto</h2><p class="sub">${list.length ? 'Toque para ver no mapa e os detalhes' : 'Nenhuma festa marcada por perto agora.'}</p>` + list.map((q, i) => `<div class="person" data-fi="${i}" style="${q.hl ? `border:1px solid ${placeColor(q)};box-shadow:0 0 16px ${placeColor(q)}55` : ''}"><div class="info"><b>${q.hl ? '★ ' : ''}${esc(q.name)}</b><div class="meta">${esc(evShort(q.ev))}${S.loc ? ' · a ' + fmtD(meters(S.loc, [q.lat, q.lng])) : ''}${q.vao ? ' · ' + q.vao + ' vão' : ''}${q.ev.link ? ' · 🎟️ ingresso' : ''}</div></div></div>`).join('') + '<button class="btn ghost" id="close">Fechar</button>';
+  $('#sheetIn').innerHTML = `<h2>🎉 Festas no Brasil</h2><p class="sub">${list.length ? 'Toque para ver no mapa e os detalhes' : 'Nenhuma festa marcada ainda.'}</p>` + list.map((q, i) => `<div class="person" data-fi="${i}" style="${q.hl ? `border:1px solid ${placeColor(q)};box-shadow:0 0 16px ${placeColor(q)}55` : ''}"><div class="info"><b>${q.hl ? '★ ' : ''}${esc(q.name)}</b><div class="meta">${esc(evShort(q.ev))}${S.loc ? ' · a ' + fmtD(meters(S.loc, [q.lat, q.lng])) : ''}${q.vao ? ' · ' + q.vao + ' vão' : ''}${q.ev.link ? ' · 🎟️ ingresso' : ''}</div></div></div>`).join('') + '<button class="btn ghost" id="close">Fechar</button>';
   $('#sheet').classList.add('open'); $('#close').onclick = closeSheet;
   document.querySelectorAll('[data-fi]').forEach((b) => b.onclick = () => showOnMap(list[+b.dataset.fi]));
 }
