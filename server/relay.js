@@ -85,7 +85,7 @@ const grupos = createGrupos({ friends: contatos, blocked: (a, b) => contatos.blo
 const radar = createRadar({ rel: esquema, grupos, bloq: contatos, goingOf: (p) => places.going(p) });
 const apres = createApresenta({ esquema, radar, grupos, rude, notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')) });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
-const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'face.js': 'text/javascript; charset=utf-8', 'facefinder.bin': 'application/octet-stream', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
+const STATIC = { 'index.html': 'text/html; charset=utf-8', 'convite.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'face.js': 'text/javascript; charset=utf-8', 'facefinder.bin': 'application/octet-stream', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
 const PLACE_ID = /^[0-9a-f]{12}$/;
 
 // ------------------------------------------------------------------ mapa de fundo (marca d'água): ruas do OpenStreetMap (TILE_URL troca a fonte)
@@ -292,7 +292,7 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'GET' && (u.pathname === '/app' || u.pathname.startsWith('/app/'))) {
     if (u.pathname === '/app') { res.writeHead(301, { location: '/app/' }); return res.end(); }
-    const name = u.pathname.slice(5) || 'index.html';
+    const name = u.pathname === '/app/convite' ? 'convite.html' : (u.pathname.slice(5) || 'index.html');   // /app/convite: página para divulgar
     if (!Object.prototype.hasOwnProperty.call(STATIC, name)) return bad(res, 404, 'nao');
     fs.readFile(path.join(PWA_DIR, name), (err, buf) => {
       if (err) return bad(res, 404, 'nao');

@@ -60,6 +60,12 @@ convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido 
   grupo passa para o membro mais antigo; se não sobra ninguém, o grupo acaba.
 - Até 3 grupos por criador, 30 membros. Tudo em memória; some 12 h depois do horário.
 
+## Links para divulgar e convidar
+
+- **Divulgação:** `https://srv2189090.hstgr.cloud/app/convite` (página de apresentação, com prévia no WhatsApp; o botão abre o app).
+- **Convidar para o app:** Eu › 📣 Convidar para o EsquemaOn (WhatsApp ou copiar o link). É um link geral, sem nada pessoal.
+- Convites de grupo (`#grupo=`), de amigo(a) (`#amigo=`) e de casal (`#casal=`) continuam pessoais e passam pela página sem se perder.
+
 ## Faixas de idade
 
 Você informa a idade exata; ela fica só no servidor e **nunca sai**. Os outros veem só a faixa:

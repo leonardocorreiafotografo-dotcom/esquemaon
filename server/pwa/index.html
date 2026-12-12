@@ -448,6 +448,14 @@ async function checkFriendInvite() {
     toast('Agora vocês são amigos(as) 👥'); S.tab = 'grp'; selTab(); S.frj = ''; await loadFriends(); render();
   };
 }
+/** Convidar alguém para o app (link geral, sem nada pessoal): WhatsApp ou copiar. */
+const APP_LINK = () => location.origin + '/app/convite';
+async function shareApp() {
+  const url = APP_LINK(); const text = 'Conhece o EsquemaOn? Veja onde tem festa boa e ache seu par pra noite ou pra vida. Abre no navegador, sem baixar (só 18+): ' + url;
+  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn', text, url }); return; } } catch (_) { return; }
+  location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+}
+async function copyApp() { const url = APP_LINK(); try { await navigator.clipboard.writeText(url); toast('Link copiado: ' + url); } catch (_) { prompt('Copie o link:', url); } }
 /** Quem eu bloqueei apareceu por perto: aviso uma vez por pessoa, e ela fica em cinza no mapa. */
 function bkWarn(l) { S.bks = l; const novos = l.filter((o) => !S.bseen.has(o.id)); if (!novos.length) return; novos.forEach((o) => S.bseen.add(o.id)); vibrate([60, 40, 60]); toast('🚫 ' + (novos.length > 1 ? 'Pessoas que você bloqueou estão' : 'Uma pessoa que você bloqueou está') + ' por perto. Aparece em cinza no mapa.'); }
 /** Foto em preto e branco, clara (não chama atenção): quem foi bloqueado. */
@@ -1548,6 +1556,7 @@ function renderApp(v) {
     <div class="card"><b>Fotos de corpo inteiro</b><div class="mini">Opcional. Só pela câmera; aparecem no seu perfil para quem combina com você.</div>${bodySlots()}</div>
     <div class="card"><b>Como estou agora</b><div class="mini">${open() ? '💜 Aberto(a) a conhecer' : '👻 Invisível (um ponto sem nome)'}${S.inPlace ? ' · dentro de ' + esc(S.inPlace.name) : ''}</div><button class="btn ghost" id="chg">Mudar</button><button class="btn ghost" id="newPhoto">Tirar outra foto</button><button class="btn ghost" id="editCad">Mudar cadastro</button></div>
     ${inst ? '' : `<div class="card"><b>Deixe na tela de início</b><div class="mini">${ios ? 'No Safari: toque em Compartilhar (□↑) › Adicionar à Tela de Início. Assim você recebe os avisos e não perde seu cadastro.' : 'Toque no menu do navegador (⋮) › Adicionar à tela inicial. Abre direto, como um app.'}</div>${S.installEvt ? '<button class="btn" id="install">Adicionar agora</button>' : ''}</div>`}
+    <div class="card"><b>📣 Convidar para o EsquemaOn</b><div class="mini">Mande o link para amigos e conhecidos. Abre no navegador, sem baixar nada, só para maiores de 18 anos.</div><div class="row"><button class="btn" id="appShare">Enviar no WhatsApp</button><button class="btn ghost" id="appCopy">Copiar link</button></div></div>
     <div class="card"><b>🚫 Bloqueados</b><div class="mini">Quem você bloqueou não vê você e você não vê a pessoa, em nenhuma noite. Só você desbloqueia.</div><button class="btn ghost" id="blList">Ver bloqueados</button></div>
     <div class="card"><b>Segurança</b><div class="mini">Ninguém vê sua distância exata antes do esquema · bloquear e denunciar em 1 toque · interesse é em segredo · tudo da noite some em 12 h.</div></div>
     <button class="btn ghost" id="leave">Sair do radar agora</button>`;
@@ -1829,6 +1838,7 @@ function bind() {
   const np = $('#newPhoto'); if (np) np.onclick = () => { S.tonight.photo = ''; S.tonight.fv = 0; S.step = 'photo'; render(); openCam(); };
   const iv = $('#invite'); if (iv) iv.onclick = shareInvite;
   const bl = $('#blList'); if (bl) bl.onclick = openBlockList;
+  const as = $('#appShare'); if (as) as.onclick = shareApp; const ac = $('#appCopy'); if (ac) ac.onclick = copyApp;
   const lv = $('#leave'); if (lv) lv.onclick = async () => { await api('POST', '/v1/radar/off'); S.tonight.signal = 'i'; store.set('tonight', S.tonight); S.people.clear(); objs.clear(); toast('Você saiu do radar.'); render(); };
   const ins = $('#install'); if (ins) ins.onclick = async () => { const e = S.installEvt; S.installEvt = null; if (e) { e.prompt(); await e.userChoice; } render(); };
   document.querySelectorAll('#view [data-hide]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const p = S.people.get(b.dataset.hide); doHide(b.dataset.hide, (p ? nameOf(p) : 'Pessoa') + ' foi ocultada. Vocês não se veem mais hoje.'); });
