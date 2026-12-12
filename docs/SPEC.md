@@ -128,6 +128,13 @@ celular (as amigas "chegam" sozinhas) e há uma Esquematizadora fictícia no map
 - **Reivindicar este local**: botão na ficha de cada local sem dono e no radar de locais. **Não exige estar perto**: o que libera o resto é o pagamento do plano. Abre o painel já buscando o local (`#claim=<id>&n=<nome>`). A conferência final continua sendo do dono do app.
 - **Edição só depois do pagamento**: nome e posição só podem ser corrigidos com o plano ativo (ou na tolerância de 3 dias). Antes do pagamento ou com o plano vencido, `/v1/dono/editar` responde 402 e o painel mostra o aviso e trava o campo e o botão. Cadastrar o local e reivindicar continuam livres.
 
+### Cupom de 100% de desconto (uso único)
+
+- O **dono do app** gera cupons no painel de administração (`/v1/admin`, cartão "Cupons"): plano fixo ou qualquer plano mensal, dias de uso (1 a 366), nota (para quem) e, se quiser, validade do código. O código tem o formato `EO-XXXXXXXX` (sem letras que se confundem), vale **uma vez só** e pode ser cancelado enquanto não for usado. A lista mostra quem usou e em qual local.
+- O **dono do lugar** digita o código no painel (`/v1/dono`, "🎟️ Tenho um cupom"): em local **já aprovado** o plano vale na hora e libera a edição, a marca e o QR; em **pedido de reivindicação ou local novo** (ainda pendente) o cupom fica reservado e o plano vale **assim que o dono do app aprovar**. Só o dono do lugar resgata (gerente não).
+- Cupom de plano de festa só vale em local com a festa (data) cadastrada. Cupom sem plano fixo usa o plano escolhido pelo dono (ou o Presença). Resgatar com plano ativo soma dias.
+- 5 códigos errados seguidos bloqueiam novas tentativas daquela conta por 10 minutos.
+
 ## Esquematizar: apresentar um amigo(a) (versão por link)
 
 Quem entra no sistema só para fazer esquema para outra pessoa (pode ser casado(a) ou namorando) escolhe **Esquematizar**

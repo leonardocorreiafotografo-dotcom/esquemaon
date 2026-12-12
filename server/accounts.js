@@ -30,6 +30,7 @@ const PLANS = [
   { id: 'festa_longa', n: 'Festa de vários dias', preco: 199, per: 'festa', raios: [20, 30, 40, 50], unica: true, dur: 7 * DAY, antes: DAY, itens: ['Festa de até 7 dias seguidos', 'Aparece no mapa 1 dia antes e some no dia seguinte ao fim', 'Raio de 20 a 50 m, cor e logo', 'Detalhes e link de compra do ingresso', 'Contagem de quem vai pelo app', 'Kit de divulgação (cartaz e stories com QR)'], marca: true },
   { id: 'festa_destaque', n: 'Festa destaque', preco: 349, per: 'festa', raios: [20, 30, 40, 50], unica: true, dur: 7 * DAY, antes: 15 * DAY, itens: ['Festa de 1 a 7 dias', 'Aparece no mapa até 15 dias antes', 'Logo sólida no centro do círculo', 'Contorno irradiando no mapa', 'Detalhes e link de compra do ingresso', 'Contagem de quem vai pelo app', 'Kit de divulgação (cartaz e stories com QR)'], marca: true, brilho: true, logoSolida: true },
 ];
+const DEFAULT_PLAN = 'presenca';
 const BASE_R = 10;                      // lugar sem plano: 10 m de raio
 const MAX_EV_MS = 7 * DAY, AHEAD_MS = 180 * DAY;
 const plan = (id) => PLANS.find((p) => p.id === id);
@@ -43,6 +44,7 @@ function createAccounts(opts = {}) {
   const subs = new Map();       // placeId -> { plan, until, want }
   const brand = new Map();      // placeId -> { col, logo (data URL), mime, ok, rad }
   const claims = [];            // { cid, uid, id, n, contact, at, st }
+  const coupons = new Map();    // código -> { code, plan, days, note, at, exp, used: { uid, id, at } | null, pend }  cupom de uso único, 100% de desconto
   const fails = new Map();      // login -> { n, until }
   let dirty = false;
 
@@ -58,11 +60,12 @@ function createAccounts(opts = {}) {
       for (const [k, v] of Object.entries(j.subs || {})) subs.set(k, v);
       for (const [k, v] of Object.entries(j.brand || {})) brand.set(k, v);
       for (const c of j.claims || []) claims.push(c);
+      for (const c of j.coupons || []) coupons.set(c.code, c);
     } catch (_) { }
   }
   function save() {
     if (!file || !dirty) return; dirty = false;
-    const data = { users: [...users.values()], sess: Object.fromEntries(sess), subs: Object.fromEntries(subs), brand: Object.fromEntries(brand), claims };
+    const data = { users: [...users.values()], sess: Object.fromEntries(sess), subs: Object.fromEntries(subs), brand: Object.fromEntries(brand), claims, coupons: [...coupons.values()] };
     try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(data), { mode: 0o600 }); fs.renameSync(file + '.tmp', file); }
     catch (e) { console.error('contas: não gravei', e.message); }
   }
@@ -155,6 +158,8 @@ function createAccounts(opts = {}) {
     const c = claims.find((x) => x.cid === cid && x.st === 'novo'); if (!c) return null;
     const pl = places.get(c.id); if (!pl) return null;
     pl.acct = c.uid; pl.k = 'v'; pl.fx = true; pl.at = now(); c.st = 'aprovado'; dirty = true; places.touch();
+    const cp = [...coupons.values()].find((x) => x.used && x.pend === pl.id);   // cupom resgatado antes da aprovação: o plano já vale
+    if (cp) { markPaid(pl.id, cp.plan || (subs.get(pl.id) || {}).want || DEFAULT_PLAN, cp.days); cp.pend = null; }
     return { id: pl.id };
   }
   function rejectClaim(cid) { const c = claims.find((x) => x.cid === cid && x.st === 'novo'); if (!c) return false; c.st = 'recusado'; dirty = true; return true; }
@@ -191,6 +196,33 @@ function createAccounts(opts = {}) {
     }
     const base = s.until && s.until > now() && s.plan === p.id ? s.until : now();
     s.plan = p.id; s.until = base + Math.max(1, Math.min(366, days)) * DAY; s.want = null; subs.set(id, s); dirty = true; return true;
+  }
+
+  // ------------------------------------------------------------------ cupom (100% de desconto, uso único)
+  const COUPON_ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';        // sem letras que se confundem (0/O, 1/I/L)
+  /** O dono do app cria um cupom: plano fixo (ou qualquer), dias de uso, validade do código e uma nota. Devolve o código. */
+  function newCoupon({ plan: pid, days, note, validDays } = {}) {
+    if (pid && !plan(pid)) return { code: 400 };
+    const d = Math.max(1, Math.min(366, parseInt(days, 10) || 30)); const v = parseInt(validDays, 10) > 0 ? Math.min(366, parseInt(validDays, 10)) : 0;
+    let code; do { code = 'EO-' + Array.from({ length: 8 }, () => COUPON_ALPHA[crypto.randomInt(COUPON_ALPHA.length)]).join(''); } while (coupons.has(code));
+    coupons.set(code, { code, plan: pid || null, days: d, note: String(note || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, 60), at: now(), exp: v ? now() + v * DAY : 0, used: null, pend: null }); dirty = true;
+    return { code: 200, cupom: code };
+  }
+  function cancelCoupon(code) { const c = coupons.get(String(code || '').toUpperCase()); if (!c || c.used) return false; coupons.delete(c.code); dirty = true; return true; }
+  /** O dono do lugar resgata um cupom: o plano vale na hora (lugar já aprovado) ou assim que o pedido for aprovado. 204; 400 festa; 403; 404 código; 409 usado; 410 vencido; 429 tentativas. */
+  function redeem(u, id, raw) {
+    if (u.role !== 'dono') return 403;
+    const k = 'c:' + u.id; const f = fails.get(k); if (f && f.until > now()) return 429;
+    const code = String(raw || '').toUpperCase().replace(/[\s-]/g, ''); const c = [...coupons.values()].find((x) => x.code.replace(/-/g, '') === code);
+    if (!c) { const n = (f && !(f.until && f.until <= now()) ? f.n : 0) + 1; fails.set(k, { n, until: n >= 5 ? now() + 10 * 60_000 : 0 }); return 404; }
+    if (c.used) return 409; if (c.exp && c.exp < now()) return 410;
+    const mine = canEdit(u, id), pend = !mine && claims.some((x) => x.uid === u.id && x.id === id && x.st === 'novo');
+    if (!mine && !pend) return 403;
+    const pid = c.plan || (subs.get(id) || {}).want || DEFAULT_PLAN; const p = plan(pid);
+    if (mine) { if (p.unica && !(places.get(id) || {}).ev) return 400; if (!markPaid(id, pid, c.days)) return 400; }
+    else if (p.unica && !(places.get(id) || {}).ev) return 400;      // festa: precisa do período cadastrado
+    c.used = { uid: u.id, id, at: now() }; c.pend = pend ? id : null; fails.delete(k); dirty = true;
+    return 204;
   }
 
   // ------------------------------------------------------------------ tamanho e faixa do lugar
@@ -299,6 +331,8 @@ function createAccounts(opts = {}) {
   function adminView() {
     const email = (uid) => (users.get(uid) || {}).email || '?';
     return {
+      planos: PLANS.map((p) => ({ id: p.id, n: p.n, unica: !!p.unica })),
+      cupons: [...coupons.values()].slice(-100).reverse().map((c) => ({ code: c.code, plan: c.plan, days: c.days, note: c.note, exp: c.exp, used: c.used ? { id: c.used.id, n: (places.get(c.used.id) || {}).n, at: c.used.at, user: (users.get(c.used.uid) || {}).user, espera: !!c.pend } : null })),
       claims: claims.slice(-100).reverse().map((c) => ({ ...c, email: email(c.uid), user: (users.get(c.uid) || {}).user })),
       pagar: [...subs.entries()].filter(([, s]) => s.want).map(([id, s]) => ({ id, n: (places.get(id) || {}).n, want: s.want, user: (users.get([...places.all()].find((p) => p.id === id)?.acct) || {}).user })),
       logos: [...brand.entries()].filter(([, b]) => b.logo && !b.ok).map(([id, b]) => ({ id, n: (places.get(id) || {}).n, mime: b.mime, img: `data:${b.mime};base64,${b.logo}` })),
@@ -308,7 +342,7 @@ function createAccounts(opts = {}) {
 
   function tick() { const t = now(); for (const [k, v] of sess) if (v.exp < t) { sess.delete(k); dirty = true; } for (const [k, v] of fails) if (v.until && v.until < t) fails.delete(k); save(); }
 
-  return { radiusOf, tierOf, visible, evOpen, looks, setEventInfo, cleanEvInfo, setRad, register, login, userOf, logout, claimPlace, addPlace, approveClaim, rejectClaim, edit, canEdit, placeIds, sub, planOf, choosePlan, markPaid, setBrand, approveLogo, brandOf, logo, addStaff, staff, removeStaff, overview, search, adminView, tick, save, PLANS };
+  return { newCoupon, cancelCoupon, redeem, radiusOf, tierOf, visible, evOpen, looks, setEventInfo, cleanEvInfo, setRad, register, login, userOf, logout, claimPlace, addPlace, approveClaim, rejectClaim, edit, canEdit, placeIds, sub, planOf, choosePlan, markPaid, setBrand, approveLogo, brandOf, logo, addStaff, staff, removeStaff, overview, search, adminView, tick, save, PLANS };
 }
 
 module.exports = { createAccounts, PLANS };
