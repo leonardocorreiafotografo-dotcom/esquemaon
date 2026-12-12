@@ -41,6 +41,13 @@
   .sig.sel{border-color:var(--on)} .sig b{display:block;font-size:16px} .sig small{color:var(--t2)} .sig .ic{font-size:26px;line-height:1}
   .cam{width:220px;height:220px;border-radius:50%;margin:12px auto;overflow:hidden;background:var(--card);border:3px solid var(--on);display:flex;align-items:center;justify-content:center;font-size:60px}
   .cam video,.cam img{width:100%;height:100%;object-fit:cover} .cam video{transform:scaleX(-1)}
+  .cam.wait{border-color:var(--amber)} .cam.ok{border-color:var(--on);box-shadow:0 0 18px rgba(0,230,118,.5)}
+  .fst{text-align:center;font-size:14px;color:var(--t2);min-height:20px;margin:-4px 0 6px} .fst.ok{color:var(--on);font-weight:700}
+  .bodies{display:flex;gap:12px;margin:6px 0;justify-content:center} .bslot{flex:0 0 112px;aspect-ratio:2/3;border:2px dashed var(--line);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--t2);font-size:13px;cursor:pointer;overflow:hidden;position:relative;background:var(--card)}
+  .bslot img{width:100%;height:100%;object-fit:cover} .bslot .rm{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border:0;border-radius:50%;width:26px;height:26px;font-size:14px;cursor:pointer}
+  .bcam{position:fixed;inset:0;z-index:28;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
+  .bcam video{width:min(92vw,420px);aspect-ratio:2/3;object-fit:cover;border-radius:16px;background:#111} .bcam .cd{position:absolute;font-size:96px;font-weight:800;color:#fff;text-shadow:0 0 20px #000}
+  .bcam .row{width:min(92vw,420px)} .bstrip{display:flex;gap:8px;justify-content:center;margin:4px 0 10px} .bstrip img{width:30%;max-width:120px;aspect-ratio:2/3;object-fit:cover;border-radius:12px;cursor:pointer;background:var(--card)}
   .tip{background:var(--card);border:1px dashed var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;color:#e6e6ee;font-size:14px}
   .warn{background:#2a1416;border:1px solid #5a2328;color:#ffd4d7;border-radius:14px;padding:10px 12px;margin:6px 0;font-size:14px}
   .warn.soft{background:var(--card);border-color:var(--line);color:var(--t2)}
@@ -135,6 +142,7 @@
 <div class="sheet" id="sheet"><div class="in" id="sheetIn"></div></div>
 <div class="toast" id="toast"></div>
 
+<script src="face.js?v=1"></script>
 <script>
 'use strict';
 /*
@@ -179,7 +187,7 @@ const tonight = store.get('tonight', null);
 if (tonight && tonight.signal === 'w') tonight.signal = 'i';               // "só com amigos" virou "invisível"
 
 const S = {
-  step: !prof || invite ? 'cad' : !tonight || !tonight.photo ? 'photo' : !tonight.signal ? 'signal' : 'app',
+  step: !prof || invite ? 'cad' : !tonight || !tonight.photo || !tonight.fv ? 'photo' : !tonight.signal ? 'signal' : 'app',
   prof: Object.assign({ nick: '', age: '', who: invite ? 'c' : '', tp: [], sk: [], cr: [], g: '', rl: [], cs: '' }, prof || {}),
   tonight: tonight || { photo: '', rc: '', signal: '' },
   tab: 'here', mode: store.get('mode', 'map'),
@@ -229,7 +237,9 @@ function purge() {
 const curEsq = () => [...S.matches].find((id) => !S.done.has(id)) || null;
 /** Meu interesse esperando resposta: um por vez. */
 const curInt = () => [...S.likes].find((id) => !S.matches.has(id) && (S.until.get(id) || 0) > Date.now()) || null;
-const nickOf = (id) => { const p = S.people.get(id); return p ? p.nick : 'essa pessoa'; };
+/** Nome só depois do esquema; antes, quem é e a idade ("Mulher, 27", "Casal"). */
+const nameOf = (p) => (!p ? 'essa pessoa' : p.nick ? p.nick : p.w === 'c' ? 'Casal' : (WHO[p.w] || 'Pessoa') + (p.a ? ', ' + p.a : ''));
+const nickOf = (id) => { const p = S.people.get(id); return p ? nameOf(p) : 'essa pessoa'; };
 /** Deu esquema: o interesse que esperava resposta acaba (o servidor faz o mesmo). */
 function dropPending(keep) {
   const gone = (x) => { S.people.delete(x); const o = objs.get(x); if (o) o.gone = true; if (S.sim) { const q = S.sim.ppl.find((y) => y.id === x); if (q) q.hidden = true; } };
@@ -259,7 +269,7 @@ async function doLike(id) {
   if (r && r.ok) {
     const o = await r.json(); S.likes.add(id); if (o.s) S.until.set(id, Date.now() + o.s * 1000);
     if (o.match) { S.matches.add(id); S.inc.delete(id); S.until.delete(id); dropPending(id); if (!S.chat.has(id)) S.chat.set(id, []); showMatch(id); render(); return; }
-    toast(o.par === false ? 'Interesse marcado. Falta seu par marcar também: o do casal só vale com o sim dos dois.' : 'Avisamos ' + (p ? p.nick : 'a pessoa') + '. Prazo para responder: ' + Math.round((o.s || 600) / 60) + ' min.');
+    toast(o.par === false ? 'Interesse marcado. Falta seu par marcar também: o do casal só vale com o sim dos dois.' : 'Avisamos ' + (p ? nameOf(p) : 'a pessoa') + '. Prazo para responder: ' + Math.round((o.s || 600) / 60) + ' min.');
   } else if (r && r.status === 423) { const o = await r.json().catch(() => ({})); toast(busyMsg(o.busy, o.id)); }
   else if (r && r.status === 429) toast('Você já marcou muita gente hoje. Dê uma chance para quem você marcou.');
   else if (r && r.status === 400) toast(S.prof.who === 'c' && S.cp !== 2 ? 'Seu par ainda não entrou: o casal só aparece com os dois.' : 'Não dá mais: essa pessoa saiu do alcance.');
@@ -395,7 +405,7 @@ function listen() {
     let o; try { o = JSON.parse(decodeURIComponent(escape(atob(ev.data)))); } catch (_) { return; }
     if (!o || typeof o.k !== 'string' || !/^[0-9a-f]{8}$/.test(o.id || '')) return;
     if (S.sim) { if (o.k === 'esq' || o.k === 'int') { vibrate([80, 60, 160]); toast(o.k === 'esq' ? 'Deu esquema DE VERDADE! Saia da simulação para ver.' : 'Alguém quer te conhecer DE VERDADE! Saia da simulação para ver.'); } return; }
-    const p = S.people.get(o.id); const nick = p ? p.nick : 'Seu esquema';
+    const p = S.people.get(o.id); const nick = p ? nameOf(p) : 'Seu esquema';
     if (o.k === 'int') { S.inc.set(o.id, Date.now() + (o.s || 600) * 1000); if (S.tab !== 'esq') S.unread++; heartFly(); render(); }   // só o coração sobe do ícone de Interesses
     if (o.k === 'xint') { S.inc.delete(o.id); render(); }
     if (o.k === 'esq') { S.matches.add(o.id); S.likes.add(o.id); S.inc.delete(o.id); S.until.delete(o.id); dropPending(o.id); if (!S.chat.has(o.id)) S.chat.set(o.id, []); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(o.id); render(); }
@@ -424,20 +434,68 @@ async function loadMine() {
 let stream = null;
 async function openCam() {
   try {
+    stopCam();
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 }, height: { ideal: 720 } }, audio: false });
-    const v = $('#vid'); if (!v) return stopCam(); v.srcObject = stream; await v.play(); $('#snap').disabled = false; $('#openCam').classList.add('hide');
+    const v = $('#vid'); if (!v) return stopCam(); v.srcObject = stream; await v.play(); const oc = $('#openCam'); if (oc) oc.classList.add('hide');
+    faceSay('Carregando a verificação do rosto…', 'wait');
+    if (!(await Face.load())) { faceSay('Não consegui carregar a verificação do rosto. Confira a internet e abra a câmera de novo.', ''); return; }
+    fl = { seen: [], ok: false, last: 0 }; clearTimeout(faceLoop.h); faceLoop();
   } catch (_) { toast('Não consegui abrir a câmera. Permita a câmera para este site nas configurações do navegador.'); }
 }
-function stopCam() { if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
+function stopCam() { clearTimeout(faceLoop.h); if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
+// Rosto real, ao vivo: o rosto aparece perto da câmera e se mexe (vira para os lados). Foto parada não passa.
+let fl = null;
+function faceSay(t, cls) { const e = $('#fst'); if (e && e.textContent !== t) { e.textContent = t; e.className = 'fst' + (cls === 'ok' ? ' ok' : ''); } const c = $('.cam'); if (c) { c.classList.toggle('ok', cls === 'ok'); c.classList.toggle('wait', cls === 'wait'); } }
+function faceLoop() {
+  const v = $('#vid'); if (!v || !stream || !fl) return;
+  const f = Face.find(v, v.videoWidth, v.videoHeight, true); const t = Date.now();
+  fl.seen.push(f ? { t, x: f.x, s: f.s } : { t }); fl.seen = fl.seen.filter((e) => t - e.t < 4000);
+  const big = f && f.s >= 0.22; if (big) fl.last = t;
+  const fs = fl.seen.filter((e) => e.x != null && e.s >= 0.22);
+  if (!fl.ok && fs.length >= 8) { const xs = fs.map((e) => e.x); if (Math.max(...xs) - Math.min(...xs) >= 0.08) { fl.ok = true; vibrate(40); } }
+  const now = big && t - fl.last < 700;
+  if (fl.ok) faceSay(now ? '✓ Rosto real verificado. Pode tirar a foto.' : 'Volte o rosto para o centro da câmera.', now ? 'ok' : 'wait');
+  else faceSay(!f ? 'Coloque seu rosto no círculo, com luz no rosto.' : !big ? 'Chegue mais perto da câmera.' : 'Agora vire o rosto devagar para um lado e para o outro.', 'wait');
+  const sn = $('#snap'); if (sn) sn.disabled = !(fl.ok && now);
+  faceLoop.h = setTimeout(faceLoop, 120);
+}
 function snap() {
-  const v = $('#vid'); const s = Math.min(v.videoWidth, v.videoHeight); if (!s) return;
+  const v = $('#vid'); const s = Math.min(v.videoWidth, v.videoHeight); if (!s || !fl || !fl.ok) return;
   const c = document.createElement('canvas'); c.width = c.height = 240; const g = c.getContext('2d');
   g.translate(240, 0); g.scale(-1, 1);
   g.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, 240, 240);
+  const f = Face.find(c, 240, 240, false);
+  if (!f || f.s < 0.25) { toast('Não achei seu rosto na foto. Olhe para a câmera e tente de novo.'); return; }
   let qy = 0.8, url = c.toDataURL('image/jpeg', qy);
   while (url.length > 15500 && qy > 0.3) { qy -= 0.1; url = c.toDataURL('image/jpeg', qy); }
-  S.tonight.photo = url; stopCam(); render();
+  S.tonight.photo = url; S.tonight.fv = 1; stopCam(); render();
 }
+// Fotos de corpo inteiro (opcionais): só pela câmera, com contagem de 3 s para dar tempo de se afastar
+async function bodyCam(i) {
+  stopCam(); let facing = 'user', bs = null;
+  const d = document.createElement('div'); d.className = 'bcam';
+  d.innerHTML = '<video playsinline muted></video><div class="cd hide"></div><div class="mini" style="color:#ccc;text-align:center">Corpo inteiro, de pé. Só pela câmera, na hora.</div><div class="row"><button class="btn ghost" id="bFlip">🔄 Virar</button><button class="btn" id="bShot">Tirar em 3 s</button></div><button class="btn ghost" id="bClose" style="width:min(92vw,420px)">Cancelar</button>';
+  document.body.appendChild(d); const v = d.querySelector('video');
+  const start = async () => { if (bs) bs.getTracks().forEach((t) => t.stop()); try { bs = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 960 }, height: { ideal: 1280 } }, audio: false }); v.srcObject = bs; v.style.transform = facing === 'user' ? 'scaleX(-1)' : ''; await v.play(); } catch (_) { toast('Não consegui abrir a câmera.'); close(); } };
+  const close = () => { if (bs) bs.getTracks().forEach((t) => t.stop()); d.remove(); render(); if ($('#vid')) openCam(); };
+  d.querySelector('#bFlip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; start(); };
+  d.querySelector('#bClose').onclick = close;
+  d.querySelector('#bShot').onclick = () => {
+    const cd = d.querySelector('.cd'); let n = 3; cd.classList.remove('hide'); cd.textContent = n;
+    const tk = setInterval(() => {
+      n--; if (n > 0) { cd.textContent = n; return; } clearInterval(tk); cd.classList.add('hide');
+      const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return; const cw = Math.min(vw, vh * 2 / 3), ch = cw * 3 / 2;
+      const c = document.createElement('canvas'); c.width = 240; c.height = 360; const g = c.getContext('2d');
+      if (facing === 'user') { g.translate(240, 0); g.scale(-1, 1); }
+      g.drawImage(v, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, 240, 360);
+      let qy = 0.8, url = c.toDataURL('image/jpeg', qy); while (url.length > 29000 && qy > 0.3) { qy -= 0.1; url = c.toDataURL('image/jpeg', qy); }
+      const b = (S.tonight.b || [null, null]).slice(); b[i] = url; S.tonight.b = b; store.set('tonight', S.tonight); sendPics(); close();
+    }, 1000);
+  };
+  start();
+}
+async function sendPics() { if (S.step !== 'app' && !started) return; const b = (S.tonight.b || []).filter(Boolean); await api('POST', '/v1/radar/pics', { b }); }
+const bodySlots = () => `<div class="bodies">${[0, 1].map((i) => { const u = (S.tonight.b || [])[i]; return `<div class="bslot" data-bs="${i}">${u ? `<img src="${esc(u)}" alt=""><button class="rm" data-brm="${i}" aria-label="Tirar">✕</button>` : '<span style="font-size:30px">🧍</span>Foto de corpo inteiro'}</div>`; }).join('')}</div>`;
 
 // ================================================================ MAPA (como no app): lugares, pessoas andando, eu
 const cv = $('#map'); const ctx = cv.getContext('2d');
@@ -472,13 +530,13 @@ function photo(im, x, y, r, ring, rw) {
 /** Metros por pixel de agora: 100 m cabem no mapa; dentro de um lugar, o lugar ocupa a tela. */
 function scale() {
   const base = (Math.min(W, H) / 2 - 28) / 100; const ip = S.inPlace;
-  const fit = ip ? Math.min((W - 70) / ip.w, (H - 130) / ip.h) / base : 1.25;
+  const fit = ip ? Math.min(W - 70, H - 130) / (2 * placeR(ip)) / base : 1.25;
   return base * Math.max(0.0016, Math.min(16, (S.zoom || 1) * fit));
 }
 /** O zoom que dá [pp] pixels por metro (o inverso de scale()). */
 function zoomFor(pp) {
   const base = (Math.min(W, H) / 2 - 28) / 100; const ip = S.inPlace;
-  const fit = ip ? Math.min((W - 70) / ip.w, (H - 130) / ip.h) / base : 1.25;
+  const fit = ip ? Math.min(W - 70, H - 130) / (2 * placeR(ip)) / base : 1.25;
   return Math.max(0.0016, Math.min(16, pp / base)) / fit;
 }
 let hits = []; let last = 0;
@@ -515,38 +573,36 @@ function frame(now) {
   let rect = null; const bub = [];
   for (const p of all) {
     if (!S.loc) break;
-    const [e, n] = offM(S.loc, [p.lat, p.lng]); const hw = p.w / 2 * pp, hh = p.h / 2 * pp; const x = X(e) - hw, y = Y(n) - hh;
-    const mine = ip && ip.id === p.id; if (mine) rect = { e, n, hw: p.w / 2, hh: p.h / 2 };
-    if (x > W + 40 || y > H + 40 || x + 2 * hw < -40 || y + 2 * hh < -40) continue;
-    if (Math.min(hw, hh) < (mine ? 45 : 9)) { bub.push({ p, x: X(e), y: Y(n), mine }); continue; }
-    const tint = mine ? '#00E676' : PUB;
-    if ((p.inn + p.go) >= 10 && !mine) { const pu = (t % 1.6) / 1.6; ctx.strokeStyle = `rgba(255,179,0,${(1 - pu) * 0.6})`; ctx.lineWidth = 2.5; rr(x - pu * 10, y - pu * 10, 2 * hw + pu * 20, 2 * hh + pu * 20, 8); ctx.stroke(); }
-    ctx.fillStyle = '#18242F'; rr(x, y, 2 * hw, 2 * hh, 7); ctx.fill();
-    ctx.fillStyle = mine ? 'rgba(0,230,118,0.09)' : 'rgba(46,204,113,0.06)'; rr(x, y, 2 * hw, 2 * hh, 7); ctx.fill();
-    ctx.strokeStyle = mine ? 'rgba(0,230,118,0.28)' : 'rgba(46,204,113,0.13)'; ctx.lineWidth = 8; rr(x - 4, y - 4, 2 * hw + 8, 2 * hh + 8, 10); ctx.stroke();
-    ctx.strokeStyle = tint; ctx.lineWidth = mine ? 3.5 : 2; rr(x, y, 2 * hw, 2 * hh, 7); ctx.stroke();
+    const [e, n] = offM(S.loc, [p.lat, p.lng]); const R = placeR(p); const rp = R * pp; const cx = X(e), cy = Y(n);
+    const mine = ip && ip.id === p.id; if (mine) rect = { e, n, r: R };
+    if (cx - rp > W + 40 || cy - rp > H + 40 || cx + rp < -40 || cy + rp < -40) continue;
+    if (rp < (mine ? 45 : 14)) { bub.push({ p, x: cx, y: cy, mine }); continue; }
+    const col = placeColor(p); const [cr, cg, cb] = rgb(col); const k = cnt(p);
+    if (k >= 10 && !mine) { const pu = (t % 1.6) / 1.6; ctx.strokeStyle = `rgba(${cr},${cg},${cb},${(1 - pu) * 0.5})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(cx, cy, rp + pu * 14, 0, 7); ctx.stroke(); }
+    ctx.fillStyle = `rgba(${cr * 0.35 | 0},${cg * 0.35 | 0},${cb * 0.35 | 0},0.45)`; ctx.beginPath(); ctx.arc(cx, cy, rp, 0, 7); ctx.fill();   // fundo escuro transparente
+    if (mine) { ctx.strokeStyle = `rgba(${cr},${cg},${cb},0.3)`; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(cx, cy, rp + 4, 0, 7); ctx.stroke(); }
+    ctx.strokeStyle = col; ctx.lineWidth = mine ? 3.5 : 2; ctx.beginPath(); ctx.arc(cx, cy, rp, 0, 7); ctx.stroke();
     if (!mine) {                                                          // gente lá dentro: bolinhas andando, nunca quem é
-      const nd = Math.min(30, p.lvl === 2 ? p.inn : p.lvl === 1 ? 5 : 0);
-      if (hw > 14 && hh > 12) for (let i = 0; i < nd; i++) {
-        const bx = x + 6 + h01(p.id + 'x' + i) * (2 * hw - 12) + Math.sin(t * 0.7 + i) * 4, by = y + 6 + h01(p.id + 'y' + i) * Math.max(4, 2 * hh - 28) + Math.cos(t * 0.6 + i * 1.7) * 3;
-        ctx.fillStyle = 'rgba(46,204,113,0.8)'; ctx.beginPath(); ctx.arc(bx, by, 2.6, 0, 7); ctx.fill();
+      const nd = Math.min(30, k);
+      if (rp > 16) for (let i = 0; i < nd; i++) {
+        const a = h01(p.id + 'a' + i) * 6.283 + Math.sin(t * 0.3 + i) * 0.2, d = Math.sqrt(h01(p.id + 'd' + i)) * (rp - 8);
+        ctx.fillStyle = `rgba(${cr},${cg},${cb},0.85)`; ctx.beginPath(); ctx.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.9, 2.6, 0, 7); ctx.fill();
       }
     }
-    if (hw > 22) {                                                        // nome no rodapé
-      const big = hw > 70; ctx.font = (big ? '700 14px' : '600 11px') + ' system-ui,sans-serif'; let nm = p.name; while (nm.length > 2 && ctx.measureText(nm).width > 2 * hw - 14) nm = nm.slice(0, -2) + '…';
-      const fh = big ? 26 : 18; ctx.fillStyle = '#243646'; rr(x + 2, y + 2 * hh - fh - 2, 2 * hw - 4, fh, 6); ctx.fill();
-      ctx.fillStyle = '#E6EDF3'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(nm, X(e), y + 2 * hh - fh / 2 - 2);
+    if (rp > 22) {                                                        // nome embaixo do círculo
+      ctx.font = '700 12px system-ui,sans-serif'; let nm = p.name; while (nm.length > 2 && ctx.measureText(nm).width > Math.max(120, 2 * rp)) nm = nm.slice(0, -2) + '…';
+      pillText(nm, cx, cy + rp + 4, col, '#0D0E12');
     }
-    if (mine) pillText('✓ VOCÊ ESTÁ AQUI', X(e), y - 30, '#00E676', '#0D0E12');
-    else if (p.lvl > 0) { ctx.font = '12px system-ui'; ctx.fillStyle = '#F4F4F6'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(p.lvl === 2 ? (p.inn + p.go) + ' pessoas' : 'Poucas pessoas', X(e), y + 2 * hh + 5); }
-    hits.push({ kind: 'place', p, x0: x, y0: y, x1: x + 2 * hw, y1: y + 2 * hh });
+    if (mine) pillText('✓ VOCÊ ESTÁ AQUI', cx, cy - rp - 28, col, '#0D0E12');
+    else if (p.lvl > 0 && rp > 22) { ctx.font = '12px system-ui'; ctx.fillStyle = '#F4F4F6'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(p.lvl === 2 ? k + ' pessoas' : 'Poucas pessoas', cx, cy + rp + 29); }
+    hits.push({ kind: 'place', p, x0: cx - rp, y0: cy - rp, x1: cx + rp, y1: cy + rp });
   }
   for (const a of S.areas) { if (!S.loc) break; const [e, n] = offM(S.loc, [a.lat, a.lng]); const bx = X(e), by = Y(n); if (bx > -40 && by > -40 && bx < W + 40 && by < H + 40) bub.push({ p: a, x: bx, y: by }); }
   drawBubbles(bub, t);
   // quem está no mesmo lugar que eu fica dentro do retângulo (acima da faixa do nome)
   const inside = (e, n) => {
-    if (!rect || Math.min(rect.hw, rect.hh) * pp < 45) return [e, n]; const m = 30 / pp, foot = 62 / pp;
-    return [Math.max(rect.e - rect.hw + m, Math.min(rect.e + rect.hw - m, e)), Math.max(rect.n - rect.hh + foot, Math.min(rect.n + rect.hh - 26 / pp, n))];
+    if (!rect || rect.r * pp < 45) return [e, n]; const lim = rect.r * 0.62; const de = e - rect.e, dn = n - rect.n; const d = Math.hypot(de, dn);
+    return d <= lim ? [e, n] : [rect.e + de * lim / d, rect.n + dn * lim / d];
   };
   // pessoas e pontos: andam até a posição nova e balançam de leve, como gente andando
   const live = [];
@@ -582,14 +638,14 @@ function frame(now) {
   } else if (S.fxFor) S.fxFor = null;
   for (const L of live) if (L.x.d.ph) {
     const d = L.x.d; const p = S.people.get(d.id) || d; ctx.globalAlpha = L.x.a;
-    if (tgt && d.id === esqId) { balloon(img(p.th), L.sx, L.sy, r + 3, t, img(p.th2)); pillText((p.nick || '') + ' 💜', L.sx, L.sy - r - 32, RED, '#fff'); ctx.globalAlpha = 1; hits.push({ kind: 'person', id: d.id, x: L.sx, y: L.sy, r: r + 8 }); continue; }
+    if (tgt && d.id === esqId) { balloon(img(p.th), L.sx, L.sy, r + 3, t, img(p.th2)); pillText(nameOf(p) + ' 💜', L.sx, L.sy - r - 32, RED, '#fff'); ctx.globalAlpha = 1; hits.push({ kind: 'person', id: d.id, x: L.sx, y: L.sy, r: r + 8 }); continue; }
     const esq = S.matches.has(d.id) || d.m; const col = esq ? pairColor(S.eid || P, d.id) : S.likes.has(d.id) ? '#B388FF' : PUB;
     if (esq) { const pu = (t % 1.4) / 1.4; ctx.strokeStyle = col; ctx.globalAlpha = L.x.a * (1 - pu); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(L.sx, L.sy, r + 4 + pu * 18, 0, 7); ctx.stroke(); ctx.globalAlpha = L.x.a; }
     if (p.th2) { photo(img(p.th2), L.sx + r * 0.5, L.sy + r * 0.15, r * 0.85, col, 2.5); photo(img(p.th), L.sx - r * 0.45, L.sy - r * 0.1, r * 0.85, col, 2.5); }
     else photo(img(p.th), L.sx, L.sy, r, col, esq ? 3.5 : 2.5);
     if (r >= 11 || esq) {
       ctx.font = (esq ? '700 ' : '600 ') + '11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3; ctx.strokeStyle = '#0D0E12';
-      const lb = (p.nick || '') + (esq ? ' 💜' : ''); ctx.strokeText(lb, L.sx, L.sy + r + 3); ctx.fillStyle = '#F4F4F6'; ctx.fillText(lb, L.sx, L.sy + r + 3);
+      const lb = (esq ? nameOf(p) : (p.a ? String(p.a) : '')) + (esq ? ' 💜' : ''); ctx.strokeText(lb, L.sx, L.sy + r + 3); ctx.fillStyle = '#F4F4F6'; ctx.fillText(lb, L.sx, L.sy + r + 3);
     }
     ctx.globalAlpha = 1;
     hits.push({ kind: 'person', id: d.id, x: L.sx, y: L.sy, r: r + 6 });
@@ -683,6 +739,19 @@ function drawTiles(lat0, lng0, pp) {
   ctx.restore(); return any;
 }
 
+/** Tamanho do lugar no mapa: círculo para 20 pessoas no mínimo, crescendo com quem entra (área proporcional). */
+function placeR(p) { const q = S.places.find((x) => x.id === p.id) || p; return 18 * Math.sqrt(Math.max(20, cnt(q) + (S.inPlace && S.inPlace.id === p.id && cnt(q) === 0 ? 1 : 0)) / 20); }
+const PCOL = ['#FF6B8B', '#3CC8FF', '#FFD166', '#B388FF', '#2EE6A8', '#FF9F43', '#FF8CF0', '#8CE04F', '#5C9DFF', '#F25C5C'];
+const pcol = new Map();
+/** Cada lugar perto com uma cor diferente (fica a mesma enquanto o app está aberto). */
+function placeColor(p) {
+  let c = pcol.get(p.id); if (c) return c;
+  const used = new Set(); for (const q of S.places) { const u = pcol.get(q.id); if (u && meters([p.lat, p.lng], [q.lat, q.lng]) < 2000) used.add(u); }
+  const i0 = Math.floor(h01(p.id) * PCOL.length); c = PCOL[i0];
+  for (let i = 0; i < PCOL.length; i++) { const x = PCOL[(i0 + i) % PCOL.length]; if (!used.has(x)) { c = x; break; } }
+  pcol.set(p.id, c); return c;
+}
+const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
 /** Aglomeração vista de longe: bolha que pulsa, maior quanto mais gente; laranja a partir de 10 pessoas. */
 const cnt = (p) => (p.lvl === 2 ? (p.inn || 0) + (p.go || 0) : p.lvl === 1 ? 5 : 0);
 const fmtD = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace('.', ',') + ' km' : Math.round(m) + ' m');
@@ -696,7 +765,7 @@ function drawBubbles(list, t) {
 }
 function bubble(p, x, y, t, mine) {
   const c = cnt(p);
-  const R = Math.max(mine ? 12 : 0, c ? Math.min(28, 6 + Math.log10(c + 1) * 7) : 5); const hot = c >= 10 && !mine; const col = mine ? '0,230,118' : hot ? '255,179,0' : '46,204,113';
+  const R = Math.max(mine ? 12 : 0, c ? Math.min(28, 6 + Math.log10(c + 1) * 7) : 5); const hot = c >= 10 && !mine; const col = !p.ps && p.k !== 'a' ? rgb(placeColor(p)).join(',') : hot ? '255,179,0' : '46,204,113';   // lugar: a cor dele
   if (c) { const pu = ((t + h01(p.id) * 2) % 2) / 2; ctx.strokeStyle = `rgba(${col},${0.55 * (1 - pu)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, R + pu * 16, 0, 7); ctx.stroke(); }
   const g = ctx.createRadialGradient(x, y, 1, x, y, R); g.addColorStop(0, `rgba(${col},0.75)`); g.addColorStop(1, `rgba(${col},0.18)`);
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.fill(); ctx.strokeStyle = `rgba(${col},0.9)`; ctx.lineWidth = 1.5; ctx.stroke();
@@ -819,7 +888,7 @@ function simStep() {
     const meIn = !!ip, sameIn = meIn && q.pl === ip.id; const pl = sameIn ? ip.id : undefined;
     if (!S.matches.has(q.id) && !sameIn && ((meIn && !S.out) || (q.pl && !q.out))) continue;
     if (q.dot || !open()) { list.push({ id: q.id, e, n, ph: 0, pl }); dots++; continue; }
-    const o = { id: q.id, e, n, ph: 1, w: q.w, nick: q.nick, a: q.a, th: q.th, th2: q.th2, tp: q.tp, sk: q.sk, mb: q.mb, pl };
+    const o = { id: q.id, e, n, ph: 1, w: q.w, nick: S.matches.has(q.id) ? q.nick : undefined, a: q.a, th: q.th, th2: q.th2, tp: q.tp, sk: q.sk, mb: q.mb, pl };
     if (S.matches.has(q.id)) { o.m = 1; o.rc = q.rc; }
     list.push(o); people.set(q.id, o);
   }
@@ -856,7 +925,7 @@ function simLike(id) {
   const q = S.sim.ppl.find((x) => x.id === id); if (!q) return;
   if (S.inc.has(id)) return simMatch(id);                           // ela já tinha marcado você: deu esquema
   S.likes.add(id); S.until.set(id, Date.now() + S.mins * 60000 / SIMX);
-  toast('Avisamos ' + q.nick + '. Na simulação o tempo corre 10x: ' + S.mins + ' min viram ' + Math.round(S.mins * 60 / SIMX) + ' s.');
+  toast('Avisamos ' + nameOf(S.people.get(id)) + '. Na simulação o tempo corre 10x: ' + S.mins + ' min viram ' + Math.round(S.mins * 60 / SIMX) + ' s.');
   if (q.wl) setTimeout(() => { if (S.sim && S.likes.has(id) && S.until.get(id) > Date.now()) simMatch(id); }, 3000 + Math.random() * 4000);
   if (S.sheetFor === id) drawPerson(); render();
 }
@@ -908,7 +977,7 @@ function renderTop() {
   else if (S.loc && !cand && S.placesAt && !S.sim) h += `<div class="place new"><span style="font-size:20px">📍</span><div class="sp"><b>Está num bar, festa ou praça?</b><div class="mini" style="margin:0">Marque o lugar e entre nele.</div></div><button class="mk" id="markPl">Marcar</button></div>`;
   h += `<div class="seg"><button id="mMap" class="${S.mode === 'map' ? 'sel' : ''}">◎ Mapa</button><button id="mList" class="${S.mode === 'list' ? 'sel' : ''}">☰ Lista</button></div>`;
   const mt = [...S.people.values()].filter((p) => S.matches.has(p.id));
-  h += mt.map((p) => `<div class="near" data-m="${p.id}">💜 <b>${esc(p.nick)}</b> a ~${dist(p)} m${p.rc ? ' · ' + esc(p.rc) : ''}</div>`).join('');
+  h += mt.map((p) => `<div class="near" data-m="${p.id}">💜 <b>${esc(nameOf(p))}</b> a ~${dist(p)} m${p.rc ? ' · ' + esc(p.rc) : ''}</div>`).join('');
   if (top.innerHTML === h) return;
   top.innerHTML = h;
   const en = $('#enterPl'); if (en) en.onclick = () => enterPlace(cand);
@@ -961,11 +1030,14 @@ function render() {
     <button class="btn" id="goCad">Continuar</button>`;
   }
   if (S.step === 'photo') {
-    v.innerHTML = `<h1>Sua foto de hoje</h1><p class="sub">Só pela câmera, na hora. Assim reconhecem você no lugar, e ninguém usa foto antiga. Some no fim da noite.</p>
-    <div class="cam">${tn.photo ? `<img src="${tn.photo}" alt="">` : '<video id="vid" playsinline muted></video>'}</div>
-    ${tn.photo ? '<button class="btn ghost" id="redo">Tirar outra</button>' : '<button class="btn ghost" id="openCam">📷 Abrir câmera</button><button class="btn" id="snap" disabled>Tirar foto</button>'}
+    const ok = tn.photo && tn.fv;
+    v.innerHTML = `<h1>Sua foto de hoje</h1><p class="sub">Foto do rosto, só pela câmera, na hora: nada da galeria nem editado. O app confere que é um rosto de verdade, ao vivo. Sem isso, não dá para entrar. Some no fim da noite.</p>
+    <div class="cam ${ok ? 'ok' : ''}">${ok ? `<img src="${tn.photo}" alt="">` : '<video id="vid" playsinline muted></video>'}</div>
+    <div class="fst ${ok ? 'ok' : ''}" id="fst">${ok ? '✓ Rosto real verificado' : ''}</div>
+    ${ok ? '<button class="btn ghost" id="redo">Tirar outra</button>' : '<button class="btn ghost" id="openCam">📷 Abrir câmera</button><button class="btn" id="snap" disabled>Tirar foto</button>'}
+    <label class="l">Mais 2 fotos, de corpo inteiro (opcional)</label>${bodySlots()}<p class="mini" style="margin-top:0">Também só pela câmera. Aparecem no seu perfil para quem combina com você.</p>
     <label class="l">Como te reconhecer hoje (só quem der esquema vê)</label><input type="text" id="rc" maxlength="40" value="${esc(tn.rc)}" placeholder="Ex.: camisa azul, boné preto">
-    <button class="btn" id="goPhoto" ${tn.photo ? '' : 'disabled'}>Continuar</button>
+    <button class="btn" id="goPhoto" ${ok ? '' : 'disabled'}>Continuar</button>
     <button class="btn ghost" id="editCad">Mudar cadastro</button>`;
   }
   if (S.step === 'signal') {
@@ -990,13 +1062,13 @@ function renderApp(v) {
     const dots = S.dots ? `<p class="mini center">+ ${S.dots} ponto${S.dots > 1 ? 's' : ''} sem nome por perto (gente invisível).</p>` : '';
     if (!open()) { v.innerHTML = `<div class="card center"><h2>👻 Você está invisível</h2><p class="sub">Você vê as pessoas só como pontos, e ninguém sabe quem você é.</p><button class="btn" id="goOpen">Ficar aberto(a) a conhecer</button></div>` + dots; return; }
     const empty = !list.length ? `<div class="card center"><p class="sub" style="margin:0">Ninguém aberto e que combina com você por perto agora. A lista se atualiza sozinha.</p><button class="btn ghost" id="simLink">Ver simulação</button></div>` : '';
-    v.innerHTML = empty + list.sort((a, b) => (b.m || 0) - (a.m || 0) || dist(a) - dist(b)).map((p) => `<div class="person" data-p="${p.id}">${photos(p)}<div class="info"><b>${esc(p.nick)}</b><div class="meta">${about(p)}</div><div>${tags(p)}${S.par.has(p.id) && !S.likes.has(p.id) ? '<span class="tag fr">seu par curtiu</span>' : ''}${S.inPlace && p.pl === S.inPlace.id ? '<span class="tag same">aqui dentro</span>' : ''}</div></div><div class="heart">${S.matches.has(p.id) ? '💜' : S.likes.has(p.id) ? '⏳' : '♡'}</div>${S.matches.has(p.id) ? '' : `<button class="x" data-hide="${p.id}" aria-label="Ocultar">✕</button>`}</div>`).join('') + dots + (list.length ? '<p class="mini center">✕ oculta a pessoa para você e você para ela, em silêncio.</p>' : '');
+    v.innerHTML = empty + list.sort((a, b) => (b.m || 0) - (a.m || 0) || dist(a) - dist(b)).map((p) => `<div class="person" data-p="${p.id}">${photos(p)}<div class="info"><b>${esc(nameOf(p))}</b><div class="meta">${about(p)}</div><div>${tags(p)}${S.par.has(p.id) && !S.likes.has(p.id) ? '<span class="tag fr">seu par curtiu</span>' : ''}${S.inPlace && p.pl === S.inPlace.id ? '<span class="tag same">aqui dentro</span>' : ''}</div></div><div class="heart">${S.matches.has(p.id) ? '💜' : S.likes.has(p.id) ? '⏳' : '♡'}</div>${S.matches.has(p.id) ? '' : `<button class="x" data-hide="${p.id}" aria-label="Ocultar">✕</button>`}</div>`).join('') + dots + (list.length ? '<p class="mini center">✕ oculta a pessoa para você e você para ela, em silêncio.</p>' : '');
   }
   if (S.tab === 'esq') {
     S.unread = 0;
     const act = curEsq(); const done = [...S.matches].filter((id) => S.done.has(id));
     const w = [...S.likes].filter((id) => !S.matches.has(id)); const ic = [...S.inc.keys()].filter((id) => !S.matches.has(id));
-    const nm = (p) => (p ? esc(p.nick) : 'Fora do alcance agora');
+    const nm = (p) => (p ? esc(nameOf(p)) : 'Fora do alcance agora');
     const srow = (id, sub, kind) => { const p = S.people.get(id); return `<div class="srow" data-${kind}="${id}">${p ? `<img src="${esc(p.th)}" alt="">` : '<span class="ph0"></span>'}<b>${nm(p)}</b><span>${sub}</span></div>`; };
     let h = '';
     if (act) {
@@ -1015,6 +1087,7 @@ function renderApp(v) {
     const pf = S.prof, tn = S.tonight; const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); const inst = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     v.innerHTML = `<h2>Eu</h2><div class="card center"><img class="bigph" style="width:110px;height:110px;border-radius:50%;border:3px solid var(--on)" src="${esc(tn.photo)}" alt=""><b>${esc(pf.nick)}</b><div class="mini">${pf.who === 'c' ? 'Casal · ' + g2(pf.g) + ', ' + esc(pf.age) + ' · fica com ' + lower(pf.rl.map((x) => REL[x])) : WHO[pf.who] + ', ' + esc(pf.age)} · ${pf.tp.map((k) => WANTS[k]).join(', ') || '—'}</div><div class="mini">${pf.who === 'c' ? 'O casal sai com: ' + lower(pf.sk.map((k) => C_SEEK[k])) : 'Quero conhecer: ' + pf.sk.map((k) => WHO_SEEK[k]).join(', ')}</div></div>
     ${pf.who === 'c' ? `<div class="card"><b>💑 Casal</b><div class="mini">${S.cp === 2 ? 'Seu par está no app: vocês aparecem como um perfil só.' : 'Seu par ainda não entrou hoje. O casal só aparece quando os dois estão no app.'}</div><button class="btn fr" id="invite">Mandar o link para meu par</button></div>` : ''}
+    <div class="card"><b>Fotos de corpo inteiro</b><div class="mini">Opcional. Só pela câmera; aparecem no seu perfil para quem combina com você.</div>${bodySlots()}</div>
     <div class="card"><b>Como estou agora</b><div class="mini">${open() ? '💜 Aberto(a) a conhecer' : '👻 Invisível (um ponto sem nome)'}${S.inPlace ? ' · dentro de ' + esc(S.inPlace.name) : ''}</div><button class="btn ghost" id="chg">Mudar</button><button class="btn ghost" id="newPhoto">Tirar outra foto</button><button class="btn ghost" id="editCad">Mudar cadastro</button></div>
     ${inst ? '' : `<div class="card"><b>Deixe na tela de início</b><div class="mini">${ios ? 'No Safari: toque em Compartilhar (□↑) › Adicionar à Tela de Início. Assim você recebe os avisos e não perde seu cadastro.' : 'Toque no menu do navegador (⋮) › Adicionar à tela inicial. Abre direto, como um app.'}</div>${S.installEvt ? '<button class="btn" id="install">Adicionar agora</button>' : ''}</div>`}
     <div class="card"><b>Segurança</b><div class="mini">Ninguém vê sua distância exata antes do esquema · bloquear e denunciar em 1 toque · interesse é em segredo · tudo da noite some em 12 h.</div></div>
@@ -1041,14 +1114,24 @@ function openPlace(p) {
   const o = $('#plOut'); if (o) o.onclick = () => leavePlace(false);
   $('#close').onclick = closeSheet;
 }
+// fotos de corpo inteiro de quem eu vejo (guardadas 2 min neste celular)
+const picsC = new Map();
+async function loadPics(id) {
+  if (S.sim) return; let c = picsC.get(id);
+  if (!c || Date.now() - c.at > 120000) { const r = await api('GET', '/v1/radar/pics?to=' + id); if (!r || !r.ok) return; c = { b: ((await r.json()).b || []).filter((u) => /^data:image\/jpeg;base64,/.test(u)), at: Date.now() }; picsC.set(id, c); }
+  const e = $('#bp'); if (!e || S.sheetFor !== id || !c.b.length) return;
+  e.innerHTML = `<div class="bstrip">${c.b.map((u) => `<img src="${esc(u)}" alt="Foto de corpo inteiro">`).join('')}</div>`;
+  e.querySelectorAll('img').forEach((im) => im.onclick = () => bigPic(im.src));
+}
+function bigPic(src) { const d = document.createElement('div'); d.className = 'bcam'; d.innerHTML = `<img src="${esc(src)}" alt="" style="max-width:92vw;max-height:80vh;border-radius:16px"><div class="mini" style="color:#ccc">Toque para fechar</div>`; d.onclick = () => d.remove(); document.body.appendChild(d); }
 function openPerson(id) { S.sheetFor = id; S.sheetMatch = false; drawPerson(); $('#sheet').classList.add('open'); }
 function drawPerson() {
   const id = S.sheetFor; const p = S.people.get(id); const box = $('#sheetIn'); box.className = 'in';
   if (!p) { box.innerHTML = '<p class="sub center">Essa pessoa saiu do alcance.</p><button class="btn ghost" id="close">Fechar</button>'; $('#close').onclick = closeSheet; return; }
   const liked = S.likes.has(id), m = S.matches.has(id), inc = S.inc.get(id); const ela = pr(p, 'ela', 'ele', 'eles'), Ela = pr(p, 'Ela', 'Ele', 'Eles');
   const ce = curEsq(), ci = curInt(); const busyE = ce && ce !== id, busyI = !busyE && ci && ci !== id;
-  box.innerHTML = `${p.th2 ? `<div class="bigduo"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></div>` : `<img class="bigph" src="${esc(p.th)}" alt="">`}<div class="center"><h2 style="margin:4px 0">${esc(p.nick)}</h2><div class="mini">${about(p)}</div><div style="margin:8px 0">${tags(p)}</div></div>
-  ${inc && !m ? `<div class="near inc" style="cursor:default;text-align:center">💜 <b>${esc(p.nick)} quer te conhecer</b><br><span class="mini" style="color:#f3c6ff">Responda em até <b id="cd" data-u="${inc}">${left(inc)}</b>. Se não for para você, ${ela} não fica sabendo.</span></div>` : ''}
+  box.innerHTML = `${p.th2 ? `<div class="bigduo"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></div>` : `<img class="bigph" src="${esc(p.th)}" alt="">`}<div id="bp"></div><div class="center"><h2 style="margin:4px 0">${esc(nameOf(p))}</h2><div class="mini">${about(p)}</div><div style="margin:8px 0">${tags(p)}</div></div>
+  ${inc && !m ? `<div class="near inc" style="cursor:default;text-align:center">💜 <b>${esc(nameOf(p))} quer te conhecer</b><br><span class="mini" style="color:#f3c6ff">Responda em até <b id="cd" data-u="${inc}">${left(inc)}</b>. Se não for para você, ${ela} não fica sabendo.</span></div>` : ''}
   ${S.prof.who === 'c' ? `<div class="tip">💑 ${S.par.has(id) ? '<b>Seu par já curtiu.</b> Se você marcar também, vale como interesse do casal.' : 'No casal, o interesse só vale quando <b>os dois</b> marcam (cada um no seu celular).'}</div>` : ''}
   ${m ? `<button class="btn fr" id="seeMatch">${S.done.has(id) ? 'Encontro concluído 🎉' : 'Deu esquema! Abrir o chat do encontro'}</button>`
     : busyE ? `<div class="tip">💜 Você está num encontro com <b>${esc(nickOf(ce))}</b>. Um por vez: conclua o encontro (no chat, "Nos encontramos") ou desista para ${inc ? 'responder' : 'marcar outro interesse'}.${inc ? ' Se concluir antes do fim do prazo, ainda dá para responder.' : ''}</div><button class="btn ghost" id="goEsq">Ver meu encontro</button>${inc ? '<button class="btn ghost" id="no">Agora não</button>' : ''}`
@@ -1062,18 +1145,19 @@ function drawPerson() {
   box.querySelectorAll('[data-min]').forEach((b) => b.onclick = () => { S.mins = +b.dataset.min; store.set('mins', S.mins); drawPerson(); });
   const L = $('#like'); if (L) L.onclick = () => { L.disabled = true; doLike(id); };
   const Y = $('#yes'); if (Y) Y.onclick = () => { Y.disabled = true; doLike(id); };
-  const N = $('#no'); if (N) N.onclick = () => doHide(id, 'Tudo bem. ' + p.nick + ' não fica sabendo.');
-  $('#hide').onclick = () => doHide(id, p.nick + ' foi ocultada. Vocês não se veem mais hoje.');
+  const N = $('#no'); if (N) N.onclick = () => doHide(id, 'Tudo bem. ' + nameOf(p) + ' não fica sabendo.');
+  $('#hide').onclick = () => doHide(id, nameOf(p) + ' foi ocultada. Vocês não se veem mais hoje.');
   const U = $('#unlike'); if (U) U.onclick = async () => { if (S.sim) { const q = S.sim.ppl.find((x) => x.id === id); if (q) q.hidden = true; } else await api('POST', '/v1/radar/unlike?to=' + id); S.likes.delete(id); S.until.delete(id); S.people.delete(id); const o = objs.get(id); if (o) o.gone = true; closeSheet(); toast('Você desistiu. Vocês não se veem mais hoje.'); };
   const SM = $('#seeMatch'); if (SM) SM.onclick = () => showMatch(id);
   const GE = $('#goEsq'); if (GE) GE.onclick = () => showMatch(ce);
   const GI = $('#goInt'); if (GI) GI.onclick = () => openPerson(ci);
-  $('#block').onclick = async () => { if (!confirm('Bloquear ' + p.nick + '? Vocês somem um para o outro.')) return; if (S.sim) S.sim.ppl = S.sim.ppl.filter((x) => x.id !== id); else await api('POST', '/v1/radar/block?to=' + id); S.people.delete(id); S.likes.delete(id); S.matches.delete(id); objs.delete(id); closeSheet(); toast(p.nick + ' bloqueado(a).'); };
+  $('#block').onclick = async () => { if (!confirm('Bloquear ' + nameOf(p) + '? Vocês somem um para o outro.')) return; if (S.sim) S.sim.ppl = S.sim.ppl.filter((x) => x.id !== id); else await api('POST', '/v1/radar/block?to=' + id); S.people.delete(id); S.likes.delete(id); S.matches.delete(id); objs.delete(id); closeSheet(); toast(nameOf(p) + ' bloqueado(a).'); };
   $('#report').onclick = () => drawReport(p);
   $('#close').onclick = closeSheet;
+  loadPics(id);
 }
 function drawReport(p) {
-  $('#sheetIn').innerHTML = `<h2>Denunciar ${esc(p.nick)}</h2><p class="sub">A pessoa é bloqueada na hora. Vai só o apelido e o motivo, nunca conversa nem foto.</p>
+  $('#sheetIn').innerHTML = `<h2>Denunciar ${esc(nameOf(p))}</h2><p class="sub">A pessoa é bloqueada na hora. Vai só o apelido e o motivo, nunca conversa nem foto.</p>
   ${[['assedio', 'Desrespeito ou assédio'], ['insistente', 'Insistência depois do não'], ['falso', 'Perfil falso ou menor de idade']].map(([k, t]) => `<button class="btn ghost" data-why="${k}">${t}</button>`).join('')}<button class="btn ghost" id="close">Cancelar</button>`;
   document.querySelectorAll('[data-why]').forEach((b) => b.onclick = async () => {
     if (S.sim) S.sim.ppl = S.sim.ppl.filter((x) => x.id !== p.id); else { await api('POST', `/v1/report?w=${p.id}&dv=web&why=${b.dataset.why}`); await api('POST', '/v1/radar/block?to=' + p.id); }
@@ -1095,7 +1179,7 @@ function sugFor(step, p) {
 }
 function drawMatch() {
   const id = S.sheetFor; const p = S.people.get(id); const col = pairColor(S.eid || P, id); const box = $('#sheetIn'); box.className = 'in match';
-  const done = S.done.has(id); const nm = p ? esc(p.nick) : 'seu esquema';
+  const done = S.done.has(id); const nm = p ? esc(nameOf(p)) : 'seu esquema';
   box.innerHTML = `<div class="center"><div style="font-size:15px;color:#e5d2ff">${done ? 'Encontro concluído 🎉' : 'Deu esquema 💜'}</div>
   ${p ? (p.th2 ? `<div class="bigduo" style="margin-top:10px"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></div>` : `<img class="bigph" style="width:104px;height:104px;border-radius:50%;margin-top:10px" src="${esc(p.th)}" alt="">`) : ''}
   <h1>Você e ${nm}</h1>
@@ -1187,24 +1271,26 @@ function bind() {
     } else if (pf.sk.includes('c') && !pf.cr.length) return toast('Diga com quem do casal você fica.');
     S.invite = '';
     store.set('prof', pf); S.ck = await coupleKey(pf.who === 'c' ? pf.cs : ''); S.lastOn = 0;
-    S.step = S.tonight.photo ? (S.tonight.signal ? 'app' : 'signal') : 'photo'; render(); if (S.step === 'app') go(); if (S.step === 'photo') openCam();
+    S.step = S.tonight.photo && S.tonight.fv ? (S.tonight.signal ? 'app' : 'signal') : 'photo'; render(); if (S.step === 'app') go(); if (S.step === 'photo') openCam();
   };
   const oc = $('#openCam'); if (oc) oc.onclick = openCam;
   const sn = $('#snap'); if (sn) sn.onclick = snap;
-  const rd = $('#redo'); if (rd) rd.onclick = () => { S.tonight.photo = ''; render(); openCam(); };
+  const rd = $('#redo'); if (rd) rd.onclick = () => { S.tonight.photo = ''; S.tonight.fv = 0; render(); openCam(); };
+  document.querySelectorAll('[data-bs]').forEach((b) => b.onclick = () => bodyCam(+b.dataset.bs));
+  document.querySelectorAll('[data-brm]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const a = (S.tonight.b || [null, null]).slice(); a[+b.dataset.brm] = null; S.tonight.b = a; store.set('tonight', S.tonight); sendPics(); render(); if ($('#vid')) openCam(); });
   const rc = $('#rc'); if (rc) rc.oninput = () => { S.tonight.rc = rc.value.slice(0, 40); };
-  const gp = $('#goPhoto'); if (gp) gp.onclick = () => { stopCam(); store.set('tonight', S.tonight); S.lastOn = 0; S.step = S.tonight.signal ? 'app' : 'signal'; render(); if (S.step === 'app') go(); };
+  const gp = $('#goPhoto'); if (gp) gp.onclick = () => { if (!(S.tonight.photo && S.tonight.fv)) return; stopCam(); store.set('tonight', S.tonight); S.lastOn = 0; S.step = S.tonight.signal ? 'app' : 'signal'; render(); if (S.step === 'app') go(); };
   const ec = $('#editCad'); if (ec) ec.onclick = () => { stopCam(); S.step = 'cad'; render(); };
   document.querySelectorAll('.sig').forEach((b) => b.onclick = () => { S.tonight.signal = b.dataset.s; render(); });
   const gs = $('#goSig'); if (gs) gs.onclick = () => { store.set('tonight', S.tonight); S.step = 'app'; S.tab = 'here'; selTab(); S.lastOn = 0; S.people.clear(); objs.clear(); render(); go(); clearTimeout(tick.h); tick(); };
   const ch = $('#chg'); if (ch) ch.onclick = () => { S.step = 'signal'; render(); };
   const sl = $('#simLink'); if (sl) sl.onclick = (e) => { e.preventDefault(); simStart(); };
   const go1 = $('#goOpen'); if (go1) go1.onclick = () => setSignal('y');
-  const np = $('#newPhoto'); if (np) np.onclick = () => { S.tonight.photo = ''; S.step = 'photo'; render(); openCam(); };
+  const np = $('#newPhoto'); if (np) np.onclick = () => { S.tonight.photo = ''; S.tonight.fv = 0; S.step = 'photo'; render(); openCam(); };
   const iv = $('#invite'); if (iv) iv.onclick = shareInvite;
   const lv = $('#leave'); if (lv) lv.onclick = async () => { await api('POST', '/v1/radar/off'); S.tonight.signal = 'i'; store.set('tonight', S.tonight); S.people.clear(); objs.clear(); toast('Você saiu do radar.'); render(); };
   const ins = $('#install'); if (ins) ins.onclick = async () => { const e = S.installEvt; S.installEvt = null; if (e) { e.prompt(); await e.userChoice; } render(); };
-  document.querySelectorAll('#view [data-hide]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const p = S.people.get(b.dataset.hide); doHide(b.dataset.hide, (p ? p.nick : 'Pessoa') + ' foi ocultada. Vocês não se veem mais hoje.'); });
+  document.querySelectorAll('#view [data-hide]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const p = S.people.get(b.dataset.hide); doHide(b.dataset.hide, (p ? nameOf(p) : 'Pessoa') + ' foi ocultada. Vocês não se veem mais hoje.'); });
   document.querySelectorAll('#view [data-p]').forEach((b) => b.onclick = () => openPerson(b.dataset.p));
   document.querySelectorAll('#view [data-m]').forEach((b) => b.onclick = () => showMatch(b.dataset.m));
 }
@@ -1214,7 +1300,7 @@ $('#sheet').onclick = (e) => { if (e.target.id === 'sheet') closeSheet(); };
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; });
 
 let started = false;
-async function go() { if (started) return; started = true; S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); }
+async function go() { if (started) return; started = true; setTimeout(sendPics, 1500); S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); }
 render();
 if (S.step === 'app') go();
 if (S.step === 'photo') setTimeout(() => { if ($('#openCam')) openCam(); }, 300);

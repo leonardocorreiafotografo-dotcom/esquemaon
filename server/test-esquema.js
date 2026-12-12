@@ -36,7 +36,8 @@ assert.strictEqual(r.on('d0000000', { x: mv(5, 5)[0], y: mv(5, 5)[1], acc: 10, n
 assert.deepStrictEqual(ids(near('1eo00000')), ['ca000000']);
 const c = near('1eo00000')[0];
 assert.strictEqual(c.w, 'm'); assert.strictEqual(c.a, 27); assert.deepStrictEqual(c.tp, ['cv', 'dc']);
-assert.strictEqual(c.rc, undefined); assert.ok(!c.m);                    // como reconhecer: só depois do esquema
+assert.strictEqual(c.rc, undefined); assert.ok(!c.m);
+assert.strictEqual(c.nick, undefined);                                   // nome: só depois do esquema                    // como reconhecer: só depois do esquema
 assert.deepStrictEqual(ids(near('b1a00000', -20, 10)), []);
 const dl = near('d0000000', 5, 5).find((o) => o.id === '1eo00000');     // invisível (ou app antigo): vê quem usa o sinal só como ponto
 assert.ok(dl && dl.ph === 0 && !dl.nick && !dl.th && !dl.w);
@@ -58,6 +59,7 @@ assert.ok(blur > 1, 'antes do esquema precisa ser aproximado');
 
 // dos dois: deu esquema, ponto exato só entre os dois
 assert.deepStrictEqual(like('ca000000', '1eo00000'), { code: 200, match: true, par: true });
+assert.strictEqual(near('1eo00000').find((o) => o.id === 'ca000000').nick, 'ca0');   // deu esquema: o nome aparece
 assert.deepStrictEqual(msgs(), ['1eo00000:esq:ca000000', 'ca000000:esq:1eo00000']);
 const ex = near('1eo00000')[0];
 assert.strictEqual(ex.m, 1); assert.strictEqual(ex.rc, 'vestido vermelho'); assert.ok(Math.hypot(ex.e - real.e, ex.n - real.n) < 0.5);
@@ -121,7 +123,8 @@ assert.strictEqual(r.coupleState('e1e00000'), 2);
 const C = r.entityId('e1a00000'); assert.strictEqual(C, r.entityId('e1e00000')); assert.strictEqual(C, 'e1a00000');
 assert.deepStrictEqual(r.members(C).sort(), ['e1a00000', 'e1e00000']);
 const seen = near('10a00000', 10, 10).find((o) => o.w === 'c');
-assert.ok(seen && seen.id === C); assert.strictEqual(seen.nick, 'Lu & Dani'); assert.strictEqual(seen.th, JPG); assert.strictEqual(seen.th2, JPG2);
+assert.ok(seen && seen.id === C); assert.strictEqual(seen.nick, undefined);   // nome do casal só depois do esquema
+ assert.strictEqual(seen.th, JPG); assert.strictEqual(seen.th2, JPG2);
 assert.deepStrictEqual(seen.mb.map((m) => m.g + ':' + m.rl.join('')), ['m:mh', 'h:m']);
 assert.deepStrictEqual(seen.sk, ['m']);                                   // o casal procura só o que os dois aceitam
 assert.deepStrictEqual(seen.tp, ['cs', 'fc']);
