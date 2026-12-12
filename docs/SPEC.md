@@ -125,7 +125,7 @@ celular (as amigas "chegam" sozinhas) e há uma Esquematizadora fictícia no map
 ## Locais: reivindicar, aba "Local" e edição depois do pagamento
 
 - **Aba discreta "🏢 Local"** no topo do app, em qualquer tela (inclusive antes do cadastro). Abre o **radar de locais** (até 1 km, do mais perto ao mais longe, com "Credenciado" ou "Sem dono ainda"), o campo **Marcar meu local** (nome + posição do GPS, abre o painel já preenchido) e o **acesso**: Entrar, Registrar e Acessar meu painel (`/v1/dono#entrar`, `#criar`, sem hash).
-- **Reivindicar este local**: botão na ficha de cada local sem dono, **habilitado só quando a pessoa está no local (até 150 m)**. Abre o painel já buscando o local (`#claim=<id>&n=<nome>`). A conferência final continua sendo do dono do app. (A distância é conferida no app; o servidor não a verifica.)
+- **Reivindicar este local**: botão na ficha de cada local sem dono e no radar de locais. **Não exige estar perto**: o que libera o resto é o pagamento do plano. Abre o painel já buscando o local (`#claim=<id>&n=<nome>`). A conferência final continua sendo do dono do app.
 - **Edição só depois do pagamento**: nome e posição só podem ser corrigidos com o plano ativo (ou na tolerância de 3 dias). Antes do pagamento ou com o plano vencido, `/v1/dono/editar` responde 402 e o painel mostra o aviso e trava o campo e o botão. Cadastrar o local e reivindicar continuam livres.
 
 ## Esquematizar: apresentar um amigo(a) (versão por link)

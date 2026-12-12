@@ -433,7 +433,6 @@ async function checkSaidaInvite() {
   $('#sYes').onclick = () => send(1); $('#sNo').onclick = () => send(0);
 }
 // ---------------------------------------------------------------- aba discreta "Local": radar de locais, marcar o meu local, login, registro e acesso
-const CLAIM_R = 150;                                                  // reivindicar só estando no local
 const donoOpen = (h) => { window.open('/v1/dono' + (h ? '#' + h : ''), '_blank', 'noopener'); };
 const getPos = () => new Promise((ok) => { if (!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition((p) => ok([p.coords.latitude, p.coords.longitude]), () => ok(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }); });
 async function openLocais() {
@@ -443,11 +442,11 @@ async function openLocais() {
   if (S.sim) list = S.places.slice();
   else if (loc) { const r = await api('GET', `/v1/places?lat=${loc[0]}&lng=${loc[1]}&r=1`); if (r && r.ok) list = (await r.json()).filter((o) => o.k !== 'a').map((o) => ({ id: o.id, name: o.n || 'Lugar', lat: o.lat, lng: o.lng, cred: !!o.cred, lvl: o.lvl || 0 })); }
   const ref = loc || S.loc; list = list.filter((q) => q.lat != null && ref).map((q) => ({ ...q, d: meters(ref, [q.lat, q.lng]) })).sort((a, b) => a.d - b.d).slice(0, 12);
-  const row = (q) => { const near = q.d <= CLAIM_R; return `<div class="card" style="margin:8px 0"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span><b>${esc(q.name)}</b><span class="mini" style="display:block;margin:2px 0 0">a ${fmtD(q.d)} · ${q.cred ? '✓ Credenciado' : 'Sem dono ainda'}</span></span>${q.cred ? '' : `<button class="chip ${near ? 'sel' : ''}" data-lcl="${esc(q.id)}" ${near ? '' : 'disabled'}>Reivindicar</button>`}</div>${!q.cred && !near ? '<div class="mini">Habilitado só no local (até ' + CLAIM_R + ' m).</div>' : ''}</div>`; };
+  const row = (q) => { return `<div class="card" style="margin:8px 0"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span><b>${esc(q.name)}</b><span class="mini" style="display:block;margin:2px 0 0">a ${fmtD(q.d)} · ${q.cred ? '✓ Credenciado' : 'Sem dono ainda'}</span></span>${q.cred ? '' : `<button class="chip sel" data-lcl="${esc(q.id)}">Reivindicar</button>`}</div></div>`; };
   box.innerHTML = `<h2>🏢 Locais</h2><p class="sub">Radar de locais perto de você. Quem tem um bar, balada ou festa marca o local aqui.</p>
     ${list.length ? list.map(row).join('') : `<div class="tip">${ref ? 'Nenhum local cadastrado por perto.' : 'Ligue a localização para ver os locais perto de você.'}</div>`}
     <div class="card"><b>📍 Marcar meu local</b><label class="l">Nome do local ou da festa</label><input id="lcN" maxlength="40" placeholder="Ex.: Bar do Zé" autocomplete="off"><button class="btn" id="lcMark">Marcar meu local aqui</button><div class="mini">Use estando dentro do local: a posição vem do seu GPS. Depois você confirma o cadastro no painel.</div></div>
-    <div class="card"><b>🔑 Acesso do dono ou gerente</b><div class="row"><button class="btn ghost" id="lcIn">Entrar</button><button class="btn ghost" id="lcReg">Registrar</button></div><button class="btn ghost" id="lcPanel">Acessar meu painel</button><div class="mini">Cadastro e pedido são conferidos pela equipe. A edição de nome e posição, o plano, a marca e o QR são liberados depois do pagamento.</div></div>
+    <div class="card"><b>🔑 Acesso do dono ou gerente</b><div class="row"><button class="btn ghost" id="lcIn">Entrar</button><button class="btn ghost" id="lcReg">Registrar</button></div><button class="btn ghost" id="lcPanel">Acessar meu painel</button><div class="mini">Reivindicar não exige estar no local. Cadastro e pedido são conferidos pela equipe, e a edição de nome e posição, a marca e o QR abrem depois do pagamento do plano.</div></div>
     <button class="btn ghost" id="close">Fechar</button>`;
   $('#close').onclick = closeSheet;
   box.querySelectorAll('[data-lcl]').forEach((b) => b.onclick = () => { const q = list.find((x) => x.id === b.dataset.lcl); if (q) donoOpen('claim=' + q.id + '&n=' + encodeURIComponent(q.name)); });
@@ -1876,7 +1875,7 @@ function openPlace(p) {
   ${!dentro && p.ev && Date.now() < p.ev.from ? `<button class="btn ${S.vou[p.id] ? 'ghost' : ''}" id="plVou">${S.vou[p.id] ? '✓ Você vai nessa festa (desmarcar)' : '📅 Vou nessa festa'}</button><p class="mini">Entra só como número: quem olha vê quantos vão, nunca quem.</p>` : ''}
   ${!dentro && (!p.ev || Date.now() >= p.ev.from - 3600_000) ? (going() && S.going.id === p.id ? '<button class="btn ghost" id="plNoGo">🚶 Indo para cá · cancelar</button>' : '<button class="btn ghost" id="plGo">🚶 Vou pra lá</button><p class="mini">Você aparece no mapa como um ponto indo (sem nome) por 1 hora, e o lugar mostra quantos estão chegando.</p>') : ''}
   ${dentro ? '<button class="btn ghost" id="plOut">Sair do lugar</button>' : ph && ph.id === p.id ? '<button class="btn" id="plIn">Entrar</button>' : S.sim && d != null && d < 250 ? '<button class="btn ghost" id="plWalk">🚶 Ir até lá (simulação)</button><p class="mini">Para entrar, é preciso estar dentro ou bem perto (até 20 m). Na simulação, você anda até lá.</p>' : '<p class="mini">Para entrar, chegue ao lugar: o botão Entrar aparece quando o GPS mostra que você está lá.</p>'}
-  ${p.cred ? '' : `<button class="btn ghost" id="plClaim" ${d != null && d <= CLAIM_R ? '' : 'disabled'}>🏢 Reivindicar este local</button><p class="mini">${d != null && d <= CLAIM_R ? 'Você está no local: peça o cadastro. A edição de nome e posição abre depois do pagamento do plano.' : 'Habilitado só quando você está no local (até ' + CLAIM_R + ' m).'}</p>`}
+  ${p.cred ? '' : `<button class="btn ghost" id="plClaim">🏢 Reivindicar este local</button><p class="mini">Não precisa estar no local. Depois do pedido, escolha o plano: a edição de nome e posição abre com o pagamento.</p>`}
   <button class="btn ghost" id="plSai">🚪 Convidar pra sair</button>
   <button class="btn ghost" id="close">Fechar</button>`;
   $('#sheet').classList.add('open');
