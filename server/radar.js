@@ -9,7 +9,8 @@ const crypto = require('crypto');
 const TTL_MS = 3 * 60_000;
 // Visibilidade: só enquanto a posição (GPS) continua chegando (TTL_MS) e a pessoa interagiu com o app há menos de BG_VISIBLE_MS.
 // Passou disso (tela apagada / inativa) e o GPS ainda manda posição: vira "invisível" (ponto sem nome e sem foto, como o botão
-// Invisível). Sem GPS (navegador com a tela apagada) a posição vence em TTL_MS e a pessoa some do mapa; segue ativa (esquema,
+// Invisível). Sem GPS (navegador com a tela apagada) ela segue visível no último lugar por até BG_VISIBLE_MS depois da última posição
+// enviada e então some do mapa; segue ativa (esquema,
 // interesses e avisos) até BG_LIFE_MS. Voltar ao app (renovar sem bg) normaliza tudo na hora.
 const BG_VISIBLE_MS = 30 * 60_000;     // quanto tempo VISÍVEL depois da última interação (tela apagada)
 const BG_LIFE_MS = 2 * 3600_000;       // teto de vida em segundo plano (ponto invisível e avisos); depois sai de vez
@@ -110,7 +111,7 @@ function createRadar(opts = {}) {
     }
     if (o.bg === true) { if (e.bg && now() - e.bg > BG_LIFE_MS) return 410; if (!e.bg) e.bg = now(); } else e.bg = 0;   // renovou com o app aberto: volta ao normal (410: passou de 30 min em segundo plano)
     const idle = o.bg === true && now() - e.bg > BG_VISIBLE_MS;            // inativo há mais de 30 min: vira ponto invisível (regras do botão Invisível)
-    Object.assign(e, { lat, lng, at: now(), nick: idle ? 'x' : nick, thumb: idle ? '' : thumb, pl, vis: idle ? false : vis, r, sg: idle ? null : sg, pub: pl === null ? true : (!idle && sg) ? o.pub === true : o.pub !== false });
+    Object.assign(e, { lat, lng, at: now(), nick: idle ? 'x' : nick, thumb: idle ? '' : thumb, pl, idle, vis: idle ? false : vis, r, sg: idle ? null : sg, pub: pl === null ? true : (!idle && sg) ? o.pub === true : o.pub !== false });
     return 204;
   }
   function off(p) { ppl.delete(p); return 204; }
@@ -124,7 +125,9 @@ function createRadar(opts = {}) {
 
   /** Quem está a até 100 m de ([lat],[lng]). Só quem está ON recebe nome e foto. */
   // ----- versão por link: "entidades" (uma pessoa, ou um casal com os dois ON)
-  const fresh = (e, t) => !!e && t - e.at <= TTL_MS;                      // a posição precisa continuar chegando
+  // visível: com o app aberto, a posição precisa ter chegado há menos de 3 min; com a tela apagada (bg), vale por até 30 min
+  // contados da ÚLTIMA POSIÇÃO ENVIADA (no navegador ela fica parada; no app Android segue chegando); o ponto invisível volta a exigir 3 min
+  const fresh = (e, t) => !!e && t - e.at <= (e.bg && !e.idle ? BG_VISIBLE_MS : TTL_MS);
   const dead = (e, t) => (e.bg ? t - e.bg > BG_LIFE_MS : t - e.at > TTL_MS);
   function entities(t) {
     const out = []; const cps = new Map();

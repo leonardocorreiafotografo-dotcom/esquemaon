@@ -33,11 +33,13 @@ T += 10 * MIN; assert.strictEqual(put('bbbbbbbb', 40, 0, { nick: 'Bia', bg: true
 assert.strictEqual(put('bbbbbbbb', 40, 0, { nick: 'Bia' }), 204);
 put('aaaaaaaa', 0, 0); assert.ok(person(view('aaaaaaaa', 'bbbbbbbb')), 'voltou ao app: visível de novo');
 
-// ---- navegador com a tela apagada: sem GPS chegando, some do mapa em 3 min, mas segue ativa
-assert.strictEqual(r.background('bbbbbbbb'), 204);
-T += 2 * MIN; put('aaaaaaaa', 0, 0); assert.ok(person(view('aaaaaaaa', 'bbbbbbbb')), 'aos 2 min ainda aparece');
-T += 2 * MIN; put('aaaaaaaa', 0, 0); assert.ok(!view('aaaaaaaa', 'bbbbbbbb'), 'aos 4 min sem GPS: não aparece');
+// ---- navegador com a tela apagada: sem GPS chegando, segue visível no último lugar por 30 min da última posição enviada, e some
+assert.strictEqual(put('bbbbbbbb', 40, 0, { nick: 'Bia' }), 204); assert.strictEqual(r.background('bbbbbbbb'), 204);
+for (let i = 0; i < 29; i++) { T += MIN; put('aaaaaaaa', 0, 0); }
+assert.ok(person(view('aaaaaaaa', 'bbbbbbbb')), 'aos 29 min sem GPS: ainda aparece no último lugar');
+T += 2 * MIN; put('aaaaaaaa', 0, 0); assert.ok(!view('aaaaaaaa', 'bbbbbbbb'), 'aos 31 min da última posição: some do mapa');
 assert.ok(r.entityId('bbbbbbbb') !== undefined && r.count() === 2, 'mas segue ativa para esquema e avisos');
-for (let i = 0; i < 20; i++) { T += MIN; put('aaaaaaaa', 0, 0); } r.tick(); assert.strictEqual(r.count(), 2, 'aos 24 min ainda ativa');
 for (let i = 0; i < 100; i++) { T += MIN; put('aaaaaaaa', 0, 0); } r.tick(); assert.strictEqual(r.count(), 1, 'passou de 2 h: sai de vez');
+// voltar ao app depois de sumir: normaliza
+assert.strictEqual(put('bbbbbbbb', 40, 0, { nick: 'Bia' }), 204); put('aaaaaaaa', 0, 0); assert.ok(person(view('aaaaaaaa', 'bbbbbbbb')), 'voltou ao app: visível de novo');
 console.log('segundo plano: todos os testes passaram');
