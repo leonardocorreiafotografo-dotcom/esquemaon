@@ -803,10 +803,11 @@ const offM = (a, b) => [(b[1] - a[1]) * 111320 * Math.cos((a[0] + b[0]) / 2 * Ma
 // ---------------------------------------------------------------- lugares: entrar com um toque e ficar DENTRO
 async function pollPlaces() {
   if (!S.loc) return;
-  const rk = needR();
-  const r = await api('GET', `/v1/places?lat=${S.loc[0]}&lng=${S.loc[1]}&r=${rk}`);
+  const rk = needR(); const pc = viewCenter(); S.placesC = pc.slice();                                    // lugares em volta de onde o mapa está olhando
+  const r = await api('GET', `/v1/places?lat=${pc[0]}&lng=${pc[1]}&r=${rk}`);
   if (r && r.ok) {
     const all = (await r.json()).map((o) => ({ id: o.id, k: o.k, name: o.n || 'Lugar', lat: o.lat, lng: o.lng, lvl: o.lvl || 0, inn: o.in || 0, go: o.go || 0, w: o.w || 40, h: o.h || 28, cred: !!o.cred, col: /^#[0-9a-f]{6}$/i.test(o.col || '') ? o.col : '', lg: o.lg ? 1 : 0, r: o.r || 10, t: o.t || 0, ev: evClean(o.ev), vao: o.vao || 0, hl: o.hl ? 1 : 0, ls: o.ls ? 1 : 0 }));
+    const ipo = S.inPlace && S.places.find((x) => x.id === S.inPlace.id); if (ipo && !all.some((x) => x.id === ipo.id)) all.push(ipo);   // o lugar onde você está nunca some
     for (const f of S.festas || []) if (!all.some((x) => x.id === f.id)) all.push(f);   // festa achada na lista "Festas", mesmo longe
     if (S.focusPl) { const f = S.places.find((x) => x.id === S.focusPl); if (f) { S.focusPl = ''; openPlace(f); } }   // abriu pelo QR do local
     S.places = all.filter((o) => o.k !== 'a'); S.areas = all.filter((o) => o.k === 'a'); S.placesR = rk;
@@ -815,6 +816,8 @@ async function pollPlaces() {
 /** Data, texto e link de ingresso da festa (o link só se for https). */
 function evClean(ev) { if (!ev || !ev.from) return null; const o = { from: +ev.from, until: +ev.until }; if (typeof ev.info === 'string' && ev.info) o.info = ev.info.slice(0, 280); if (typeof ev.link === 'string' && /^https:\/\/[^\s"'<>]+$/.test(ev.link)) o.link = ev.link; return o; }
 /** Até onde buscar lugares (km): o que cabe no mapa com o zoom de agora, de 1 a 8 km. */
+/** Centro do que o mapa mostra agora (você + o quanto arrastou). */
+function viewCenter() { if (!S.loc) return [0, 0]; const pan = S.pan || [0, 0]; return [S.loc[0] + pan[1] / 111320, S.loc[1] + pan[0] / (111320 * Math.cos(S.loc[0] * Math.PI / 180))]; }
 function needR() { const pp = W ? scale() : 1; const view = Math.hypot(W || 400, H || 600) / 2 / pp; return Math.min(100, Math.max(1, Math.ceil(view * 1.3 / 1000))); }
 /** O lugar em que o GPS diz que estou (dentro do retângulo, com folga de 15 m), o mais próximo. */
 function placeHere() {
@@ -893,7 +896,7 @@ async function tick() {
     }
     if (S.sim) { simStep(); return; }
     const now = Date.now();
-    if (!S.placesAt || now - S.placesAt > 30_000 || needR() > S.placesR) { S.placesAt = now; await pollPlaces(); }
+    if (!S.placesAt || now - S.placesAt > 30_000 || needR() > S.placesR || (S.placesC && meters(S.placesC, viewCenter()) > Math.max(300, needR() * 400))) { S.placesAt = now; await pollPlaces(); }
     if (S.inPlace) {
       if (meters(S.loc, [S.inPlace.lat, S.inPlace.lng]) > 150) await leavePlace(true);
       else if (now - S.hereAt > 60_000) { S.hereAt = now; if (await here(S.inPlace.id, 'in') === 409) await leavePlace(true); }
@@ -1372,7 +1375,7 @@ let drag = null;
 cv.addEventListener('pointerdown', (e) => { if (ptrs.size > 1) return; drag = { x: e.clientX, y: e.clientY, moved: false, pan: S.pan.slice() }; cv.setPointerCapture(e.pointerId); });
 cv.addEventListener('pointermove', (e) => {
   if (!drag || pinch) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.hypot(dx, dy) > 8) { drag.moved = true; S.follow = false; }
-  if (drag.moved) { const pp = scale(); S.pan = [drag.pan[0] - dx / pp, drag.pan[1] + dy / pp]; const lim = Math.max(200, Math.min(W, H) / pp); const d = Math.hypot(...S.pan); if (d > lim) S.pan = S.pan.map((v) => v * lim / d); }
+  if (drag.moved) { const pp = scale(); S.pan = [drag.pan[0] - dx / pp, drag.pan[1] + dy / pp]; }   // sem trava: dá para passear pelo mapa todo
 });
 cv.addEventListener('pointerup', (e) => {
   const d = drag; drag = null; if (!d || d.moved) return;

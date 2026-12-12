@@ -208,3 +208,7 @@ No painel do dono, o local é achado pelo **CEP** ou pela **cidade + estado** (r
 ## Festa: divulgação 15, 30, 45 ou 60 dias antes
 
 O dono do app define, por local, quantos dias antes a festa aparece no mapa (15, 30, 45 ou 60). No painel `/v1/admin`: campo "Divulgar a festa N dias antes" ao aprovar com 100% de desconto, ou o botões "Divulgar N dias antes" nos planos ativos (`POST /v1/admin/pago?id&plan&antes=60`). Sem valor, vale o padrão do plano.
+
+## Mapas sem travas
+
+No app, o mapa pode ser arrastado sem limite de distância; os lugares são buscados em volta do ponto que o mapa mostra (não só em volta de você). No mapa de criação do local (painel do dono): um dedo arrasta, dois dedos fazem zoom contínuo (pinça), a roda do mouse também, e um toque marca o ponto exato. Zoom de 2 a 21.
