@@ -177,7 +177,14 @@ function picker(box, lat0, lng0, rad, col) {
   const cv = H('canvas'); const g = cv.getContext('2d'); const tiles = new Map(); const st = H('p', { class: 'mut', style: 'margin:6px 0 0' });
   const cep = H('input', { inputmode: 'numeric', maxlength: 9, placeholder: '00000-000' });
   const wrap = H('div', { class: 'mp' }, cv, H('div', { class: 'zb' }, H('button', { type: 'button', on: { click: () => { z = Math.min(20, z + 1); draw(); } } }, '+'), H('button', { type: 'button', on: { click: () => { z = Math.max(3, z - 1); draw(); } } }, '−')), H('div', { class: 'at' }, '© OpenStreetMap'));
-  box.append(H('div', { class: 'cep' }, H('div', {}, H('label', {}, 'CEP'), cep), H('button', { type: 'button', class: 'g', on: { click: async () => {
+  const rua = H('input', { placeholder: 'Rua e número (opcional)', maxlength: 80 }), cid = H('input', { placeholder: 'Cidade', maxlength: 60 });
+  const ufs = H('select', {}, H('option', { value: '' }, 'Estado'), ...'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ').map((s) => H('option', { value: s }, s)));
+  box.append(H('p', { class: 'mut', style: 'margin:0 0 6px' }, 'Para achar o local, use o CEP ou então a cidade + estado (com a rua, se quiser).'),
+    H('div', { class: 'cep' }, H('div', {}, H('label', {}, 'Rua'), rua), H('div', {}, H('label', {}, 'Cidade'), cid), H('div', { style: 'flex:0 1 110px' }, H('label', {}, 'Estado'), ufs), H('button', { type: 'button', class: 'g', on: { click: async () => {
+      if (cid.value.trim().length < 2 || !ufs.value) { st.textContent = 'Preencha a cidade e o estado (ou use o CEP).'; return; }
+      st.textContent = 'Buscando o endereço…'; const r = await api('endereco?rua=' + encodeURIComponent(rua.value) + '&cidade=' + encodeURIComponent(cid.value) + '&uf=' + ufs.value); if (!r.ok) { st.textContent = 'Endereço não encontrado. Confira ou use o CEP.'; return; }
+      st.textContent = r.j.end + ' — confira e toque no ponto exato do local'; lat = cLat = r.j.lat; lng = cLng = r.j.lng; z = rua.value.trim() ? 18 : 13; draw(); } } }, 'Buscar endereço')),
+    H('div', { class: 'cep' }, H('div', {}, H('label', {}, 'CEP'), cep), H('button', { type: 'button', class: 'g', on: { click: async () => {
     st.textContent = 'Buscando o CEP…'; const r = await api('cep?c=' + encodeURIComponent(cep.value)); if (!r.ok) { st.textContent = 'CEP não encontrado.'; return; }
     st.textContent = r.j.end + (r.j.lat == null ? ' (sem posição: aponte no mapa)' : ' — confira e toque no ponto exato do local'); if (r.j.lat != null) { lat = cLat = r.j.lat; lng = cLng = r.j.lng; z = 18; draw(); } } } }, 'Buscar CEP'),
     H('button', { type: 'button', class: 'g', on: { click: () => { if (!navigator.geolocation) return; st.textContent = 'Pegando sua posição…'; navigator.geolocation.getCurrentPosition((q) => { lat = cLat = q.coords.latitude; lng = cLng = q.coords.longitude; z = 19; st.textContent = 'Posição do GPS. Ajuste tocando no mapa, se preciso.'; draw(); }, () => { st.textContent = 'Não consegui a posição.'; }, { enableHighAccuracy: true }); } } }, '📍 Minha posição')), wrap, st);

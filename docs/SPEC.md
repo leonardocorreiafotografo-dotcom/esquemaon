@@ -200,3 +200,7 @@ depois de 7 toques na versão (Eu › Segurança e ajustes › Sobre).
 ## Liberação sob pedido com 100% de desconto
 
 No painel do dono do app (`/v1/admin`), cada pedido de reivindicação pendente tem o botão **Aprovar com 100% de desconto**, com escolha do plano e dos dias. O local é aprovado e o plano fica ativo na hora, sem cobrança e sem cupom (`POST /v1/admin/conta/aprovar?cid&gratis=1&plan=&dias=`). Planos de festa exigem a data cadastrada; sem ela nada muda (400). Na lista de planos ativos aparece "(100% de desconto)".
+
+## Endereço do local
+
+No painel do dono, o local é achado pelo **CEP** ou pela **cidade + estado** (rua opcional): `GET /v1/dono/endereco?rua&cidade&uf` devolve `{end, lat, lng}` (OpenStreetMap). Depois a pessoa confere e toca no ponto exato do mapa.
