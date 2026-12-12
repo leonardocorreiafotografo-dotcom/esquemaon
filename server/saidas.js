@@ -29,13 +29,14 @@ function createSaidas(opts = {}) {
   const all = new Map();                                     // id -> saída
   const byKey = new Map();                                   // segredo do link -> id
 
-  const alive = (s) => s && now() <= s.at + AFTER_MS;
+  const alive = (s) => s && now() <= (s.fe ? s.fe.until : s.at) + AFTER_MS;
   const find = (id) => { const s = all.get(id); return alive(s) ? s : null; };
 
-  /** o = { pn, lat, lng, at, nick, to: [ids], g: [ids de grupo] }. 200 {id, k, n}; 400; 429. */
+  /** o = { pn, lat, lng, at, nick, to: [ids], g: [ids de grupo], fe: { pid, from, until, col, lg } (festa com data: o servidor confere) }. 200 {id, k, n}; 400; 429. */
   function create(p, o = {}) {
     const lat = Number(o.lat), lng = Number(o.lng); if (!okLat(lat) || !okLng(lng)) return { code: 400 };
-    const at = Number(o.at); if (!Number.isFinite(at) || at < now() - 3600_000 || at > now() + 7 * 86400_000) return { code: 400 };
+    const at = Number(o.at); const fe = o.fe && o.fe.pid && Number.isFinite(o.fe.from) && Number.isFinite(o.fe.until) ? { pid: String(o.fe.pid), from: o.fe.from, until: o.fe.until, ...(o.fe.col ? { col: o.fe.col } : {}), ...(o.fe.lg ? { lg: 1 } : {}) } : null;
+    if (!Number.isFinite(at) || (!fe && (at < now() - 3600_000 || at > now() + 7 * 86400_000)) || (fe && (fe.until < now() || at > now() + 200 * 86400_000))) return { code: 400 };
     let owned = 0; for (const s of all.values()) if (alive(s) && s.owner === keyOf(p)) owned++;
     if (owned >= MAX_OWNED) return { code: 429 };
     const me = keyOf(p); const ok = targets(p);
@@ -43,7 +44,7 @@ function createSaidas(opts = {}) {
     for (const id of (Array.isArray(o.to) ? o.to : []).slice(0, MAX_INV)) { const t = ok.get(id); if (t && t.key && t.key !== me) want.set(t.key, t.nick); }
     for (const gid of (Array.isArray(o.g) ? o.g : []).slice(0, 5)) for (const m of groupMembers(p, gid)) if (m.key !== me && !want.has(m.key)) want.set(m.key, m.nick);
     for (const key of [...want.keys()]) if (blockedKey(me, key)) want.delete(key);
-    const s = { id: hex(6), k: hex(12), owner: me, op: p, nick: nickOf(o.nick) || p.slice(0, 3), pn: pname(o.pn) || 'Ponto no mapa', lat, lng, at, inv: new Map() };
+    const s = { id: hex(6), k: hex(12), owner: me, op: p, nick: nickOf(o.nick) || p.slice(0, 3), pn: pname(o.pn) || 'Ponto no mapa', lat, lng, at, fe, inv: new Map() };
     for (const [key, nick] of [...want].slice(0, MAX_INV)) s.inv.set(key, { nick, st: 'wait' });
     all.set(s.id, s); byKey.set(s.k, s.id);
     for (const key of s.inv.keys()) notifyKey(key, { k: 'sai', id: p, s: s.id });
@@ -51,7 +52,7 @@ function createSaidas(opts = {}) {
   }
 
   /** O que quem abre o link vê: quem chamou, lugar e horário. */
-  function peek(k) { const s = find(byKey.get(String(k || ''))); return s ? { nick: s.nick, pn: s.pn, at: s.at } : null; }
+  function peek(k) { const s = find(byKey.get(String(k || ''))); return s ? { nick: s.nick, pn: s.pn, at: s.at, ...(s.fe ? { fe: s.fe, lat: s.lat, lng: s.lng } : {}) } : null; }
 
   /** Resposta: por id (convidado direto) ou por link k (nick = apelido de quem responde). 204; 404; 429 cheio. */
   function answer(p, { id, k, nick }, yes) {
@@ -77,9 +78,9 @@ function createSaidas(opts = {}) {
     for (const s of all.values()) {
       if (!alive(s)) continue;
       const yes = [...s.inv.values()].filter((x) => x.st === 'yes');
-      if (s.owner === me) { out.push({ id: s.id, k: s.k, pn: s.pn, lat: s.lat, lng: s.lng, at: s.at, n: s.inv.size, yes: yes.map((x) => x.nick) }); continue; }
+      if (s.owner === me) { out.push({ id: s.id, k: s.k, pn: s.pn, lat: s.lat, lng: s.lng, at: s.at, ...(s.fe ? { fe: s.fe } : {}), n: s.inv.size, yes: yes.map((x) => x.nick) }); continue; }
       const x = s.inv.get(me); if (!x || x.st === 'no') continue;
-      inc.push({ ow: s.owner, id: s.id, nick: s.nick, pn: s.pn, lat: s.lat, lng: s.lng, at: s.at, st: x.st, yes: yes.length });
+      inc.push({ ow: s.owner, id: s.id, nick: s.nick, pn: s.pn, lat: s.lat, lng: s.lng, at: s.at, ...(s.fe ? { fe: s.fe } : {}), st: x.st, yes: yes.length });
     }
     inc.sort((a, b) => a.at - b.at); out.sort((a, b) => a.at - b.at);
     return { inc, out };

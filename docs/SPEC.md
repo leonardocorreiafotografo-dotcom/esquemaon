@@ -216,3 +216,7 @@ No app, o mapa pode ser arrastado sem limite de distância; os lugares são busc
 ## Selo de local/festa pago visto de longe
 
 Local ou festa com plano (e o que tem data) não encolhe com o zoom: vira um selo redondo em tamanho padrão (logo, nome, data). Quando vários ficam perto, os selos se afastam sem se cobrir e cada um é ligado por uma linha ao ponto exato do local (marcado por um pontinho). Perto o bastante, volta a ser o retângulo normal.
+
+## Convite de festa
+
+Convidar a partir de uma festa paga (com data) cria um convite de festa: o servidor confere e leva no convite o nome, a data/hora, o lugar e a marca (cor e logo) (`/v1/saida/new?pid=<festa>`). O texto do WhatsApp/copiar traz nome e data. Quem recebe vê o cartão (logo, nome, data, hora) e "Ver no mapa do app". **Aceitar e agendar**: a festa fica destacada (contorno irradiando) no mapa, entra na contagem de quem vai e dá para salvar na agenda do celular (.ics). O convite de festa vale até 6 h depois do fim da festa (e pode ser feito até 200 dias antes).
