@@ -116,6 +116,12 @@ celular (as amigas "chegam" sozinhas) e há uma Esquematizadora fictícia no map
 - **Link no WhatsApp**: todo convite tem um link `#saida=...` para quem ainda não está no app (ou não é amigo). Quem abre vê quem chamou, o lugar e a hora, e responde Aceitar / Hoje não.
 - Tudo só na memória; o convite some 6 h depois do horário. Limites: 5 convites abertos por pessoa, 30 convidados.
 
+### Foto padrão, convites para quem está fora do app e parceiro(a)
+
+- **Foto padrão para amigos**: a foto que a pessoa tira ao abrir o app no dia (a mesma foto da noite) é guardada no servidor, ligada ao aparelho, como foto padrão. Ela **só aparece para amigos(as), para membros dos mesmos grupos e em convites** (nunca no radar nem para estranhos) e vale até a próxima foto. Na hora de sair, com o app ativo, o app já pede a foto nova do dia, e ela atualiza amigos e grupos. Nos grupos a foto do dia vale mais que a padrão; sem nenhuma das duas, aparece um ícone.
+- **Convites chegam mesmo com o amigo fora do app**: convites para grupo e para sair são ligados ao aparelho (não ao apelido do dia). Se a pessoa não está com o app aberto, recebe o aviso no celular (Web Push, se ativado) e o cartão aparece na aba Grupos quando ela abrir. A aba Grupos mostra um número com os convites pendentes e os pedidos de entrada nos seus grupos.
+- **Parceiro(a)**: quem tem perfil de casal marca, em Amigos(as), qual amigo(a) é o seu parceiro(a) (só um). Só vale como casal confirmado quando os dois marcam um ao outro. O parceiro(a) confirmado já vem marcado ao criar um grupo ou chamar para sair.
+
 ## Esquematizar: apresentar um amigo(a) (versão por link)
 
 Quem entra no sistema só para fazer esquema para outra pessoa (pode ser casado(a) ou namorando) escolhe **Esquematizar**

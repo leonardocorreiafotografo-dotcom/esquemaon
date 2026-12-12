@@ -25,7 +25,7 @@ assert.strictEqual(g.mine(C)[0].st, 'in');
 assert.deepStrictEqual(g.membersOf(A, mk.id).map((m) => m.id).sort(), [A, C].sort());
 assert.deepStrictEqual(g.membersOf(X, mk.id), []);
 
-const s = createSaidas({ now, notify, mates: (p) => g.matesOf(p), groupMembers: (p, id) => g.membersOf(p, id), blocked });
+const s = createSaidas({ now, notify, mates: (p) => g.matesOf(p), groupMembers: (p, id) => g.membersOf(p, id).map((m) => ({ key: m.id, nick: m.nick })), blockedKey: blocked });
 ev.length = 0;
 const r = s.create(A, { pn: 'Bar do Zé', lat: -27.6, lng: -48.5, at: t + 7200e3, nick: 'Ana', to: [B, D], g: [mk.id] });
 assert.strictEqual(r.code, 200); assert.strictEqual(r.n, 2);        // B (amiga) + C (grupo); D não é amigo

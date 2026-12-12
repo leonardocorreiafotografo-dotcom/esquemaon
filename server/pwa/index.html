@@ -269,7 +269,15 @@ async function sendGroupPhoto(g, force) {
   return ok;
 }
 /** Abriu o app no dia, tirou a foto e confirmou perfil e interesses: a foto de hoje vai para os grupos (no dia, ela vale no lugar da provisória). */
-function refreshGroupPhotos() { S.grp.forEach((g) => { if (g.st === 'in') sendGroupPhoto(g, true); }); loadGroups(); }
+function refreshGroupPhotos() { S.grp.forEach((g) => { if (g.st === 'in') sendGroupPhoto(g, true); }); sendFriendPhoto(true); loadGroups(); }
+/** Foto padrão para amigos(as), grupos e convites: a última foto que eu tirei, até a próxima. Só eles veem. */
+async function sendFriendPhoto(force) {
+  const th = S.tonight.photo; if (S.sim || !th || (!force && S.fphSent === th)) return;
+  const r = await api('POST', '/v1/amigo/photo', { th }); if (r && r.status === 204) S.fphSent = th;
+}
+S.fpics = {};
+async function loadFriendPics() { if (S.sim) return; const r = await api('GET', '/v1/amigo/pics'); if (!r || !r.ok) return; const o = await r.json(); const j = JSON.stringify(Object.keys(o)); if (j !== S.fpj) { S.fpj = j; S.fpics = o; if (S.tab === 'grp' && S.step === 'app' && !$('#sheet').classList.contains('open')) render(); } }
+const fAv = (f, sz) => { const u = S.fpics[f]; sz = sz || 44; return u ? `<img src="${esc(u)}" alt="" style="width:${sz}px;height:${sz}px;border-radius:50%;object-fit:cover;flex:none;border:2px solid var(--line)">` : `<span style="display:inline-flex;width:${sz}px;height:${sz}px;border-radius:50%;flex:none;border:2px dashed var(--line);align-items:center;justify-content:center;color:var(--t2)">👤</span>`; };
 async function loadGroupPics(g) {
   if (S.sim || !g.mem.some((m) => m.ph)) return;
   const r = await api('GET', '/v1/grupo/pics?g=' + g.id); if (!r || !r.ok) return;
@@ -281,13 +289,13 @@ async function loadGroups() {
   const l = await r.json();
   for (const g of l) if (g.st === 'in') { const me = g.mem.find((m) => m.id === P); if (me && (me.ph === 0 || (Date.now() >= dayStart(g) && me.ph !== 2))) sendGroupPhoto(g); }   // sem foto, ou já é o dia e ainda não mandei a de hoje
   const j = JSON.stringify(l); if (j === S.gj) return; S.gj = j; S.grp = l;
-  if (S.tab === 'grp' && S.step === 'app' && !$('#sheet').classList.contains('open')) render();
+  if (S.tab === 'grp' && S.step === 'app' && !$('#sheet').classList.contains('open')) render(); else if (S.step === 'app') { const bg = $('#badgeG'), ng = pendingInv(); bg.textContent = ng; bg.classList.toggle('hide', !ng); }
 }
 async function gcall(path, msg) { const r = await api('POST', '/v1/grupo/' + path); if (r && (r.status === 204 || r.ok)) { if (msg) toast(msg); await loadGroups(); S.gj = ''; await loadGroups(); render(); return r; } toast(r && r.status === 403 ? 'Só o criador faz isso.' : r && r.status === 429 ? 'Limite atingido.' : 'Não foi agora. Tente de novo.'); return null; }
-const pendingInv = () => S.sai.inc.filter((x) => x.st === 'wait').length + S.grp.filter((g) => g.st === 'invited').length;
+const pendingInv = () => S.sai.inc.filter((x) => x.st === 'wait').length + S.grp.filter((g) => g.st === 'invited').length + S.grp.filter((g) => g.st === 'in' && g.own && g.pend && g.pend.length).reduce((n, g) => n + g.pend.length, 0);
 const hhmm = (at) => new Date(at).toLocaleString('pt-BR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 function drawGroups(v) {
-  const photoTxt = (g, m) => (m.ph === 2 ? 'Foto de hoje' : m.ph === 1 ? 'Foto provisória' : 'Sem foto');
+  const photoTxt = (g, m) => (m.ph === 2 ? 'Foto de hoje' : m.ph === 3 ? 'Foto padrão' : m.ph === 1 ? 'Foto provisória' : 'Sem foto');
   const h = S.grp.map((g) => {
     if (g.st === 'pending') return `<div class="card gcard"><div class="gh"><b>${esc(g.n)}</b></div><div class="gmeta"><span>📅 ${esc(fmtWhen(g.at))}</span>${g.pn ? '<span>📍 ' + esc(g.pn) + '</span>' : ''}</div><div class="tip">⏳ Aguardando o criador aprovar sua entrada.</div></div>`;
     if (g.st === 'invited') return '';
@@ -311,14 +319,15 @@ function drawGroups(v) {
   }).join('');
   // convites para entrar em grupo e para sair, que esperam a minha resposta
   const gi = S.grp.filter((g) => g.st === 'invited').map((g) => `<div class="card sai"><b>👯 ${esc(g.from || 'Uma amiga')} te chamou para o grupo ${esc(g.n)}</b><div class="mini">📅 ${esc(fmtWhen(g.at))}${g.pn ? ' · 📍 ' + esc(g.pn) : ''}</div><div class="row"><button class="btn" data-gans="${g.id}|1">Entrar no grupo</button><button class="btn ghost" data-gans="${g.id}|0">Hoje não</button></div></div>`).join('');
-  const si = S.sai.inc.map((x) => `<div class="card sai"><b>🚪 ${esc(x.nick)} te chamou para sair</b><div class="mini">📍 ${esc(x.pn)} · 🕘 ${esc(hhmm(x.at))}${x.yes ? ' · ' + x.yes + (x.yes === 1 ? ' já aceitou' : ' já aceitaram') : ''}</div>
+  const si = S.sai.inc.map((x) => `<div class="card sai"><div style="display:flex;gap:12px;align-items:center">${x.th ? `<img src="${esc(x.th)}" alt="" style="width:46px;height:46px;border-radius:50%;object-fit:cover;flex:none;border:2px solid var(--on)">` : ''}<b>🚪 ${esc(x.nick)} te chamou para sair</b></div><div class="mini">📍 ${esc(x.pn)} · 🕘 ${esc(hhmm(x.at))}${x.yes ? ' · ' + x.yes + (x.yes === 1 ? ' já aceitou' : ' já aceitaram') : ''}</div>
     ${x.st === 'yes' ? `<div class="tip">✓ Combinado! Você vai.</div><div class="row"><button class="btn ghost" data-sgo="${x.id}">📍 Ver no mapa</button><button class="btn ghost" data-sno="${x.id}">Desistir</button></div>` : `<div class="row"><button class="btn" data-syes="${x.id}">Aceitar</button><button class="btn ghost" data-sno="${x.id}">Hoje não</button></div>`}</div>`).join('');
   const so = S.sai.out.map((x) => `<div class="card sai"><b>🚪 Você chamou para sair</b><div class="mini">📍 ${esc(x.pn)} · 🕘 ${esc(hhmm(x.at))}</div><div class="mini">${x.yes.length ? '✓ Aceitaram: ' + x.yes.map(esc).join(', ') : 'Ninguém aceitou ainda'} (${x.n} ${x.n === 1 ? 'convidado' : 'convidados'})</div>
     <div class="row"><button class="btn wa sm" data-slink="${x.id}">💬 Enviar link no WhatsApp</button><button class="btn ghost sm" data-scan="${x.id}">Cancelar</button></div></div>`).join('');
-  const fh = `<div class="card gcard"><b style="font-size:20px">👥 Amigos(as) (${S.fr.length})</b><div class="mini" style="font-size:15px;margin:8px 0 12px">Quem você adiciona pode fazer esquema para você, e você para ela(e), mesmo sem grupo. Convite por link, de uma pessoa só.</div>${S.fr.map((f) => `<div class="row" style="align-items:center;justify-content:space-between;margin:10px 0"><span style="font-size:18px">${esc(f.nick)} <span class="mini">${f.on ? '· no app agora' : ''}</span></span><button class="chip big" data-fdel="${f.f}">Remover</button></div>`).join('')}<button class="addf" id="fAdd">＋ Adicionar amigo(a)</button></div>`;
+  const fh = `<div class="card gcard"><b style="font-size:20px">👥 Amigos(as) (${S.fr.length})</b><div class="mini" style="font-size:15px;margin:8px 0 12px">Quem você adiciona pode fazer esquema para você, e você para ela(e), mesmo sem grupo. Convite por link, de uma pessoa só.</div>${S.prof.who === 'c' ? `<div class="mini" style="margin:0 0 6px">💑 Perfil de casal: marque quem é o seu parceiro(a).</div>` : ''}${S.fr.map((f) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0"><span style="display:flex;align-items:center;gap:12px;min-width:0">${fAv(f.f)}<span style="font-size:18px">${esc(f.nick)}${f.par ? ' 💑' : ''}<span class="mini" style="display:block;margin:2px 0 0">${f.par && f.parOk ? 'Parceiro(a) · confirmado pelos dois' : f.par ? 'Parceiro(a) · falta ele(a) marcar você' : f.on ? 'no app agora' : ''}</span></span></span><span style="display:flex;gap:6px;flex:none">${S.prof.who === 'c' ? `<button class="chip ${f.par ? 'sel' : ''}" data-fpar="${f.f}|${f.par ? 0 : 1}" title="Meu parceiro(a)">💑</button>` : ''}<button class="chip big" data-fdel="${f.f}">Remover</button></span></div>`).join('')}<button class="addf" id="fAdd">＋ Adicionar amigo(a)</button></div>`;
   v.innerHTML = `<h2 style="font-size:30px;margin:6px 0 4px">Grupos</h2><p class="sub" style="font-size:18px">Seus esquemas e grupos para hoje</p>${gi}${si}${so}${fh}<button class="btn" id="gNew" style="font-size:18px">＋ Criar novo grupo</button><button class="btn ghost" id="sNew">🚪 Chamar para sair hoje</button>` + (h || '<p class="mini center" style="margin-top:16px">Nenhum grupo ainda. Crie um, chame seus amigos(as) e mande o link no WhatsApp.</p>');
   const by = (id) => S.grp.find((g) => g.id === id);
   $('#gNew').onclick = openGroupForm; $('#fAdd').onclick = inviteFriend; $('#sNew').onclick = () => openSaida(null); loadFriends();
+  v.querySelectorAll('[data-fpar]').forEach((b) => b.onclick = async () => { const [f, on] = b.dataset.fpar.split('|'); const r = await api('POST', '/v1/amigo/par' + (on === '1' ? '?f=' + f : '')); if (r && (r.status === 204 || r.ok)) { toast(on === '1' ? '💑 Marcado como seu parceiro(a). Só vale como casal confirmado quando ele(a) marcar você também.' : 'Parceiro(a) desmarcado.'); S.frj = ''; await loadFriends(); render(); } else toast('Não deu agora.'); });
   v.querySelectorAll('[data-fdel]').forEach((b) => b.onclick = async () => { if (!confirm('Remover esta amizade?')) return; const r = await api('POST', '/v1/amigo/del?f=' + b.dataset.fdel); if (r && (r.status === 204 || r.ok)) { toast('Removida.'); S.frj = ''; await loadFriends(); render(); } });
   v.querySelectorAll('[data-gph]').forEach((b) => b.onclick = async () => { const g = by(b.dataset.gph); toast((await sendGroupPhoto(g, true)) ? 'Foto provisória atualizada. No dia vale a foto do dia.' : 'Não deu para atualizar agora.'); S.gj = ''; loadGroups(); });
   S.grp.forEach((g) => { if (g.st === 'in') loadGroupPics(g); });
@@ -349,14 +358,14 @@ function openGroupMenu(g) {
   $('#mMap').onclick = () => { closeSheet(); showOnMap({ id: 'g' + g.id, name: g.pn || g.n, lat: g.lat, lng: g.lng, lvl: 0, inn: 0, go: 0, r: g.r || 40 }); };
 }
 /** Amigos(as) no app agora, para escolher: [{ id, nick }]. */
-const friendsOn = () => S.fr.filter((f) => f.on && f.id);
-const friendChips = (att, sel) => { const l = friendsOn(); return l.length ? `<div class="chips">${l.map((f) => `<button class="chip ${sel && sel.has(f.id) ? 'sel' : ''}" ${att}="${f.id}">${esc(f.nick)}</button>`).join('')}</div>` + (S.fr.length > l.length ? `<div class="mini">${S.fr.length - l.length} amigo(s) fora do app agora: chame pelo link do WhatsApp.</div>` : '') : `<div class="mini">${S.fr.length ? 'Seus amigos(as) não estão no app agora: use o link do WhatsApp.' : 'Você ainda não tem amigos(as) adicionados. Adicione na aba Grupos ou use o link do WhatsApp.'}</div>`; };
+const friendsOn = () => S.fr;
+const friendChips = (att, sel) => { const l = friendsOn(); return l.length ? `<div class="chips">${l.map((f) => `<button class="chip ${sel && sel.has(f.f) ? 'sel' : ''}" ${att}="${f.f}" style="display:inline-flex;align-items:center;gap:8px">${fAv(f.f, 26)}${esc(f.nick)}${f.par ? ' 💑' : ''}</button>`).join('')}</div><div class="mini">Quem não está no app agora recebe o aviso no celular, se tiver ativado.</div>` : `<div class="mini">Você ainda não tem amigos(as) adicionados. Adicione na aba Grupos ou use o link do WhatsApp.</div>`; };
 const toggler = (box, att, set) => box.querySelectorAll(`[${att}]`).forEach((b) => b.onclick = () => { const v = b.getAttribute(att); if (set.has(v)) set.delete(v); else set.add(v); b.classList.toggle('sel', set.has(v)); });
 /** Chamar amigos(as) para um grupo que já existe. */
 async function openGroupAdd(g) {
   if (!g) return; await loadFriends(); const box = $('#sheetIn'); box.className = 'in'; const sel = new Set(); const has = new Set(g.mem.map((m) => m.id));
-  const l = friendsOn().filter((f) => !has.has(f.id));
-  box.innerHTML = `<h2>Chamar para ${esc(g.n)}</h2><div class="mini">Quem você chamar recebe o convite no app e responde "Entrar" ou "Hoje não".</div>${l.length ? `<div class="chips">${l.map((f) => `<button class="chip" data-fa="${f.id}">${esc(f.nick)}</button>`).join('')}</div>` : '<div class="tip">Nenhum amigo(a) no app agora para chamar. Use o link do WhatsApp.</div>'}
+  const l = friendsOn().filter((f) => !f.id || !has.has(f.id));
+  box.innerHTML = `<h2>Chamar para ${esc(g.n)}</h2><div class="mini">Quem você chamar recebe o convite no app e responde "Entrar" ou "Hoje não".</div>${l.length ? `<div class="chips">${l.map((f) => `<button class="chip" data-fa="${f.f}" style="display:inline-flex;align-items:center;gap:8px">${fAv(f.f, 26)}${esc(f.nick)}</button>`).join('')}</div>` : '<div class="tip">Você ainda não tem amigos(as) para chamar. Use o link do WhatsApp.</div>'}
     ${l.length ? '<button class="btn" id="faGo">Chamar</button>' : ''}${g.k ? '<button class="btn wa" id="faWa">💬 Enviar convite no WhatsApp</button>' : ''}<button class="btn ghost" id="close">Fechar</button>`;
   $('#sheet').classList.add('open'); $('#close').onclick = closeSheet; toggler(box, 'data-fa', sel);
   const w = $('#faWa'); if (w) w.onclick = () => shareGroup(g);
@@ -389,7 +398,7 @@ async function openSaida(pt, gids) {
   const places = S.places.filter((q) => q.lat != null); let cur = pt;
   const d = new Date(Date.now() + 3600000); d.setMinutes(0, 0, 0); if (d.getHours() < 20 && d.getHours() > 6) d.setHours(21);
   const iso = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  const gs = S.grp.filter((g) => g.st === 'in'); const selF = new Set(), selG = new Set(gids || []);
+  const gs = S.grp.filter((g) => g.st === 'in'); const selF = new Set(S.fr.filter((f) => f.par && f.parOk).map((f) => f.f)), selG = new Set(gids || []);
   box.innerHTML = `<h2>🚪 Convidar pra sair</h2>
     ${pt ? `<div class="card"><b>📍 ${esc(pt.name)}</b></div>` : `<label class="l">Onde</label><select id="sp">${S.loc ? '<option value="here">Onde estou agora</option>' : ''}${places.map((q) => `<option value="${esc(q.id)}">${esc(q.name)}</option>`).join('')}</select>`}
     <label class="l">Quando</label><div class="chips"><button class="chip" data-sh="20">Hoje 20h</button><button class="chip" data-sh="22">Hoje 22h</button><button class="chip" data-sh="24">00h</button></div><input id="st" type="datetime-local" value="${iso}">
@@ -440,11 +449,11 @@ async function openGroupForm() {
     <label class="l">Tolerância</label><select id="gw"><option value="30">± 30 min</option><option value="60" selected>± 1 hora</option><option value="120">± 2 horas</option></select>
     <label class="l">Entrada</label><div class="chips"><button class="chip sel" data-ga="approve">Com minha aprovação</button><button class="chip" data-ga="open">Livre</button></div>
     <label class="l">Quem convida</label><div class="chips"><button class="chip sel" data-gi="owner">Só eu</button><button class="chip" data-gi="members">Todos</button></div>
-    <label class="l">Adicionar amigos(as) agora</label>${friendChips('data-gf', null)}
+    <label class="l">Adicionar amigos(as) agora</label>${friendChips('data-gf', new Set(S.fr.filter((f) => f.par && f.parOk).map((f) => f.f)))}
     <div class="mini">Quem você marcar recebe o convite no app e responde "Entrar" ou "Hoje não". Os outros você chama pelo link do WhatsApp, logo depois de criar.</div>
     <div class="mini">Só o grupo vê as fotos: provisória antes do dia, foto do dia no dia. Você pode mudar tudo isso depois.</div>
     <button class="btn" id="gGo">Criar e convidar</button><button class="btn ghost" id="close">Cancelar</button>`;
-  let ap = 'approve', inv = 'owner'; const addF = new Set(); toggler(box, 'data-gf', addF);
+  let ap = 'approve', inv = 'owner'; const addF = new Set(S.fr.filter((f) => f.par && f.parOk).map((f) => f.f)); toggler(box, 'data-gf', addF);
   box.querySelectorAll('[data-ga]').forEach((b) => b.onclick = () => { ap = b.dataset.ga; box.querySelectorAll('[data-ga]').forEach((x) => x.classList.toggle('sel', x === b)); });
   box.querySelectorAll('[data-gi]').forEach((b) => b.onclick = () => { inv = b.dataset.gi; box.querySelectorAll('[data-gi]').forEach((x) => x.classList.toggle('sel', x === b)); });
   $('#sheet').classList.add('open'); $('#close').onclick = () => $('#sheet').classList.remove('open');
@@ -555,7 +564,7 @@ function apBind(v) {
 
 // ---------------------------------------------------------------- amigos(as) fora de grupo e bloqueados (valem além da noite)
 const fmtDay = (at) => new Date(at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-async function loadFriends() { const r = await api('GET', '/v1/amigo/mine'); if (r && r.ok) { const l = await r.json(); const j = JSON.stringify(l); if (j !== S.frj) { S.frj = j; S.fr = l; if (S.tab === 'grp' && S.step === 'app' && !$('#sheet').classList.contains('open')) render(); } } }
+async function loadFriends() { loadFriendPics(); const r = await api('GET', '/v1/amigo/mine'); if (r && r.ok) { const l = await r.json(); const j = JSON.stringify(l); if (j !== S.frj) { S.frj = j; S.fr = l; if (S.tab === 'grp' && S.step === 'app' && !$('#sheet').classList.contains('open')) render(); } } }
 async function inviteFriend() {
   const r = await api('POST', '/v1/amigo/new?nick=' + encodeURIComponent(S.prof.nick)); if (!r || !r.ok) return toast(r && r.status === 429 ? 'Você já tem convites abertos demais. Espere um pouco.' : r && r.status === 409 ? 'Sua lista de amigos está cheia.' : 'Não deu agora. Tente de novo.');
   const k = (await r.json()).k; const url = location.origin + location.pathname + '#amigo=' + k;
@@ -1538,7 +1547,7 @@ function simApi(method, path, body) {
     if (sm.gs.length >= 3) return Promise.resolve(R(429, {}));
     const x = { id: ('5100' + Math.random().toString(16).slice(2, 10)).slice(0, 12), n, pn: g('pn') || '', lat: +g('x'), lng: +g('y'), r: +g('r') || 60, at: +g('at'), w: +g('w') || 60, color: SIMGC[sm.gs.length % SIMGC.length], ap: g('ap') || 'approve', inv: g('inv') || 'owner', closed: 0, mem: [{ id: P, nick: S.prof.nick || 'Você', own: 1, ph: 0 }], pend: [], k: Array.from({ length: 24 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('') };
     sm.gs.push(x);
-    for (const id of (g('add') || '').split(',').filter(Boolean)) { const f = sm.fr.find((q) => q.id === id); if (!f) continue; x.cv = (x.cv || []).concat(f.nick); later(3000, () => { if (!sm.gs.includes(x)) return; x.cv = x.cv.filter((n) => n !== f.nick); x.mem.push({ id: f.id, nick: f.nick, own: 0, ph: 0 }); toast('👯 ' + f.nick + ' entrou no grupo ' + x.n); refresh(); }); }
+    for (const id of (g('add') || '').split(',').filter(Boolean)) { const f = sm.fr.find((q) => q.f === id || q.id === id); if (!f) continue; x.cv = (x.cv || []).concat(f.nick); later(3000, () => { if (!sm.gs.includes(x)) return; x.cv = x.cv.filter((n) => n !== f.nick); x.mem.push({ id: f.id, nick: f.nick, own: 0, ph: 0 }); toast('👯 ' + f.nick + ' entrou no grupo ' + x.n); refresh(); }); }
     const pool = SIMGN.slice(); const who = (i) => { const nick = pool[(sm.gs.length + i) % pool.length]; return { id: '5100c' + (sm.gs.length * 10 + i).toString(16).padStart(6, '0'), nick }; };
     for (let i = 0; i < 2; i++) later(4000 + i * 7000, () => {          // as amigas chegam pelo convite
       if (!sm.gs.includes(x) || x.closed) return; const f = who(i); if (x.mem.some((m) => m.id === f.id) || x.pend.some((m) => m.id === f.id)) return;
@@ -1554,7 +1563,7 @@ function simApi(method, path, body) {
   if (a === 'grupo/rotate') { const x = gr(); if (!x) return Promise.resolve(R(404, {})); x.k = x.k.split('').reverse().join(''); return Promise.resolve(R(200, { k: x.k })); }
   if (a === 'grupo/photo') return Promise.resolve(R(204, null));
   if (a === 'grupo/pics') return Promise.resolve(R(200, {}));
-  if (a === 'grupo/invite') { const x = gr(); if (!x) return Promise.resolve(R(404, {})); const f = sm.fr.find((q) => q.id === g('to')); if (!f) return Promise.resolve(R(403, {})); x.cv = (x.cv || []).concat(f.nick); later(4000, () => { if (!sm.gs.includes(x)) return; x.cv = (x.cv || []).filter((n) => n !== f.nick); x.mem.push({ id: f.id, nick: f.nick, own: 0, ph: 0 }); toast('👯 ' + f.nick + ' entrou no grupo ' + x.n); refresh(); }); return Promise.resolve(R(204, null)); }
+  if (a === 'grupo/invite') { const x = gr(); if (!x) return Promise.resolve(R(404, {})); const f = sm.fr.find((q) => q.f === g('to') || q.id === g('to')); if (!f) return Promise.resolve(R(403, {})); x.cv = (x.cv || []).concat(f.nick); later(4000, () => { if (!sm.gs.includes(x)) return; x.cv = (x.cv || []).filter((n) => n !== f.nick); x.mem.push({ id: f.id, nick: f.nick, own: 0, ph: 0 }); toast('👯 ' + f.nick + ' entrou no grupo ' + x.n); refresh(); }); return Promise.resolve(R(204, null)); }
   if (a === 'grupo/answer') return Promise.resolve(R(204, null));
   if (a === 'saida/mine') {
     if (!sm.saiSeed && sm.fr.length) { sm.saiSeed = 1; later(7000, () => { const f = sm.fr[0]; if (!f) return; sm.sai.inc.push({ id: '5100e0000001', nick: f.nick, pn: 'Bar da Esquina', lat: sm.at ? sm.at[0] : 0, lng: sm.at ? sm.at[1] : 0, at: Date.now() + 2 * 3600000, st: 'wait', yes: 0 }); toast('🚪 ' + f.nick + ' te chamou para sair! Veja na aba Grupos.'); vibrate(80); S.saj = ''; loadSaidas(); }); }
@@ -1562,7 +1571,7 @@ function simApi(method, path, body) {
   }
   if (a === 'saida/new') {
     const ids = (g('to') || '').split(',').filter(Boolean); const x = { id: ('5100e' + Math.random().toString(16).slice(2, 9)).slice(0, 12), k: 'e'.repeat(24), pn: g('pn') || 'Ponto no mapa', lat: +g('x'), lng: +g('y'), at: +g('at'), n: ids.length, yes: [] };
-    sm.sai.out.push(x); const f0 = sm.fr.find((q) => ids.includes(q.id));
+    sm.sai.out.push(x); const f0 = sm.fr.find((q) => ids.includes(q.f));
     if (f0) later(4500, () => { x.yes.push(f0.nick); toast('✅ ' + f0.nick + ' aceitou seu convite para sair.'); vibrate(60); S.saj = ''; loadSaidas(); });
     return Promise.resolve(R(200, { id: x.id, k: x.k, n: ids.length }));
   }
@@ -1571,12 +1580,15 @@ function simApi(method, path, body) {
   if (a === 'saida/peek') return Promise.resolve(R(404, {}));
   if (a === 'bloq/mine') return Promise.resolve(R(200, sm.ppl.filter((q) => q.bk).map((q) => ({ b: q.id.padEnd(12, '0').slice(0, 12), th: q.th || '', at: Date.now() }))));
   if (a === 'bloq/off') { const q = sm.ppl.find((x) => x.id === g('to') || x.id.padEnd(12, '0').slice(0, 12) === g('b')); if (!q || !q.bk) return Promise.resolve(R(404, {})); q.bk = false; return Promise.resolve(R(204, null)); }
-  if (a === 'amigo/mine') return Promise.resolve(R(200, sm.fr.map((f) => ({ f: f.f, nick: f.nick, on: 1, id: f.id }))));
+  if (a === 'amigo/mine') return Promise.resolve(R(200, sm.fr.map((f) => ({ f: f.f, nick: f.nick, on: 1, id: f.id, par: f.par ? 1 : 0, parOk: f.par ? 1 : 0 }))));
   if (a === 'amigo/new') {
     if (sm.fr.length >= 30) return Promise.resolve(R(409, {}));
     later(6000, () => { const nick = SIMGN[(sm.fr.length + 2) % SIMGN.length]; if (sm.fr.some((f) => f.nick === nick)) return; sm.fr.push({ f: ('5100d' + sm.fr.length).padEnd(12, '0'), id: '5100d00' + sm.fr.length, nick }); toast('👥 ' + nick + ' aceitou seu convite de amizade.'); S.frj = ''; loadFriends(); });
     return Promise.resolve(R(200, { k: '5'.repeat(24) }));
   }
+  if (a === 'amigo/par') { for (const f of sm.fr) f.par = !!g('f') && f.f === g('f'); return Promise.resolve(R(204, null)); }
+  if (a === 'amigo/photo') return Promise.resolve(R(204, null));
+  if (a === 'amigo/pics') return Promise.resolve(R(200, {}));
   if (a === 'amigo/del') { sm.fr = sm.fr.filter((f) => f.f !== g('f')); return Promise.resolve(R(204, null)); }
   if (a === 'amigo/peek' || a === 'amigo/join') return Promise.resolve(R(404, {}));
   if (a === 'apres/mates') { const seen = new Set(); const l = []; for (const f of sm.fr) { seen.add(f.id); l.push({ id: f.id, nick: f.nick, on: 1 }); } for (const x of sm.gs) for (const m of x.mem) if (m.id !== P && !seen.has(m.id)) { seen.add(m.id); l.push({ id: m.id, nick: m.nick, on: 1 }); } return Promise.resolve(R(200, l)); }
@@ -2065,7 +2077,7 @@ $('#sheet').onclick = (e) => { if (e.target.id === 'sheet') closeSheet(); };
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; });
 
 let started = false;
-async function go() { if (started) return; started = true; if (pushOk() && Notification.permission === 'granted') enablePush(true); if (S.native) nat('keepAlive', true); setTimeout(refreshGroupPhotos, 2500); setTimeout(sendPics, 1500); S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); loadGroups().then(() => { checkGroupInvite(); checkFriendInvite(); checkSaidaInvite(); }); loadFriends(); loadSaidas(); setInterval(loadGroups, 20000); setInterval(loadSaidas, 20000); setInterval(() => { if (S.tab === 'grp') S.grp.forEach((g) => g.st === 'in' && loadGroupPics(g)); }, 60000); }
+async function go() { if (started) return; started = true; if (pushOk() && Notification.permission === 'granted') enablePush(true); if (S.native) nat('keepAlive', true); setTimeout(refreshGroupPhotos, 2500); setTimeout(() => sendFriendPhoto(), 3500); setTimeout(sendPics, 1500); S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); loadGroups().then(() => { checkGroupInvite(); checkFriendInvite(); checkSaidaInvite(); }); loadFriends(); loadSaidas(); setInterval(loadGroups, 20000); setInterval(loadSaidas, 20000); setInterval(() => { if (S.tab === 'grp') S.grp.forEach((g) => g.st === 'in' && loadGroupPics(g)); }, 60000); }
 render();
 if (S.step === 'app') go();
 if (S.step === 'photo') setTimeout(() => { if ($('#openCam')) openCam(); }, 300);

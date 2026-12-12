@@ -85,14 +85,28 @@ const contatos = createContatos({
   dkOf: (p) => { const o = owners.get(p); return o ? o.th : null; },
   pOf: (d) => { let best = null, at = 0; for (const [p, o] of owners) if (o.th === d && Date.now() - o.at < OWNER_TTL_MS && o.at >= at) { best = p; at = o.at; } return best; },
 });
+const pOfDk = (d) => { let best = null, at = 0; for (const [p, o] of owners) if (o.th === d && Date.now() - o.at < OWNER_TTL_MS && o.at >= at) { best = p; at = o.at; } return best; };
+const keyOf = (p) => { const o = owners.get(p); return o ? o.th : p; };
+/** Avisa um aparelho pela chave estável: no app, se estiver aberto, e por Web Push, mesmo com o app fechado. */
+function tellKey(key, o) {
+  const p = pOfDk(key); if (p) push(p, Buffer.from(JSON.stringify(o)).toString('base64'));
+  if (o && PUSH_KINDS.has(o.k) && !o.me) wpush.send(key, o.k).catch(() => {});
+}
+// Quem posso chamar: amigos(as) (mesmo fora do app agora) e gente dos meus grupos.
+const targetsOf = (p) => {
+  const m = new Map();
+  for (const f of contatos.friends(p)) { const k = contatos.friendDk(p, f.f); if (k) m.set(f.f, { key: k, nick: f.nick }); }
+  for (const x of grupos.matesOf(p)) { const k = owners.get(x.id) ? owners.get(x.id).th : null; if (k && !m.has(x.id)) m.set(x.id, { key: k, nick: x.nick }); }
+  return m;
+};
 const esquema = createEsquema({
   stable: (a, b) => contatos.blocked(a, b),
   notify: tellTo,
   groups: { entityId: (p) => radar.entityId(p), members: (e) => radar.members(e) },
   needs: (e) => radar.hasWoman(e),                             // a aproximação só liga depois do sim dela
 });
-const grupos = createGrupos({ friends: contatos, blocked: (a, b) => contatos.blocked(a, b), notify: tellTo, dayThumb: (p) => radar.dayThumb(p) });
-const saidas = createSaidas({ notify: tellTo, mates: (p) => grupos.matesOf(p), groupMembers: (p, g) => grupos.membersOf(p, g), blocked: (a, b) => contatos.blocked(a, b) });
+const grupos = createGrupos({ friends: contatos, blocked: (a, b) => contatos.blocked(a, b), notify: tellTo, dayThumb: (p) => radar.dayThumb(p), keyOf, notifyKey: tellKey, resolve: (p, id) => targetsOf(p).get(id) || null });
+const saidas = createSaidas({ notify: tellTo, keyOf, notifyKey: tellKey, targets: targetsOf, groupMembers: (p, g) => grupos.membersOf(p, g).map((m) => ({ key: keyOf(m.id), nick: m.nick })), blockedKey: (a, b) => contatos.blockedDk(a, b) });
 const radar = createRadar({ rel: esquema, grupos, bloq: contatos, goingOf: (p) => places.going(p) });
 const apres = createApresenta({ esquema, radar, grupos, rude, notify: tellTo });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
@@ -338,9 +352,21 @@ const server = http.createServer((req, res) => {
     }
     if (u.pathname.startsWith('/v1/amigo/')) {                                // amigos(as) fora de grupo, por link
       const sp = u.searchParams; const a = u.pathname.slice('/v1/amigo/'.length);
-      if (req.method === 'GET' && a === 'mine') return json(res, 200, contatos.friends(p).map((f) => { const on = f.known && radar.introOk(f.id) ? 1 : 0; return on ? { f: f.f, nick: f.nick, on, id: f.id } : { f: f.f, nick: f.nick, on }; }));
+      if (req.method === 'GET' && a === 'mine') return json(res, 200, contatos.friends(p).map((f) => { const on = f.known && radar.introOk(f.id) ? 1 : 0; const o = { f: f.f, nick: f.nick, on, par: f.par, parOk: f.parOk }; if (on) o.id = f.id; return o; }));
       if (req.method === 'GET' && a === 'peek') { const k = sp.get('k') || ''; const v = /^[0-9a-f]{24}$/.test(k) ? contatos.peek(k) : null; return v ? json(res, 200, v) : bad(res, 404, 'nao'); }
+      if (req.method === 'GET' && a === 'pics') return json(res, 200, contatos.friendPhotos(p));         // fotos padrão dos meus amigos(as)
       if (req.method !== 'POST') return bad(res, 404, 'nao');
+      if (a === 'photo') {                                                    // minha foto padrão: só amigos(as), grupos e convites; vale até a próxima
+        const chunks = []; let n = 0; let dead = false;
+        req.on('data', (c) => { n += c.length; if (n > 24 * 1024) { dead = true; bad(res, 413, 'grande'); req.destroy(); } else chunks.push(c); });
+        req.on('end', () => {
+          if (dead) return;
+          let o; try { o = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (_) { return bad(res, 400, 'json'); }
+          const code = contatos.setPhoto(p, o && o.th); res.writeHead(code); res.end();
+        });
+        return;
+      }
+      if (a === 'par') { const f = sp.get('f') || ''; if (f && !/^[0-9a-f]{12}$/.test(f)) return bad(res, 400, 'parametros'); res.writeHead(contatos.setPartner(p, f)); return res.end(); }
       if (a === 'new') { const r = contatos.invite(p, sp.get('nick')); return r.code === 200 ? json(res, 200, { k: r.k }) : bad(res, r.code, 'nao'); }
       if (a === 'join') {
         const k = sp.get('k') || ''; if (!/^[0-9a-f]{24}$/.test(k)) return bad(res, 400, 'parametros');
@@ -392,11 +418,11 @@ const server = http.createServer((req, res) => {
       const s = sp.get('s') || '', k = sp.get('k') || '';
       const sOk = /^[0-9a-f]{12}$/.test(s), kOk = /^[0-9a-f]{24}$/.test(k);
       const R = (code) => (code === 204 ? (res.writeHead(204), res.end()) : bad(res, code, 'nao'));
-      if (req.method === 'GET' && a === 'mine') return json(res, 200, saidas.mine(p));
+      if (req.method === 'GET' && a === 'mine') { const l = saidas.mine(p); l.inc = l.inc.map(({ ow, ...x }) => { const t = ow && contatos.areFriendKey(p, ow) ? contatos.photoOfDk(ow) : ''; return t ? { ...x, th: t } : x; }); return json(res, 200, l); }
       if (req.method === 'GET' && a === 'peek') { const o = kOk && saidas.peek(k); return o ? json(res, 200, o) : bad(res, 404, 'nao'); }
       if (req.method !== 'POST') return bad(res, 404, 'nao');
       if (a === 'new') {
-        const ids = (sp.get('to') || '').split(',').filter((x) => PSEUDO.test(x)), gs = (sp.get('g') || '').split(',').filter((x) => /^[0-9a-f]{12}$/.test(x));
+        const ids = (sp.get('to') || '').split(',').filter((x) => PSEUDO.test(x) || /^[0-9a-f]{12}$/.test(x)), gs = (sp.get('g') || '').split(',').filter((x) => /^[0-9a-f]{12}$/.test(x));
         const r = saidas.create(p, { pn: sp.get('pn'), lat: parseFloat(sp.get('x')), lng: parseFloat(sp.get('y')), at: sp.get('at'), nick: sp.get('nick'), to: ids, g: gs });
         return r.code === 200 ? json(res, 200, { id: r.id, k: r.k, n: r.n }) : bad(res, r.code, 'nao');
       }
@@ -409,9 +435,9 @@ const server = http.createServer((req, res) => {
       const gOk = /^[0-9a-f]{12}$/.test(g), kOk = /^[0-9a-f]{24}$/.test(k), toOk = PSEUDO.test(to);
       const R = (code) => (code === 204 ? (res.writeHead(204), res.end()) : bad(res, code, 'nao'));
       const a = u.pathname.slice('/v1/grupo/'.length);
-      if (req.method === 'GET' && a === 'mine') return json(res, 200, grupos.mine(p));
+      if (req.method === 'GET' && a === 'mine') return json(res, 200, grupos.mine(p).map((x) => (x.mem ? { ...x, mem: x.mem.map((m) => (m.ph || !contatos.photoOfDk(keyOf(m.id)) ? m : { ...m, ph: 3 })) } : x)));   // ph 3: foto padrão
       if (req.method === 'GET' && a === 'peek') { const o = kOk && grupos.peek(k); return o ? json(res, 200, o) : bad(res, 404, 'nao'); }
-      if (req.method === 'GET' && a === 'pics') { const o = gOk ? grupos.pics(p, g) : null; return o ? json(res, 200, o) : bad(res, 403, 'nao'); }
+      if (req.method === 'GET' && a === 'pics') { const o = gOk ? grupos.pics(p, g) : null; if (o) for (const m of grupos.membersOf(p, g)) if (!o[m.id]) { const t = contatos.photoOfDk(keyOf(m.id)); if (t) o[m.id] = t; } return o ? json(res, 200, o) : bad(res, 403, 'nao'); }
       if (req.method !== 'POST') return bad(res, 404, 'nao');
       if (a === 'photo') {                                                  // foto provisória (antes do dia); no dia vale a foto do dia
         if (!gOk) return bad(res, 400, 'parametros');
@@ -425,14 +451,14 @@ const server = http.createServer((req, res) => {
         return;
       }
       if (a === 'new') {
-        const r = grupos.create(p, { n: sp.get('n'), pn: sp.get('pn'), lat: parseFloat(sp.get('x')), lng: parseFloat(sp.get('y')), r: sp.get('r'), at: sp.get('at'), w: sp.get('w'), ap: sp.get('ap'), inv: sp.get('inv'), nick: sp.get('nick'), add: (sp.get('add') || '').split(',').filter((x) => PSEUDO.test(x)) });
+        const r = grupos.create(p, { n: sp.get('n'), pn: sp.get('pn'), lat: parseFloat(sp.get('x')), lng: parseFloat(sp.get('y')), r: sp.get('r'), at: sp.get('at'), w: sp.get('w'), ap: sp.get('ap'), inv: sp.get('inv'), nick: sp.get('nick'), add: (sp.get('add') || '').split(',').filter((x) => PSEUDO.test(x) || /^[0-9a-f]{12}$/.test(x)) });
         return r.code === 200 ? json(res, 200, { id: r.id, k: r.k }) : bad(res, r.code, r.why || 'nao');
       }
       if (a === 'join') { if (!kOk) return bad(res, 404, 'nao'); const r = grupos.join(p, sp.get('nick'), k); return r.code === 200 ? json(res, 200, { st: r.st, id: r.id }) : bad(res, r.code, 'nao'); }
       if (!gOk) return bad(res, 400, 'parametros');
       if (a === 'decide') return toOk ? R(grupos.decide(p, g, to, sp.get('ok') === '1')) : bad(res, 400, 'parametros');
       if (a === 'kick') return toOk ? R(grupos.kick(p, g, to)) : bad(res, 400, 'parametros');
-      if (a === 'invite') return toOk ? R(grupos.invite(p, g, to)) : bad(res, 400, 'parametros');
+      if (a === 'invite') return toOk || /^[0-9a-f]{12}$/.test(to) ? R(grupos.invite(p, g, to)) : bad(res, 400, 'parametros');
       if (a === 'answer') return R(grupos.answer(p, g, sp.get('ok') === '1'));
       if (a === 'leave') return R(grupos.leave(p, g));
       if (a === 'end') return R(grupos.end(p, g));
