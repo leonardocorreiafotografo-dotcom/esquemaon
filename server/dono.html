@@ -8,7 +8,7 @@ header{display:flex;align-items:center;gap:12px;margin-bottom:18px}header b{font
 h1{font-size:1.5rem;margin:6px 0 4px}h2{font-size:1.1rem;margin:0 0 10px}p.s{color:var(--t2);margin:0 0 16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0}
 label{display:block;font-size:.88rem;color:var(--t2);margin:12px 0 4px}
-input,select{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0f1115;color:var(--tx);font:inherit}
+input,select,textarea{width:100%;padding:12px;border-radius:12px;border:1px solid var(--line);background:#0f1115;color:var(--tx);font:inherit}
 input[type=color]{padding:2px;height:44px;width:70px}input[type=file]{padding:9px}
 button{padding:11px 18px;border-radius:999px;border:0;background:var(--on);color:#05140C;font:700 .95rem system-ui,sans-serif;cursor:pointer;margin:12px 8px 0 0}
 button.g{background:transparent;color:var(--tx);border:1px solid var(--line)}button.d{background:transparent;color:var(--bad);border:1px solid #5a2a2a}button:disabled{opacity:.45}
@@ -55,8 +55,8 @@ svg.bars{width:100%;height:auto;display:block}
     <details style="margin-top:12px" id="novoDet"><summary class="mut" style="cursor:pointer">Não achei: cadastrar meu local ou uma festa</summary>
       <label for="nn">Nome do local ou da festa</label><input id="nn" maxlength="40">
       <div id="nMapa"></div>
-      <label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="nFesta" style="width:auto"> É uma festa única, com data ou período (plano Festa única)</label>
-      <div class="row" id="nDatas" hidden><div><label for="nIni">Começa</label><input id="nIni" type="datetime-local"></div><div><label for="nFim">Termina</label><input id="nFim" type="datetime-local"></div></div>
+      <label class="mut" style="display:flex;gap:8px;align-items:center;margin-top:12px"><input type="checkbox" id="nFesta" style="width:auto"> É uma festa, com data ou período</label>
+      <div id="nDatas" hidden><label for="nPlano">Plano da festa</label><select id="nPlano"></select><p class="mut" id="nPlanoTx" style="margin:6px 0 0"></p><div class="row"><div><label for="nIni">Começa</label><input id="nIni" type="datetime-local"></div><div><label for="nFim">Termina</label><input id="nFim" type="datetime-local"></div></div><label for="nInfo">Detalhes (aparecem para quem abre a festa no app)</label><textarea id="nInfo" maxlength="280" rows="3" placeholder="Atrações, horário, idade mínima, dress code…"></textarea><label for="nLink">Link de compra do ingresso (opcional)</label><input id="nLink" type="url" maxlength="300" placeholder="https://…"></div>
       <button id="nCad">Cadastrar e pedir conferência</button></details>
     <p class="err" id="eNovo"></p><p class="ok" id="oNovo"></p>
   </div>
@@ -74,7 +74,7 @@ const $ = (i) => document.getElementById(i); let TOKEN = sessionStorage.getItem(
 const H = (t, a, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a || {})) { if (n === 'on') for (const [ev, f] of Object.entries(v)) e.addEventListener(ev, f); else if (n === 'class') e.className = v; else e.setAttribute(n, v); } for (const c of k.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c)); return e; };
 async function api(path, body) { const r = await fetch('/v1/dono/' + path, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', ...(TOKEN ? { authorization: 'Bearer ' + TOKEN } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) }); let j = {}; try { j = await r.json(); } catch (_) { } return { ok: r.ok, status: r.status, j }; }
 const MSG = { email: 'E-mail inválido.', usuario: 'Usuário: 3 a 24 letras minúsculas, números, _ ou .', senha: 'A senha precisa de 8 caracteres ou mais.', existe: 'Já existe uma conta com esse e-mail ou usuário.', dados: 'Usuário ou senha incorretos.', espere: 'Muitas tentativas. Espere 10 minutos.', cheio: 'Cadastros indisponíveis agora.',
-  curto: 'O nome é curto demais.', longo: 'O nome é longo demais.', palavras: 'Use no máximo 5 palavras.', caracteres: 'Use só letras e números.', contato: 'Não vale telefone, e-mail nem link no nome.', impropria: 'Esse nome não é aceito.', limite: 'Limite de logins atingido.', permissao: 'Sem permissão.', periodo: 'Período inválido: começa em até 180 dias e dura no máximo 7 dias.', contato_falta: 'Informe um telefone ou CNPJ para conferir.' };
+  curto: 'O nome é curto demais.', longo: 'O nome é longo demais.', palavras: 'Use no máximo 5 palavras.', caracteres: 'Use só letras e números.', contato: 'Não vale telefone, e-mail nem link no nome.', impropria: 'Esse nome não é aceito.', limite: 'Limite de logins atingido.', permissao: 'Sem permissão.', periodo: 'Período inválido para o plano: começa em até 180 dias; a Festa básica dura até 1 dia, as outras até 7 dias.', info_longa: 'Detalhes com no máximo 280 letras.', link: 'O link do ingresso precisa ser um endereço https válido.', contato_falta: 'Informe um telefone ou CNPJ para conferir.' };
 const say = (id, t, ok) => { const e = $(id); e.textContent = t || ''; if (ok != null) e.className = ok ? 'ok' : 'err'; };
 
 $('tEntrar').onclick = () => { $('fEntrar').hidden = false; $('fCriar').hidden = true; $('tEntrar').className = 'on'; $('tCriar').className = ''; };
@@ -101,6 +101,12 @@ function card(p) {
   c.append(H('div', { class: 'lt' }, H('h2', {}, p.n), H('div', {}, H('span', { class: 'chip ok' }, '✔ verificado'), chip)));
   // --- editar
   if (p.ev) c.append(H('p', { class: 'ok', style: 'margin:6px 0 0' }, '🎉 ' + (p.festa ? 'Festa' : 'Festa neste local') + ': ' + fmtP(p.ev) + ' · ' + p.vao + (p.vao === 1 ? ' pessoa programou' : ' pessoas programaram') + ' ir pelo app'));
+  if (p.ev) {                                                           // detalhes da festa e link do ingresso (aparecem no app)
+    const ti = H('textarea', { maxlength: 280, rows: 3, placeholder: 'Atrações, horário, idade mínima, dress code…' }); ti.value = p.ev.info || '';
+    const li = H('input', { type: 'url', maxlength: 300, placeholder: 'https://…', value: p.ev.link || '' }); const fm = H('p', { class: 'mut' });
+    c.append(H('h2', { style: 'margin-top:14px' }, 'Detalhes da festa'), H('label', {}, 'Texto que aparece no app'), ti, H('label', {}, 'Link de compra do ingresso'), li,
+      H('button', { on: { click: async () => { const r = await api('festa', { id: p.id, info: ti.value, link: li.value }); fm.className = r.ok ? 'ok' : 'err'; fm.textContent = r.ok ? 'Salvo. Já aparece no app.' : (MSG[r.j.err] || 'Não deu para salvar.'); } } }, 'Salvar detalhes'), fm);
+  }
   const n = H('input', { maxlength: 40, value: p.n }); const ms = H('p', { class: 'err' });
   const box = H('div', {}); const mp = picker(box, p.lat, p.lng, p.rad, p.marca.col);
   c.append(H('h2', { style: 'margin-top:14px' }, 'Dados do local'), H('label', {}, 'Nome correto'), n, H('p', { class: 'mut', style: 'margin:10px 0 0' }, 'Posição: busque pelo CEP, use o GPS estando no local ou toque no mapa para apontar o lugar exato.'), box,
@@ -112,7 +118,7 @@ function card(p) {
   // --- plano
   if (ME.me.role === 'dono') {
     const pl = H('div', { class: 'plans' }); const pm = H('p', { class: 'mut' });
-    for (const pn of ME.planos) {
+    for (const pn of ME.planos.filter((x) => !p.festa || x.unica)) {
       const di = pn.unica ? H('input', { type: 'datetime-local' }) : null, df = pn.unica ? H('input', { type: 'datetime-local' }) : null;
       pl.append(H('div', { class: 'plan' + ((s.want || s.plan) === pn.id ? ' sel' : '') }, H('b', {}, pn.n), H('div', { class: 'pr' }, 'R$ ' + pn.preco, H('small', {}, ' /' + pn.per)), H('ul', {}, pn.itens.map((i) => H('li', {}, i))),
         pn.unica ? H('div', {}, H('label', {}, 'Começa'), di, H('label', {}, 'Termina'), df) : null,
@@ -235,10 +241,13 @@ $('bBuscar').onclick = async () => {
   for (const p of r.j) box.append(H('div', { class: 'found' }, H('span', {}, p.n), p.livre ? H('button', { style: 'margin:0', on: { click: async () => { const q = await api('reivindicar', { id: p.id, contato: $('cont').value }); if (q.ok) { say('oNovo', 'Pedido enviado. Vamos conferir e liberar.', true); load(); } else say('eNovo', q.status === 400 ? 'Informe um telefone ou CNPJ para conferir.' : 'Não deu para pedir agora.', false); } } }, 'Este local é meu') : H('span', { class: 'chip' }, 'já reivindicado')));
 };
 let novoMapa = null; $('novoDet').addEventListener('toggle', () => { if ($('novoDet').open && !novoMapa) novoMapa = picker($('nMapa'), null, null, 20); });
-$('nFesta').onchange = () => { $('nDatas').hidden = !$('nFesta').checked; };
+const festaPlanos = () => (ME ? ME.planos : []).filter((x) => x.unica);
+const planoTx = () => { const x = festaPlanos().find((q) => q.id === $('nPlano').value); $('nPlanoTx').textContent = x ? 'R$ ' + x.preco + ' por festa · ' + x.itens.join(' · ') : ''; };
+$('nFesta').onchange = () => { $('nDatas').hidden = !$('nFesta').checked; if (!$('nPlano').options.length) { $('nPlano').replaceChildren(...festaPlanos().map((x) => H('option', { value: x.id }, x.n + ' · R$ ' + x.preco))); planoTx(); } };
+$('nPlano').onchange = planoTx;
 $('nCad').onclick = async () => {
   if (!novoMapa) return; const [lat, lng] = novoMapa.get(); const b = { n: $('nn').value, lat, lng, contato: $('cont').value };
-  if ($('nFesta').checked) { b.from = Date.parse($('nIni').value); b.until = Date.parse($('nFim').value); if (!b.from || !b.until) return say('eNovo', 'Escolha quando a festa começa e termina.', false); }
+  if ($('nFesta').checked) { b.plano = $('nPlano').value; b.info = $('nInfo').value; b.link = $('nLink').value; b.from = Date.parse($('nIni').value); b.until = Date.parse($('nFim').value); if (!b.from || !b.until) return say('eNovo', 'Escolha quando a festa começa e termina.', false); }
   const r = await api('local', b); if (r.ok) { say('oNovo', $('nFesta').checked ? 'Festa cadastrada. Depois da conferência e do pagamento, ela aparece no mapa com a data.' : 'Local cadastrado. Vamos conferir e liberar.', true); say('eNovo', ''); load(); }
   else say('eNovo', MSG[r.j.err] || (r.status === 409 ? 'Já existe um local nesse ponto: busque pelo nome.' : 'Confira nome, posição e o telefone ou CNPJ.'), false); };
 async function equipe() {

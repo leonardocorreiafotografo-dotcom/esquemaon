@@ -12,7 +12,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { cleanName } = require('./words.js');
+const { cleanName, rude } = require('./words.js');
 
 const DAY = 86400_000;
 const GRACE_MS = 3 * DAY;               // tolerância depois de vencer
@@ -23,9 +23,12 @@ const PLACE_ID = /^[0-9a-f]{12}$/;
 /** Planos (valores de exemplo: o dono do app ajusta aqui). */
 const PLANS = [
   { id: 'presenca', n: 'Presença', preco: 49, per: 'mês', raios: [20], itens: ['Lugar verificado no mapa', 'Círculo de 20 m de raio (cresce com quem entra)', 'Corrigir nome e localização', 'Painel de movimento (pessoas por hora)', 'Kit de divulgação (cartaz com QR)', 'Logins de gerente'] },
-  { id: 'marca', n: 'Marca', preco: 99, per: 'mês', raios: [20, 30], itens: ['Tudo do Presença', 'Raio de 20 ou 30 m', 'Cor própria no mapa', 'Logo e marca d’água no fundo do lugar', 'Destaque no mapa'], marca: true },
+  { id: 'marca', n: 'Marca', preco: 99, per: 'mês', raios: [20, 30], itens: ['Tudo do Presença', 'Raio de 20 ou 30 m', 'Cor própria no mapa', 'Logo e marca d’água no fundo do lugar', 'Selo de parceiro no mapa'], marca: true },
   { id: 'completo', n: 'Completo', preco: 199, per: 'mês', raios: [20, 30, 40, 50], itens: ['Tudo da Marca', 'Raio de 20, 30, 40 ou 50 m', 'Relatórios completos', 'QR da noite renovável (só entra quem está na festa)', 'Suporte direto'], marca: true, rel: true },
-  { id: 'festa', n: 'Festa única', preco: 149, per: 'festa', raios: [20, 30, 40, 50], unica: true, itens: ['Uma festa com data ou período (até 7 dias)', 'Raio de 20 a 50 m', 'Cor, logo e marca d’água', 'Aparece no mapa antes, com a data', 'Quem usa o app programa a ida: você vê quantos vão', 'Kit de divulgação (cartaz e stories com QR)'], marca: true },
+  { id: 'destaque', n: 'Destaque', preco: 299, per: 'mês', raios: [20, 30, 40, 50], itens: ['Tudo do Completo', 'Contorno irradiando no mapa (chama atenção de longe)', 'Logo como marca d’água: não atrapalha quem entra', 'Prioridade na divulgação'], marca: true, rel: true, brilho: true },
+  { id: 'festa', n: 'Festa básica', preco: 149, per: 'festa', raios: [20, 30, 40, 50], unica: true, dur: DAY, antes: DAY, itens: ['Uma festa de um dia', 'Aparece no mapa 1 dia antes e some no dia seguinte', 'Raio de 20 a 50 m, cor e logo', 'Detalhes e link de compra do ingresso', 'Quem usa o app programa a ida: você vê quantos vão', 'Kit de divulgação (cartaz e stories com QR)'], marca: true },
+  { id: 'festa_longa', n: 'Festa de vários dias', preco: 199, per: 'festa', raios: [20, 30, 40, 50], unica: true, dur: 7 * DAY, antes: DAY, itens: ['Festa de até 7 dias seguidos', 'Aparece no mapa 1 dia antes e some no dia seguinte ao fim', 'Raio de 20 a 50 m, cor e logo', 'Detalhes e link de compra do ingresso', 'Contagem de quem vai pelo app', 'Kit de divulgação (cartaz e stories com QR)'], marca: true },
+  { id: 'festa_destaque', n: 'Festa destaque', preco: 349, per: 'festa', raios: [20, 30, 40, 50], unica: true, dur: 7 * DAY, antes: 15 * DAY, itens: ['Festa de 1 a 7 dias', 'Aparece no mapa até 15 dias antes', 'Logo sólida no centro do círculo', 'Contorno irradiando no mapa', 'Detalhes e link de compra do ingresso', 'Contagem de quem vai pelo app', 'Kit de divulgação (cartaz e stories com QR)'], marca: true, brilho: true, logoSolida: true },
 ];
 const BASE_R = 10;                      // lugar sem plano: 10 m de raio
 const MAX_EV_MS = 7 * DAY, AHEAD_MS = 180 * DAY;
@@ -139,10 +142,12 @@ function createAccounts(opts = {}) {
     if (u.role !== 'dono') return { code: 403 };
     const nm = cleanName(name, 5); if (!nm.ok) return { code: 400, why: nm.why };
     if (String(contact || '').trim().length < 6) return { code: 400, why: 'contato_falta' };
-    if (ev && !okPeriod(ev.from, ev.until)) return { code: 400, why: 'periodo' };
-    const r = places.addVenue(nm.name, lat, lng, 'acct:' + u.id, ev ? { party: true, ev: { from: ev.from, until: ev.until } } : null); if (!r.id) return { code: r.code || 400 };
+    const fp = ev ? plan(ev.plan || 'festa') : null; if (ev && (!fp || !fp.unica)) return { code: 400, why: 'periodo' };
+    if (ev && !okPeriod(ev.from, ev.until, fp)) return { code: 400, why: 'periodo' };
+    const ei = ev ? cleanEvInfo(ev.info, ev.link) : null; if (ei && !ei.ok) return { code: 400, why: ei.why };
+    const r = places.addVenue(nm.name, lat, lng, 'acct:' + u.id, ev ? { party: true, ev: { from: ev.from, until: ev.until, ...(ei.info ? { info: ei.info } : {}), ...(ei.link ? { link: ei.link } : {}) } } : null); if (!r.id) return { code: r.code || 400 };
     const c = claimPlace(u, r.id, contact); if (c !== 204) return { code: c };
-    if (ev) { const s = subs.get(r.id) || {}; s.want = 'festa'; subs.set(r.id, s); dirty = true; }
+    if (ev) { const s = subs.get(r.id) || {}; s.want = fp.id; subs.set(r.id, s); dirty = true; }
     return { code: 200, id: r.id };
   }
 
@@ -173,7 +178,7 @@ function createAccounts(opts = {}) {
   function choosePlan(u, id, pid, ev) {
     if (u.role !== 'dono') return 403;
     if (!canEdit(u, id)) return 403; const p = plan(pid); if (!p) return 400;
-    if (p.unica) { if (!ev || !okPeriod(ev.from, ev.until)) return 400; places.setEvent(id, ev.from, ev.until); }
+    if (p.unica) { if (!ev || !okPeriod(ev.from, ev.until, p)) return 400; places.setEvent(id, ev.from, ev.until); }
     const s = subs.get(id) || {}; s.want = pid; subs.set(id, s); dirty = true; return 204;
   }
   /** O dono do app registrou um pagamento: o plano vale por mais [dias] dias (a partir de hoje ou do fim do período atual). */
@@ -197,13 +202,42 @@ function createAccounts(opts = {}) {
   /** 0 = lugar básico (branco), 1 = verificado com plano, 2 = com marca. */
   function tierOf(pl) { if (!pl.acct) return pl.owner ? 1 : 0; const p = planOf(pl.id); return !p ? 0 : p.marca ? 2 : 1; }
   /** Festa nova (lugar criado só para ela) só aparece no mapa com o plano pago. */
-  function visible(pl) { return !pl.party || !!planOf(pl.id); }
+  function visible(pl) { return !pl.party || (!!planOf(pl.id) && evOpen(pl)); }
   function setRad(u, id, r) {
     if (!canEdit(u, id)) return 403; const p = planOf(id); if (!p) return 402; r = parseInt(r, 10); if (!p.raios.includes(r)) return 400;
     const b = brand.get(id) || { ok: false }; b.rad = r; brand.set(id, b); dirty = true; return 204;
   }
   /** Período da festa: começa em até 180 dias, dura até 7 dias. */
-  function okPeriod(from, until) { const t = now(); return Number.isFinite(from) && Number.isFinite(until) && from >= t - 3600_000 && from <= t + AHEAD_MS && until > from && until - from <= MAX_EV_MS; }
+  /** Detalhes da festa: texto curto e link de ingresso (só https). Devolve { ok, info, link } ou { ok:false, why }. */
+  function cleanEvInfo(info, link) {
+    const t = String(info || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (t.length > 280) return { ok: false, why: 'info_longa' };
+    if (t && rude(t)) return { ok: false, why: 'impropria' };
+    let l = String(link || '').trim();
+    if (l) {
+      if (l.length > 300) return { ok: false, why: 'link' };
+      if (!/^https?:\/\//i.test(l)) l = 'https://' + l;
+      let url; try { url = new URL(l); } catch { return { ok: false, why: 'link' }; }
+      if (url.protocol !== 'https:' || !url.hostname.includes('.') || url.username || url.password) return { ok: false, why: 'link' };
+      if (rude(url.hostname + ' ' + url.pathname)) return { ok: false, why: 'impropria' };
+      l = url.href;
+    }
+    return { ok: true, info: t, link: l };
+  }
+  /** O dono ou o gerente escreve os detalhes da festa e o link de compra do ingresso. */
+  function setEventInfo(u, id, info, link) {
+    if (!canEdit(u, id)) return { code: 403 };
+    const pl = places.get(id); if (!pl || !pl.ev) return { code: 404 };
+    const c = cleanEvInfo(info, link); if (!c.ok) return { code: 400, why: c.why };
+    if (c.info) pl.ev.info = c.info; else delete pl.ev.info;
+    if (c.link) pl.ev.link = c.link; else delete pl.ev.link;
+    places.touch(); return { code: 204 };
+  }
+  function okPeriod(from, until, p) { const t = now(); return Number.isFinite(from) && Number.isFinite(until) && from >= t - 3600_000 && from <= t + AHEAD_MS && until > from && until - from <= Math.min(MAX_EV_MS, (p && p.dur) || MAX_EV_MS); }
+  /** A data da festa já aparece no mapa? Básica e de vários dias: 1 dia antes. Destaque: até 15 dias antes. */
+  function evOpen(pl) { if (!pl.ev) return false; const s = subs.get(pl.id) || {}; const p = plan(s.plan) || plan(s.want); const antes = p && p.unica ? p.antes : DAY; return now() >= pl.ev.from - antes; }
+  /** Destaque no mapa: contorno irradiando; logo sólida só em festa (em local ela fica de marca d'água). */
+  function looks(pl) { const p = planOf(pl.id); if (!p) return null; const o = {}; if (p.brilho) o.hl = 1; if (p.logoSolida && pl.ev) o.ls = 1; return o.hl || o.ls ? o : null; }
 
   // ------------------------------------------------------------------ marca
   const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -273,7 +307,7 @@ function createAccounts(opts = {}) {
 
   function tick() { const t = now(); for (const [k, v] of sess) if (v.exp < t) { sess.delete(k); dirty = true; } for (const [k, v] of fails) if (v.until && v.until < t) fails.delete(k); save(); }
 
-  return { radiusOf, tierOf, visible, setRad, register, login, userOf, logout, claimPlace, addPlace, approveClaim, rejectClaim, edit, canEdit, placeIds, sub, planOf, choosePlan, markPaid, setBrand, approveLogo, brandOf, logo, addStaff, staff, removeStaff, overview, search, adminView, tick, save, PLANS };
+  return { radiusOf, tierOf, visible, evOpen, looks, setEventInfo, cleanEvInfo, setRad, register, login, userOf, logout, claimPlace, addPlace, approveClaim, rejectClaim, edit, canEdit, placeIds, sub, planOf, choosePlan, markPaid, setBrand, approveLogo, brandOf, logo, addStaff, staff, removeStaff, overview, search, adminView, tick, save, PLANS };
 }
 
 module.exports = { createAccounts, PLANS };

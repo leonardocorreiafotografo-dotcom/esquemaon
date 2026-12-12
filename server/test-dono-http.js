@@ -52,6 +52,20 @@ server.listen(0, '127.0.0.1', async () => {
     // quem passa por aqui não renomeia o lugar
     const rn = await jr(port, 'POST', `/v1/here?p=aaaaaaaa&t=${tk}&id=${id}&s=reg&lat=-10.9&lng=-37.07&n=Trocado`); assert.ok([204, 400].includes(rn.code));
     assert.strictEqual(places.get(id).n, 'Zé Bar Oficial');
+    // festa destaque: cadastrada com plano, detalhes e link; aparece 10 dias antes, brilha e tem a logo sólida
+    { const from = Date.now() + 10 * 86400_000;
+      const fe = await jr(port, 'POST', '/v1/dono/local', { n: 'Baile Neon', lat: -10.91, lng: -37.07, contato: '(79) 99999-0000', from, until: from + 6 * 3600_000, plano: 'festa_destaque', info: 'DJ convidado', link: 'ingressos.exemplo.com/neon' }, T);
+      assert.strictEqual(fe.code, 200); const fid = fe.j.id;
+      const c2 = (await jr(port, 'GET', '/v1/admin/contas', undefined, null, ADMIN)).j.claims.find((c) => c.id === fid && c.st === 'novo');
+      await jr(port, 'POST', '/v1/admin/conta/aprovar?cid=' + c2.cid, undefined, null, ADMIN);
+      assert.strictEqual((await jr(port, 'POST', `/v1/admin/pago?id=${fid}&plan=festa_destaque`, undefined, null, ADMIN)).code, 204);
+      let fo = (await jr(port, 'GET', '/v1/places?lat=-10.91&lng=-37.07&r=1')).j.find((x) => x.id === fid);
+      assert.ok(fo && fo.hl === 1 && fo.ls === 1); assert.deepStrictEqual([fo.ev.info, fo.ev.link], ['DJ convidado', 'https://ingressos.exemplo.com/neon']);
+      assert.strictEqual((await jr(port, 'POST', '/v1/dono/festa', { id: fid, info: 'DJ e banda', link: 'javascript:alert(1)' }, T)).code, 400);
+      assert.strictEqual((await jr(port, 'POST', '/v1/dono/festa', { id: fid, info: 'DJ e banda', link: 'https://sympla.com.br/neon' }, T)).code, 204);
+      fo = (await jr(port, 'GET', '/v1/places?lat=-10.91&lng=-37.07&r=1')).j.find((x) => x.id === fid); assert.deepStrictEqual([fo.ev.info, fo.ev.link], ['DJ e banda', 'https://sympla.com.br/neon']);
+      const bas = await jr(port, 'POST', '/v1/dono/local', { n: 'Baile Simples', lat: -10.92, lng: -37.07, contato: '(79) 99999-0000', from, until: from + 2 * 86400_000, plano: 'festa' }, T);
+      assert.strictEqual(bas.code, 400); }
     // sair
     await jr(port, 'POST', '/v1/dono/sair', {}, T); assert.strictEqual((await jr(port, 'GET', '/v1/dono/eu', undefined, T)).code, 401);
     console.log('painel do dono (HTTP): todos os testes passaram');

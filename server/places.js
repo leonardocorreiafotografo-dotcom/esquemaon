@@ -236,7 +236,7 @@ function createPlaces(opts = {}) {
   function setEvent(id, from, until) {
     const pl = places.get(id); if (!pl) return 404;
     if (from == null) { delete pl.ev; dirty = true; return 204; }
-    pl.ev = { from, until }; if (!pl.vao) pl.vao = new Set(); dirty = true; return 204;
+    pl.ev = { ...(pl.ev || {}), from, until }; if (!pl.vao) pl.vao = new Set(); dirty = true; return 204;
   }
   /** "Vou nessa festa": entra na contagem de quem vai (só um número, sem quem é). [on] false desmarca. */
   function rsvp(p, id, on) {

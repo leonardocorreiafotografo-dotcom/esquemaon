@@ -113,7 +113,8 @@ assert.ok(ac.search('clube').some((o) => o.id === nv.id && !o.livre));
   assert.ok(!ac.visible(F));                                                          // sem pagar, não aparece
   const c2 = ac.adminView().claims.find((c) => c.id === f.id && c.st === 'novo'); ac.approveClaim(c2.cid);
   assert.strictEqual(ac.sub(f.id).want, 'festa'); assert.ok(ac.markPaid(f.id, 'festa'));
-  assert.ok(ac.visible(F)); assert.strictEqual(ac.sub(f.id).until, until + 6 * 3600_000);
+  assert.ok(!ac.visible(F));                                                          // básica: só 1 dia antes
+  T = from - 20 * 3600_000; assert.ok(ac.visible(F)); assert.strictEqual(ac.sub(f.id).until, until + 6 * 3600_000);
   assert.strictEqual(ac.setRad(bob, f.id, 50), 204); assert.strictEqual(ac.radiusOf(F), 50);
   for (const q of ['d1000000', 'd2000000', 'd3000000']) assert.strictEqual(pl.rsvp(q, f.id, true), 204);
   pl.rsvp('d1000000', f.id, true); pl.rsvp('d3000000', f.id, false);
@@ -125,6 +126,36 @@ assert.ok(ac.search('clube').some((o) => o.id === nv.id && !o.livre));
   assert.strictEqual(ac.choosePlan(bob, nv.id, 'festa'), 400);                       // sem período
   assert.strictEqual(ac.choosePlan(bob, nv.id, 'festa', { from: T + 3600_000, until: T + 5 * 3600_000 }), 204);
   assert.ok(pl.get(nv.id).ev); assert.ok(ac.visible(pl.get(nv.id)));                // lugar normal continua aparecendo
+}
+// ---- planos de festa: básica (1 dia), vários dias, destaque (aparece até 15 dias antes, logo sólida)
+{
+  const D = 86400_000, from = T + 10 * D;
+  assert.strictEqual(ac.addPlace(bob, 'Baile Longo', LAT + 0.05, LNG, '(11) 97777-0000', { from, until: from + 2 * D }).why, 'periodo');   // básica: 1 dia só
+  const lg = ac.addPlace(bob, 'Baile Longo', LAT + 0.05, LNG, '(11) 97777-0000', { from, until: from + 2 * D, plan: 'festa_longa' }); assert.strictEqual(lg.code, 200);
+  assert.strictEqual(ac.addPlace(bob, 'Baile Gordo', LAT + 0.05, LNG, '(11) 97777-0000', { from, until: from + 8 * D, plan: 'festa_longa' }).why, 'periodo');
+  assert.strictEqual(ac.addPlace(bob, 'Baile Ruim', LAT + 0.05, LNG, '(11) 97777-0000', { from, until: from + D, plan: 'presenca' }).why, 'periodo');
+  assert.strictEqual(ac.addPlace(bob, 'Baile X', LAT + 0.05, LNG, '(11) 97777-0000', { from, until: from + D, link: 'javascript:alert(1)' }).why, 'link');
+  const ds = ac.addPlace(bob, 'Baile Destaque', LAT + 0.06, LNG, '(11) 97777-0000', { from, until: from + D, plan: 'festa_destaque', info: 'Open bar até 1h.  DJ  convidado', link: 'ingressos.exemplo.com/baile?x=1' });
+  assert.strictEqual(ds.code, 200);
+  const L = pl.get(lg.id), S = pl.get(ds.id);
+  assert.deepStrictEqual([S.ev.info, S.ev.link], ['Open bar até 1h. DJ convidado', 'https://ingressos.exemplo.com/baile?x=1']);
+  for (const id of [lg.id, ds.id]) { const c = ac.adminView().claims.find((x) => x.id === id && x.st === 'novo'); ac.approveClaim(c.cid); }
+  assert.strictEqual(ac.sub(lg.id).want, 'festa_longa'); assert.strictEqual(ac.sub(ds.id).want, 'festa_destaque');
+  ac.markPaid(lg.id, 'festa_longa'); ac.markPaid(ds.id, 'festa_destaque');
+  assert.ok(!ac.visible(L)); assert.ok(ac.visible(S));                                // 10 dias antes: só a destaque aparece
+  assert.deepStrictEqual(ac.looks(S), { hl: 1, ls: 1 }); assert.strictEqual(ac.looks(L), null);
+  // detalhes e link de ingresso: dono edita; outro não; palavrão e link ruim barrados
+  assert.strictEqual(ac.setEventInfo(bob, lg.id, 'Três dias de forró', 'https://sympla.com.br/x').code, 204);
+  assert.deepStrictEqual([L.ev.info, L.ev.link], ['Três dias de forró', 'https://sympla.com.br/x']);
+  assert.strictEqual(ac.setEventInfo(ana, lg.id, 'oi', '').code, 403);
+  assert.strictEqual(ac.setEventInfo(bob, lg.id, 'vem porra', '').why, 'impropria');
+  assert.strictEqual(ac.setEventInfo(bob, lg.id, '', 'http://inseguro.com').why, 'link');
+  assert.strictEqual(ac.setEventInfo(bob, lg.id, 'x'.repeat(281), '').why, 'info_longa');
+  assert.strictEqual(ac.setEventInfo(bob, lg.id, '', '').code, 204); assert.ok(!('info' in L.ev) && !('link' in L.ev));
+  T = from - 20 * 3600_000; assert.ok(ac.visible(L));                                  // vários dias: também 1 dia antes
+  const pid = ac.placeIds(bob).find((id) => !pl.get(id).party); ac.markPaid(pid, 'destaque');
+  assert.deepStrictEqual(ac.looks(pl.get(pid)), { hl: 1 });                           // lugar destaque: brilha, mas a logo não fica sólida
+  assert.ok(ac.PLANS.find((p) => p.id === 'destaque').preco > ac.PLANS.find((p) => p.id === 'completo').preco);
 }
 // ---- "vou pra lá": vale 1 h
 pl.here('eeeeeeee', 'abcdef012345', 'going', {}); assert.strictEqual(pl.going('eeeeeeee'), 'abcdef012345');

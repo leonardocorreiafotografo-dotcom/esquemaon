@@ -252,7 +252,7 @@ const server = http.createServer((req, res) => {
     for (const o of places.list(lat, lng, r)) {
       const pl = o.k === 'a' ? null : places.get(o.id);
       if (pl && !acct.visible(pl)) continue;                                // festa ainda não paga: não aparece
-      if (pl) o.t = acct.tierOf(pl);                                         // 0 básico (branco), 1 verificado, 2 com marca
+      if (pl) { o.t = acct.tierOf(pl); Object.assign(o, acct.looks(pl)); if (o.ev && !acct.evOpen(pl)) { delete o.ev; delete o.vao; } }   // faixa, destaque; a data só aparece na janela do plano
       const b = o.cred ? acct.brandOf(o.id) : null; out.push(b ? { ...o, ...b } : o);
     }
     return json(res, 200, out);

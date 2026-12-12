@@ -79,7 +79,7 @@ function dono(opts) {
       const done = (code, extra) => { acct.save(); places.save(); res.writeHead(code, { 'cache-control': 'no-store' }); res.end(); return extra; };
       if (sub === 'reivindicar') { const c = acct.claimPlace(me, String(b.id || ''), b.contato); return c === 204 ? done(204) : fail(res, c, 'pedido'); }
       if (sub === 'local') {
-        const ev = b.from != null ? { from: num(b.from), until: num(b.until) } : null;
+        const ev = b.from != null ? { from: num(b.from), until: num(b.until), plan: String(b.plano || 'festa'), info: b.info, link: b.link } : null;
         const r = acct.addPlace(me, b.n, num(b.lat), num(b.lng), b.contato, ev);
         return r.code === 200 ? (acct.save(), places.save(), json(res, 200, { id: r.id })) : fail(res, r.code, r.why || 'pedido');
       }
@@ -88,6 +88,7 @@ function dono(opts) {
         return r.code === 204 ? done(204) : fail(res, r.code, r.why || 'pedido');
       }
       if (sub === 'plano') { const c = acct.choosePlan(me, String(b.id || ''), String(b.plan || ''), b.from != null ? { from: num(b.from), until: num(b.until) } : null); return c === 204 ? done(204) : fail(res, c, 'pedido'); }
+      if (sub === 'festa') { const r = acct.setEventInfo(me, String(b.id || ''), b.info, b.link); return r.code === 204 ? done(204) : fail(res, r.code, r.why || 'pedido'); }
       if (sub === 'raio') { const c = acct.setRad(me, String(b.id || ''), b.r); return c === 204 ? done(204) : fail(res, c, 'raio'); }
       if (sub === 'marca') {
         const r = acct.setBrand(me, String(b.id || ''), b.col, b.logo === null ? null : b.logo);
