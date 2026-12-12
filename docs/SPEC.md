@@ -60,6 +60,23 @@ convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido 
   grupo passa para o membro mais antigo; se não sobra ninguém, o grupo acaba.
 - Até 3 grupos por criador, 30 membros. Tudo em memória; some 12 h depois do horário.
 
+## App Android = atalho para a versão por link
+
+O app abre o endereço `https://srv2189090.hstgr.cloud/app/` dentro de um WebView (`WebActivity`): toda atualização do site vale na
+próxima abertura, como no navegador. Tem GPS (permissão do Android), câmera (prova de rosto), avisos nativos e abre os links de
+convite (`/app/...#grupo=` etc.) dentro do app. A versão nativa antiga continua no APK, sem ser a porta de entrada.
+
+## Tela apagada e segundo plano
+
+- **Navegador (link / PWA):** o celular congela a página com a tela apagada. Ao apagar, o app avisa o servidor (`POST /v1/radar/bg`):
+  a pessoa fica **visível por até 10 min** no último lugar e **ativa por até 30 min** (esquema, interesses e avisos valem);
+  depois sai do radar. Os chamados chegam por **notificação (Web Push)**, com conteúdo cifrado que leva só o tipo do aviso; o texto
+  é montado no aparelho. Ao voltar ao app, tudo se normaliza e ela(e) volta a ser visível.
+- **App Android:** um serviço (aviso fixo discreto) mantém o GPS e a página rodando com a tela apagada, também por no máximo
+  **30 min**, com visibilidade de no máximo **10 min** (regra do servidor). Depois o serviço e a página param e um aviso diz
+  "Radar pausado: abra o app para voltar".
+- A visibilidade é limitada de propósito: ninguém fica sendo visto sem estar interagindo.
+
 ## Links para divulgar e convidar
 
 - **Divulgação:** `https://srv2189090.hstgr.cloud/app/convite` (página de apresentação, com prévia no WhatsApp; o botão abre o app).

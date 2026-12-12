@@ -33,21 +33,42 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:hardwareAccelerated="true">
 
+        <!-- O EsquemaOn por link dentro do app (atalho para o servidor: atualiza sozinho). É a porta de entrada do app. -->
         <activity
-            android:name=".MainActivity"
+            android:name=".WebActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- links de convite (grupo, amigo, casal) abrem dentro do app -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="srv2189090.hstgr.cloud" android:pathPrefix="/app" />
+            </intent-filter>
         </activity>
+
+        <!-- Versão nativa antiga (malha, galera): continua no app, mas não é mais a porta de entrada -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="fullSensor"
             tools:replace="screenOrientation" />
+
+        <service
+            android:name=".WebService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <service
             android:name=".NightService"

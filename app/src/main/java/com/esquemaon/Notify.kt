@@ -41,4 +41,16 @@ object Notify {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setColor(0xFF00E676.toInt()).build()
         try { NotificationManagerCompat.from(c).notify(100 + kind.hashCode() % 50, n) } catch (_: SecurityException) { }
     }
+
+    /** Aviso vindo da página (versão por link dentro do app): título e texto já montados, sem nome nem foto. */
+    fun web(c: Context, title: String, text: String, tag: String) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(c, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val nm = c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel(CH, c.getString(R.string.n_channel), NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) })
+        val open = PendingIntent.getActivity(c, tag.hashCode(), Intent(c, WebActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(c, CH).setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text)
+            .setAutoCancel(true).setContentIntent(open).setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setColor(0xFF00E676.toInt()).build()
+        try { NotificationManagerCompat.from(c).notify(200 + (tag.hashCode() and 0x3f), n) } catch (_: SecurityException) { }
+    }
 }

@@ -575,6 +575,55 @@ async function doHide(id, msg) {
   closeSheet(); toast(msg);
 }
 
+
+// ---------------------------------------------------------------- segundo plano e avisos
+// Tela apagada: no navegador o celular congela o app; o servidor mantém você no radar por 10 min (visível) e ativo por 30 min,
+// e os AVISOS chegam por notificação (Web Push). No app Android o radar continua rodando até 30 min com a tela apagada.
+// Depois disso você precisa abrir o app de novo. Visível é só por pouco tempo, para não ficar gente vista sem interagir.
+const BG_MAX_MS = 30 * 60_000, BG_SEEN_MS = 10 * 60_000;
+S.native = !!window.EsquemaOnAndroid; S.bgAt = 0; S.bgStop = false;
+const hidden = () => document.visibilityState !== 'visible';
+const nat = (f, ...a) => { try { return window.EsquemaOnAndroid && window.EsquemaOnAndroid[f] ? window.EsquemaOnAndroid[f](...a) : undefined; } catch (_) { return undefined; } };
+function goBackground() {
+  if (S.bgAt || S.step !== 'app' || S.sim) return; S.bgAt = Date.now();
+  try { navigator.sendBeacon(`/v1/radar/bg?${q()}`, ''); } catch (_) { api('POST', '/v1/radar/bg'); }     // avisa o servidor: visível por até 10 min, ativo por até 30
+}
+function backForeground() {
+  const was = S.bgAt; S.bgAt = 0; S.bgStop = false; S.lastOn = 0; S.mineAt = 0;
+  if (was && Date.now() - was > BG_SEEN_MS && !S.sim) toast('Você ficou invisível enquanto a tela estava apagada. Voltou ao radar.');
+  if (S.native) nat('keepAlive', true);
+}
+document.addEventListener('visibilitychange', () => { if (hidden()) goBackground(); else backForeground(); });
+window.addEventListener('pagehide', () => { if (S.native) return; goBackground(); });
+/** App Android: a localização nativa chega aqui mesmo com a tela apagada. */
+window.__nativeLoc = (lat, lng, acc) => { if (S.sim || !(lat >= -90 && lat <= 90)) return; S.loc = [lat, lng]; S.acc = acc; S.locErr = ''; };
+/** Aviso nativo (app Android) quando algo chega com a tela apagada. */
+const NOTI = { int: ['Alguém quer te conhecer 💜', 'Abra o app para ver.'], esq: ['Deu esquema! 💜', 'Abra o app para continuar.'], msg: ['Nova mensagem', 'Seu esquema escreveu.'], apr: ['Um amigo(a) quer te apresentar alguém', 'Abra o app para autorizar.'], gpend: ['Pedido para entrar no seu grupo', 'Abra o app para decidir.'], ap: ['Aproximação ligada 📍', 'A linha apareceu no mapa.'], amigo: ['Novo amigo(a)', 'Um convite seu foi aceito.'] };
+function nativeNotify(k) { if (!S.native || !hidden() || !NOTI[k]) return; nat('notify', NOTI[k][0], NOTI[k][1], k); }
+
+// Web Push (navegador): permissão, inscrição no servidor e o aviso com a tela apagada.
+const pushOk = () => !S.native && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const pushAsk = () => pushOk() && !S.sim && Notification.permission === 'default' && (store.get('pushNo', 0) || 0) < Date.now();
+const u8 = (b) => { const p = '='.repeat((4 - b.length % 4) % 4); const r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+async function enablePush(quiet) {
+  if (!pushOk()) return toast('Este navegador não tem avisos. No iPhone, deixe o app na Tela de Início primeiro.');
+  try {
+    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (perm !== 'granted') { if (!quiet) toast('Avisos bloqueados. Libere nas configurações do navegador, no cadeado ao lado do endereço.'); return false; }
+    const reg = await navigator.serviceWorker.ready; const kr = await fetch('/v1/push/key'); if (!kr.ok) return false;
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8((await kr.json()).k) });
+    const r = await api('POST', '/v1/push/sub', sub.toJSON()); const ok = !!(r && r.status === 204);
+    if (ok && !quiet) toast('🔔 Avisos ligados: você será chamado(a) mesmo com a tela apagada.'); return ok;
+  } catch (_) { if (!quiet) toast('Não consegui ligar os avisos agora.'); return false; }
+}
+async function disablePush() { try { const reg = await navigator.serviceWorker.ready; const s = await reg.pushManager.getSubscription(); if (s) await s.unsubscribe(); } catch (_) { } await api('POST', '/v1/push/off'); toast('Avisos desligados.'); render(); }
+document.addEventListener('click', (e) => {
+  const id = e.target && e.target.id;
+  if (id === 'pushOn') enablePush().then(() => render());
+  else if (id === 'pushNo') { store.set('pushNo', Date.now() + 7 * 86400000); render(); }
+  else if (id === 'pushOff') disablePush();
+});
+
 // ---------------------------------------------------------------- GPS
 let watch = null;
 function startGps() {
@@ -663,15 +712,23 @@ async function beOn() {
     ? { x: S.loc[0], y: S.loc[1], acc: S.acc, nick: pf.nick, thumb: tn.photo, adult: true, r: 100, vis: true, pl, pub: !pl || S.out,
       sg: pf.who === 'c' ? { w: 'c', a: +pf.age, tp: pf.tp, sk: pf.sk, rc: tn.rc, g: pf.g, rl: pf.rl, ck: S.ck } : { w: pf.who, a: +pf.age, tp: pf.tp, sk: pf.sk, rc: tn.rc, cr: pf.sk.includes('c') ? pf.cr : [] } }
     : { x: S.loc[0], y: S.loc[1], acc: S.acc, nick: 'x', adult: true, r: 100, vis: false, pl, pub: !pl || S.out };     // invisível: só um ponto
+  if (hidden()) body.bg = true;                                    // em segundo plano: o servidor limita a visibilidade a 10 min e a vida a 30
   const r = await api('POST', '/v1/radar/on', body);
   if (r && r.status === 204) { S.lastOn = Date.now(); S.onAt = S.loc; S.onErr = ''; }
   else if (r && r.status === 422) S.onErr = 'GPS fraco: vá para um lugar mais aberto ou espere uns segundos.';
+  else if (r && r.status === 410) { S.bgStop = true; nat('keepAlive', false); }          // passou de 30 min em segundo plano
   else if (r && r.status === 429) S.onErr = 'Muitas tentativas. Espere um pouco.';
   else if (r) S.onErr = 'Não consegui entrar no radar (' + r.status + ').';
 }
 async function tick() {
   try {
-    if (S.step !== 'app' || document.visibilityState !== 'visible' || !S.loc) return;
+    if (S.step !== 'app' || !S.loc) return;
+    if (hidden()) {                                                  // tela apagada
+      if (!S.native || S.sim || S.bgStop) return;                    // no navegador o celular congela o app: os avisos chegam por notificação
+      if (Date.now() - S.bgAt > BG_MAX_MS) { S.bgStop = true; nat('keepAlive', false); nat('notify', 'Radar pausado', 'Passaram 30 min com a tela apagada. Abra o app para voltar.', 'pausa'); return; }
+      if (!S.lastOn || Date.now() - S.lastOn > 30_000) await beOn();   // só mantém a posição e a presença (bg), sem desenhar nada
+      return;
+    }
     if (S.sim) { simStep(); return; }
     const now = Date.now();
     if (!S.placesAt || now - S.placesAt > 30_000 || needR() > S.placesR) { S.placesAt = now; await pollPlaces(); }
@@ -706,6 +763,7 @@ function listen() {
   es.onmessage = async (ev) => {
     let o; try { o = JSON.parse(decodeURIComponent(escape(atob(ev.data)))); } catch (_) { return; }
     if (!o || typeof o.k !== 'string' || !/^[0-9a-f]{8}$/.test(o.id || '')) return;
+    nativeNotify(o.k);
     if (o.k === 'amigo') { toast('👥 Um amigo(a) aceitou seu convite.'); S.frj = ''; loadFriends(); return; }
     if (o.k === 'apr') { vibrate(80); toast('🤝 Alguém quer te apresentar uma pessoa. Veja em Interesses.'); if (S.tab !== 'esq') S.unread++; S.apj = ''; loadApres(); render(); return; }
     if (o.k === 'aprok') { vibrate(60); toast('🤝 Seu amigo(a) autorizou. O pedido seguiu.'); return; }
@@ -1455,6 +1513,7 @@ function renderTop() {
 }
 function statusLine() {
   if (S.sim) return '';
+  if (pushAsk() && S.lastOn) return '<div class="warn soft">🔔 Quer ser chamado(a) mesmo com a tela apagada? Ligue os avisos. <button class="chip" id="pushOn">Ligar avisos</button> <button class="chip" id="pushNo">Agora não</button></div>';
   if (S.locErr === 'perm') return '<div class="warn">📍 Permita a localização para este site (no cadeado ao lado do endereço, ou em Ajustes › Safari › Localização). Sem ela, ninguém aparece.</div>';
   if (S.locErr) return `<div class="warn">📍 ${esc(S.locErr)}</div>`;
   if (!S.loc) return '<div class="warn soft">📍 Procurando sua localização…</div>';
@@ -1556,6 +1615,7 @@ function renderApp(v) {
     <div class="card"><b>Fotos de corpo inteiro</b><div class="mini">Opcional. Só pela câmera; aparecem no seu perfil para quem combina com você.</div>${bodySlots()}</div>
     <div class="card"><b>Como estou agora</b><div class="mini">${open() ? '💜 Aberto(a) a conhecer' : '👻 Invisível (um ponto sem nome)'}${S.inPlace ? ' · dentro de ' + esc(S.inPlace.name) : ''}</div><button class="btn ghost" id="chg">Mudar</button><button class="btn ghost" id="newPhoto">Tirar outra foto</button><button class="btn ghost" id="editCad">Mudar cadastro</button></div>
     ${inst ? '' : `<div class="card"><b>Deixe na tela de início</b><div class="mini">${ios ? 'No Safari: toque em Compartilhar (□↑) › Adicionar à Tela de Início. Assim você recebe os avisos e não perde seu cadastro.' : 'Toque no menu do navegador (⋮) › Adicionar à tela inicial. Abre direto, como um app.'}</div>${S.installEvt ? '<button class="btn" id="install">Adicionar agora</button>' : ''}</div>`}
+    ${S.native ? '' : `<div class="card"><b>🔔 Avisos</b><div class="mini">${!pushOk() ? 'Este navegador não recebe avisos com a tela apagada. No iPhone, deixe o app na Tela de Início.' : Notification.permission === 'granted' ? 'Ligados: você é chamado(a) quando alguém quer te conhecer, dá esquema ou escreve, mesmo com a tela apagada. Você fica visível por até 10 min depois de apagar a tela e ativo por até 30 min.' : Notification.permission === 'denied' ? 'Bloqueados neste navegador. Libere no cadeado ao lado do endereço.' : 'Ligue para ser chamado(a) mesmo com a tela apagada. Você fica visível por até 10 min depois de apagar a tela e ativo por até 30 min.'}</div>${pushOk() && Notification.permission === 'granted' ? '<button class="btn ghost" id="pushOff">Desligar avisos</button>' : pushOk() && Notification.permission !== 'denied' ? '<button class="btn" id="pushOn">Ligar avisos</button>' : ''}</div>`}
     <div class="card"><b>📣 Convidar para o EsquemaOn</b><div class="mini">Mande o link para amigos e conhecidos. Abre no navegador, sem baixar nada, só para maiores de 18 anos.</div><div class="row"><button class="btn" id="appShare">Enviar no WhatsApp</button><button class="btn ghost" id="appCopy">Copiar link</button></div></div>
     <div class="card"><b>🚫 Bloqueados</b><div class="mini">Quem você bloqueou não vê você e você não vê a pessoa, em nenhuma noite. Só você desbloqueia.</div><button class="btn ghost" id="blList">Ver bloqueados</button></div>
     <div class="card"><b>Segurança</b><div class="mini">Ninguém vê sua distância exata antes do esquema · bloquear e denunciar em 1 toque · interesse é em segredo · tudo da noite some em 12 h.</div></div>
@@ -1839,7 +1899,7 @@ function bind() {
   const iv = $('#invite'); if (iv) iv.onclick = shareInvite;
   const bl = $('#blList'); if (bl) bl.onclick = openBlockList;
   const as = $('#appShare'); if (as) as.onclick = shareApp; const ac = $('#appCopy'); if (ac) ac.onclick = copyApp;
-  const lv = $('#leave'); if (lv) lv.onclick = async () => { await api('POST', '/v1/radar/off'); S.tonight.signal = 'i'; store.set('tonight', S.tonight); S.people.clear(); objs.clear(); toast('Você saiu do radar.'); render(); };
+  const lv = $('#leave'); if (lv) lv.onclick = async () => { nat('keepAlive', false); await api('POST', '/v1/radar/off'); S.tonight.signal = 'i'; store.set('tonight', S.tonight); S.people.clear(); objs.clear(); toast('Você saiu do radar.'); render(); };
   const ins = $('#install'); if (ins) ins.onclick = async () => { const e = S.installEvt; S.installEvt = null; if (e) { e.prompt(); await e.userChoice; } render(); };
   document.querySelectorAll('#view [data-hide]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const p = S.people.get(b.dataset.hide); doHide(b.dataset.hide, (p ? nameOf(p) : 'Pessoa') + ' foi ocultada. Vocês não se veem mais hoje.'); });
   document.querySelectorAll('#view [data-p]').forEach((b) => b.onclick = () => openPerson(b.dataset.p));
@@ -1852,7 +1912,7 @@ $('#sheet').onclick = (e) => { if (e.target.id === 'sheet') closeSheet(); };
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; });
 
 let started = false;
-async function go() { if (started) return; started = true; setTimeout(refreshGroupPhotos, 2500); setTimeout(sendPics, 1500); S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); loadGroups().then(() => { checkGroupInvite(); checkFriendInvite(); }); loadFriends(); setInterval(loadGroups, 20000); setInterval(() => { if (S.tab === 'grp') S.grp.forEach((g) => g.st === 'in' && loadGroupPics(g)); }, 60000); }
+async function go() { if (started) return; started = true; if (pushOk() && Notification.permission === 'granted') enablePush(true); if (S.native) nat('keepAlive', true); setTimeout(refreshGroupPhotos, 2500); setTimeout(sendPics, 1500); S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); loadGroups().then(() => { checkGroupInvite(); checkFriendInvite(); }); loadFriends(); setInterval(loadGroups, 20000); setInterval(() => { if (S.tab === 'grp') S.grp.forEach((g) => g.st === 'in' && loadGroupPics(g)); }, 60000); }
 render();
 if (S.step === 'app') go();
 if (S.step === 'photo') setTimeout(() => { if ($('#openCam')) openCam(); }, 300);

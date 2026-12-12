@@ -7,6 +7,10 @@
 const crypto = require('crypto');
 
 const TTL_MS = 3 * 60_000;
+// Tela apagada / app em segundo plano: a pessoa continua no radar (no último lugar) por pouco tempo e só então some;
+// continua "viva" (esquema, interesses, avisos) até BG_LIFE_MS. Quem volta ao app (ou renova sem bg) volta ao normal.
+const BG_VISIBLE_MS = 10 * 60_000;     // quanto tempo VISÍVEL depois que a tela apagou (para não ficar gente vista sem interagir)
+const BG_LIFE_MS = 30 * 60_000;        // até quando ainda vale como "ativa" (depois disso sai do radar de vez)
 const VIEW_M = 100;
 const HOP_M = 20;
 const FIXED_M = 35;
@@ -95,12 +99,14 @@ function createRadar(opts = {}) {
     if (pl !== null && !/^[0-9a-f]{12}$/.test(pl)) return 400;
     const sg = profile(o.sg); if (sg === undefined) return 400;
     if (sg && !vis) return 400;                                            // na versão por link, quem aparece aparece com foto
+    if (o.bg === true && !ppl.has(p)) return 410;                          // segundo plano não cria presença nova: só o app aberto entra no radar
     let e = ppl.get(p);
     if (!e) {
       if (ppl.size >= MAX_PEOPLE) return 503;
       e = { fn: (rnd() * 2 - 1) * FIXED_M, fe: (rnd() * 2 - 1) * FIXED_M, seed: crypto.randomBytes(8).toString('hex') };
       ppl.set(p, e);
     }
+    if (o.bg === true) { if (e.bg && now() - e.bg > BG_LIFE_MS) return 410; if (!e.bg) e.bg = now(); } else e.bg = 0;   // renovou com o app aberto: volta ao normal (410: passou de 30 min em segundo plano)
     Object.assign(e, { lat, lng, at: now(), nick, thumb, pl, vis, r, sg, pub: pl === null ? true : sg ? o.pub === true : o.pub !== false });
     return 204;
   }
@@ -115,7 +121,8 @@ function createRadar(opts = {}) {
 
   /** Quem está a até 100 m de ([lat],[lng]). Só quem está ON recebe nome e foto. */
   // ----- versão por link: "entidades" (uma pessoa, ou um casal com os dois ON)
-  const fresh = (e, t) => e && t - e.at <= TTL_MS;
+  const fresh = (e, t) => !!e && (e.bg ? t - e.bg <= BG_VISIBLE_MS : t - e.at <= TTL_MS);
+  const dead = (e, t) => (e.bg ? t - e.bg > BG_LIFE_MS : t - e.at > TTL_MS);
   function entities(t) {
     const out = []; const cps = new Map();
     for (const [q, e] of ppl) {
@@ -320,10 +327,11 @@ function createRadar(opts = {}) {
     if (fresh(me, t) && me.sg && rel.active && rel.active(entityId(p))) return blockLayer(p, lat, lng, t, nearSg(p, lat, lng, t));   // em esquema: sem camadas de grupo
     if (fresh(me, t) && me.sg) return groupLayer(p, lat, lng, t, exLayer(p, lat, lng, t, blockLayer(p, lat, lng, t, nearSg(p, lat, lng, t))));
     for (const [q, e] of ppl) {
-      if (t - e.at > TTL_MS) { ppl.delete(q); continue; }
+      if (dead(e, t)) { ppl.delete(q); continue; }
+      if (!fresh(e, t)) continue;                                           // em segundo plano há mais de 10 min: ativa, mas não visível
       if (q === p) continue;
       if (rel.blocked(p, q)) continue;
-      const mine = me && t - me.at <= TTL_MS ? me : null;
+      const mine = fresh(me, t) ? me : null;
       if (e.sg && e.sg.w === 'e') continue;                                // Esquematizar não aparece nem como ponto
       if (e.sg) {                                                          // quem usa o sinal: para quem está invisível, é só um ponto
         if (mine && !link(mine, e) && e.pl && e.pub !== true) continue;   // só some se a OUTRA pessoa pediu para não ser vista
@@ -340,7 +348,7 @@ function createRadar(opts = {}) {
       const lim = same ? VIEW_M : Math.min(mine ? mine.r : 50, e.r);
       if (meters(lat, lng, e.lat, e.lng) > lim) continue;
       // privado dentro de um lugar: só quem está no mesmo lugar vê
-      if (e.pl && e.pub === false && !(me && t - me.at <= TTL_MS && me.pl === e.pl)) continue;
+      if (e.pl && e.pub === false && !(me && fresh(me, t) && me.pl === e.pl)) continue;
       // deu esquema: os dois se veem no ponto exato; para todo o resto, o ponto borrado
       const [bl, bo] = esq ? [e.lat, e.lng] : blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
       const o = { id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0 };
@@ -351,14 +359,16 @@ function createRadar(opts = {}) {
     for (const o of out) if (goingOf(o.id)) o.go = 1;                       // "vou pra lá"
     return out;
   }
-  function tick() { const t = now(); for (const [q, e] of ppl) if (t - e.at > TTL_MS) ppl.delete(q); }
+  function tick() { const t = now(); for (const [q, e] of ppl) if (dead(e, t)) ppl.delete(q); }
+  /** A tela apagou (ou o app foi para segundo plano): vale por BG_VISIBLE_MS visível e BG_LIFE_MS ativa. Devolve 204, ou 404 se não está no radar. */
+  function background(p) { const e = ppl.get(p); if (!e || dead(e, now())) return 404; if (!e.bg) e.bg = now(); return 204; }
   function count() { return ppl.size; }
   /** Está no radar agora (para só aceitar interesse em quem existe e combina). */
   function sees(p, q) {
     const t = now(); const all = entities(t); const V = entityOf(p, t, all); const E = all.find((x) => x.id === q);
     return !!(V && E && V !== E && fits(V, E) && !rel.blocked(V.id, E.id) && !hid(V.id, E.id) && link(ppl.get(p), E.lead) && meters(V.lead.lat, V.lead.lng, E.lead.lat, E.lead.lng) <= 2 * VIEW_M);
   }
-  return { on, off, near, tick, count, sees, entityId, members, coupleState, hasWoman, dayThumb, introOk, nickOf, thumbsOf, _ppl: ppl, _blurred: blurred };
+  return { on, off, background, near, tick, count, sees, entityId, members, coupleState, hasWoman, dayThumb, introOk, nickOf, thumbsOf, _ppl: ppl, _blurred: blurred };
 }
 
 module.exports = { createRadar, ageBand, VIEW_M, HOP_M, FIXED_M };
