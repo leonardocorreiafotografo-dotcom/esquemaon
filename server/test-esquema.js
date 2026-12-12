@@ -15,7 +15,7 @@ const mv = (n, e) => [LAT + n / 111320, LNG + e / (111320 * Math.cos(LAT * Math.
 const put = (p, n, e, sg, nick, th) => { const [x, y] = mv(n, e); return r.on(p, { x, y, acc: 10, nick: nick || p.slice(0, 3), thumb: th || JPG, adult: true, r: 100, sg }); };
 const near = (p, n = 0, e = 0) => r.near(p, ...mv(n, e));
 const ids = (l) => l.filter((o) => o.ph).map((o) => o.id).sort();   // só quem aparece com foto
-const like = (p, q) => esq.like(p, q, !!r.entityId(p) && r.sees(p, q));
+const like = (p, q, m) => esq.like(p, q, !!r.entityId(p) && r.sees(p, q), m);
 const msgs = () => sent.map((m) => m.to + ':' + m.k + ':' + m.id).sort();
 
 // ================================================================ pessoas sozinhas
@@ -43,10 +43,12 @@ assert.ok(dl && dl.ph === 0 && !dl.nick && !dl.th && !dl.w);
 const inv = near('1eo00000').find((o) => o.id === 'd0000000');           // e quem está aberto vê o invisível só como ponto
 assert.ok(inv && inv.ph === 0 && !inv.nick && !inv.th);
 
-// interesse em segredo
-assert.deepStrictEqual(like('1eo00000', 'ca000000'), { code: 200, match: false, par: true });
-assert.strictEqual(sent.length, 0);
-assert.deepStrictEqual(esq.mine('ca000000'), { likes: [], par: [], matches: [] });
+// interesse com prazo (padrão 10 min): a pessoa é avisada na hora e vê quem foi
+assert.deepStrictEqual(like('1eo00000', 'ca000000'), { code: 200, match: false, par: true, s: 600 });
+assert.deepStrictEqual(sent, [{ to: 'ca000000', k: 'int', id: '1eo00000', s: 600 }]);
+assert.deepStrictEqual(esq.mine('ca000000'), { likes: [], par: [], inc: [{ id: '1eo00000', s: 600 }], matches: [] });
+assert.deepStrictEqual(esq.mine('1eo00000').likes, [{ id: 'ca000000', s: 600 }]);
+sent.length = 0;
 assert.strictEqual(like('1eo00000', 'b1a00000').code, 400);             // não dá para marcar quem não combina
 
 // ponto borrado antes do esquema
@@ -73,11 +75,12 @@ assert.strictEqual(esq.act('1eo00000', 'ca000000', 'xss'), 400);
 sent.length = 0;
 assert.strictEqual(esq.act('ca000000', '1eo00000', 'bye'), 204);
 assert.deepStrictEqual(sent, [{ to: '1eo00000', k: 'fim', id: 'ca000000' }]);
-assert.ok(!near('1eo00000')[0].m);
+assert.ok(!near('1eo00000').some((o) => o.id === 'ca000000'));             // desistiu: os dois somem um para o outro
+assert.strictEqual(like('1eo00000', 'ca000000').code, 400);
 assert.strictEqual(esq.block('ca000000', '1eo00000'), 204);
 assert.ok(!near('1eo00000').some((o) => o.id === 'ca000000'));
 assert.ok(!near('ca000000', 20, 15).some((o) => o.id === '1eo00000'));
-assert.strictEqual(like('1eo00000', 'ca000000').code, 409);
+assert.strictEqual(esq.like('1eo00000', 'ca000000', true).code, 409);    // bloqueado
 ['1eo00000', 'ca000000', 'b1a00000', 'a0000000', 'd0000000'].forEach((p) => r.off(p));
 
 // ================================================================ casal: cada um no próprio celular, vira um perfil só
@@ -149,8 +152,9 @@ assert.ok(near('e1a00000').some((o) => o.id === r.entityId('0a000000')));
 
 // esquema do casal: só vale com o sim dos dois
 sent.length = 0;
-assert.deepStrictEqual(like('10a00000', C), { code: 200, match: false, par: true });   // Joana marca o casal: ninguém sabe
-assert.deepStrictEqual(sent, []);
+assert.deepStrictEqual(like('10a00000', C), { code: 200, match: false, par: true, s: 600 });   // Joana marca o casal: os dois sabem
+assert.deepStrictEqual(msgs(), ['e1a00000:int:10a00000', 'e1e00000:int:10a00000']);
+sent.length = 0;
 assert.deepStrictEqual(like('e1a00000', '10a00000'), { code: 200, match: false, par: false });   // ela marca: falta ele
 assert.deepStrictEqual(msgs(), ['e1e00000:par:10a00000']);            // ele fica sabendo que o par curtiu
 assert.deepStrictEqual(esq.mine('e1e00000').par, ['10a00000']);
@@ -180,7 +184,53 @@ for (let i = 0; i < MAX_LIKES; i++) esq.like('f0000000', (0x10000000 + i).toStri
 assert.strictEqual(esq.like('f0000000', 'ffffffff', true).code, 429);
 T += 13 * 3600_000; esq.tick();
 assert.strictEqual(esq.like('f0000000', 'ffffffff', true).code, 200);     // noite nova
-assert.deepStrictEqual(esq.mine('1eo00000'), { likes: [], par: [], matches: [] });
+assert.deepStrictEqual(esq.mine('1eo00000'), { likes: [], par: [], inc: [], matches: [] });
+
+// ================================================================ prazo, "agora não" e ocultar
+['10a00000', 'a1a00000', '1u000000', '9afa0000', 'e1a00000', 'e1e00000', '0a000000', '0b000000'].forEach((p) => r.off(p));
+T += 60_000; sent.length = 0;
+const H = { w: 'h', a: 30, tp: ['cv'], sk: ['m'] }, M = { w: 'm', a: 28, tp: ['cv'], sk: ['h'] };
+put('a1000000', 0, 0, H); put('b1000000', 10, 0, M); put('b2000000', -10, 0, M); put('b3000000', 0, 10, M);
+const vis = (p, q, n = 0, e = 0) => near(p, n, e).some((o) => o.id === q && o.ph);
+// "agora não": ela some para ele só no fim do prazo; ele some para ela na hora
+assert.strictEqual(like('a1000000', 'b1000000', 5).s, 300);                 // prazo escolhido: 5 min
+assert.strictEqual(esq.hide('b1000000', 'a1000000'), 204);
+assert.ok(!vis('b1000000', 'a1000000', 10, 0));
+assert.ok(vis('a1000000', 'b1000000'));                                      // para ele nada mudou...
+assert.deepStrictEqual(esq.mine('b1000000').inc, []);
+assert.deepStrictEqual(esq.mine('a1000000').likes, [{ id: 'b1000000', s: 300 }]);
+assert.strictEqual(like('b1000000', 'a1000000').code, 400);                  // ela não pode mais marcar
+T += 299_000; put('a1000000', 0, 0, H); put('b1000000', 10, 0, M); put('b2000000', -10, 0, M); put('b3000000', 0, 10, M);
+assert.ok(vis('a1000000', 'b1000000'));
+T += 2_000;
+assert.ok(!vis('a1000000', 'b1000000'));                                     // ...até o fim do prazo: some
+assert.deepStrictEqual(esq.mine('a1000000').likes, []);
+// sem resposta: no fim do prazo os dois somem um para o outro (igual à recusa para quem marcou)
+assert.strictEqual(like('a1000000', 'b2000000', 5).code, 200);
+assert.ok(vis('b2000000', 'a1000000', -10, 0));
+T += 301_000; put('a1000000', 0, 0, H); put('b2000000', -10, 0, M); put('b3000000', 0, 10, M);
+assert.ok(!vis('a1000000', 'b2000000')); assert.ok(!vis('b2000000', 'a1000000', -10, 0));
+assert.strictEqual(like('b2000000', 'a1000000').code, 400);                  // e não dá para marcar depois que venceu
+// ocultar (triagem) antes de qualquer interesse: somem na hora, em silêncio
+sent.length = 0;
+assert.strictEqual(esq.hide('b3000000', 'a1000000'), 204);
+assert.ok(!vis('a1000000', 'b3000000')); assert.ok(!vis('b3000000', 'a1000000', 0, 10));
+assert.strictEqual(like('a1000000', 'b3000000').code, 400);
+assert.deepStrictEqual(sent, []);
+// respondeu "também quero" dentro do prazo: deu esquema
+put('b4000000', 5, 5, M); sent.length = 0;
+assert.strictEqual(like('a1000000', 'b4000000', 20).s, 1200);
+T += 600_000; put('a1000000', 0, 0, H); put('b4000000', 5, 5, M);
+assert.ok(like('b4000000', 'a1000000').match);
+assert.deepStrictEqual(msgs(), ['a1000000:esq:b4000000', 'b4000000:esq:a1000000', 'b4000000:int:a1000000']);
+T += 3_600_000; put('a1000000', 0, 0, H); put('b4000000', 5, 5, M);
+assert.ok(vis('a1000000', 'b4000000'));                                      // esquema não vence com o prazo do interesse
+// desistir do interesse antes da resposta
+put('b5000000', 3, 3, M); sent.length = 0;
+like('a1000000', 'b5000000', 10); esq.unlike('a1000000', 'b5000000');
+assert.deepStrictEqual(msgs(), ['b5000000:int:a1000000', 'b5000000:xint:a1000000']);
+assert.ok(!vis('a1000000', 'b5000000')); assert.deepStrictEqual(esq.mine('b5000000').inc, []);
+['a1000000', 'b1000000', 'b2000000', 'b3000000', 'b4000000', 'b5000000'].forEach((p) => r.off(p));
 
 // ================================================================ dentro e fora de um lugar
 ['1eo00000', 'ca000000', 'b1a00000', 'd0000000', 'a0000000'].forEach((p) => r.off(p));
