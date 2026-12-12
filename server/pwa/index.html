@@ -72,6 +72,8 @@
   .tag{display:inline-block;font-size:12px;padding:3px 8px;border-radius:999px;margin:4px 4px 0 0;background:var(--elev);color:#d6d6e0}
   .tag.same{background:#0f2a1b;color:#7ff0b1} .tag.fr{background:#251a47;color:#d4c4ff}
   .heart{font-size:22px}
+  .person .x{background:none;border:0;color:var(--t2);font-size:18px;padding:6px 4px;cursor:pointer}
+  .near.inc{background:#2a1238;border-color:#ff6bd6}
   .near{background:#1d1638;border:1px solid var(--fr);border-radius:14px;padding:10px 12px;margin:6px 0;font-size:14px;cursor:pointer}
   /* folhas */
   .sheet{position:fixed;inset:0;background:rgba(5,5,8,.72);display:none;align-items:flex-end;justify-content:center;z-index:9}
@@ -161,7 +163,7 @@ const S = {
   tab: 'here', mode: store.get('mode', 'map'),
   loc: null, acc: 1e9, locErr: '', people: new Map(), dots: 0, likes: new Set(), matches: new Set(), par: new Set(),
   lastOn: 0, onAt: null, ck: '', cp: 0, eid: null, invite, online: true, onErr: '', unread: 0, sheetFor: null, sheetMatch: false,
-  places: [], areas: [], placesR: 0, sim: null, out: store.get('out', false), inPlace: store.get('inPlace', null), skipPlace: '', placesAt: 0, hereAt: 0, zoom: 0, pan: [0, 0],
+  until: new Map(), inc: new Map(), mins: store.get('mins', 10), places: [], areas: [], placesR: 0, sim: null, out: store.get('out', false), inPlace: store.get('inPlace', null), skipPlace: '', placesAt: 0, hereAt: 0, zoom: 0, pan: [0, 0],
 };
 const open = () => S.tonight.signal === 'y';
 
@@ -191,6 +193,34 @@ const pairColor = (a, b) => { const k = a < b ? a + b : b + a; let h = 0; for (c
 const pr = (p, a, b, c) => (p.w === 'c' ? c : p.w === 'm' ? a : b);
 const dist = (p) => Math.round(Math.hypot(p.e, p.n));
 function vibrate(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (_) { } }
+
+// ---------------------------------------------------------------- prazos dos interesses
+const SIMX = 10;                                                    // na simulação o tempo corre 10x mais rápido
+const left = (t) => { const s = Math.max(0, Math.round((t - Date.now()) / 1000)); return s >= 60 ? Math.ceil(s / 60) + ' min' : s + ' s'; };
+/** Prazo vencido: quem eu marquei e quem me marcou somem (o servidor faz o mesmo; aqui é só para sumir na hora). */
+function purge() {
+  const t = Date.now(); const gone = (id) => { if (S.matches.has(id)) return; S.people.delete(id); const o = objs.get(id); if (o) o.gone = true; if (S.sim) { const q = S.sim.ppl.find((x) => x.id === id); if (q) q.hidden = true; } };
+  for (const [id, u] of S.until) if (u <= t) { S.until.delete(id); S.likes.delete(id); gone(id); }
+  for (const [id, u] of S.inc) if (u <= t) { S.inc.delete(id); gone(id); }
+}
+async function doLike(id) {
+  if (S.sim) return simLike(id);
+  const r = await api('POST', `/v1/radar/like?to=${id}&m=${S.mins}`); const p = S.people.get(id);
+  if (r && r.ok) {
+    const o = await r.json(); S.likes.add(id); if (o.s) S.until.set(id, Date.now() + o.s * 1000);
+    if (o.match) { S.matches.add(id); S.inc.delete(id); S.until.delete(id); showMatch(id); render(); return; }
+    toast(o.par === false ? 'Interesse marcado. Falta seu par marcar também: o do casal só vale com o sim dos dois.' : 'Avisamos ' + (p ? p.nick : 'a pessoa') + '. Prazo para responder: ' + Math.round((o.s || 600) / 60) + ' min.');
+  } else if (r && r.status === 429) toast('Você já marcou muita gente hoje. Dê uma chance para quem você marcou.');
+  else if (r && r.status === 400) toast(S.prof.who === 'c' && S.cp !== 2 ? 'Seu par ainda não entrou: o casal só aparece com os dois.' : 'Não dá mais: essa pessoa saiu do alcance.');
+  else toast('Não deu agora. Tente de novo.');
+  if (S.sheetFor === id) drawPerson(); render();
+}
+/** "Agora não" ou ocultar (triagem): some para a pessoa, em silêncio. */
+async function doHide(id, msg) {
+  if (S.sim) { const q = S.sim.ppl.find((x) => x.id === id); if (q) q.hidden = true; } else await api('POST', '/v1/radar/hide?to=' + id);
+  S.people.delete(id); S.likes.delete(id); S.until.delete(id); S.inc.delete(id); const o = objs.get(id); if (o) o.gone = true;
+  closeSheet(); toast(msg);
+}
 
 // ---------------------------------------------------------------- GPS
 let watch = null;
@@ -288,7 +318,7 @@ async function tick() {
     }
     if (S.acc > 60) { S.onErr = 'GPS fraco (' + Math.round(S.acc) + ' m). Espere uns segundos ou vá para um lugar mais aberto.'; return; }
     if (!S.lastOn || now - S.lastOn > 30_000 || (S.onAt && meters(S.onAt, S.loc) > 8)) await beOn();
-    if (S.prof.who === 'c' && open() && (!S.mineAt || now - S.mineAt > 9000)) { S.mineAt = now; await loadMine(); }
+    if (open() && (!S.mineAt || now - S.mineAt > 10000)) { S.mineAt = now; await loadMine(); }
     const r = await api('GET', `/v1/radar/near?x=${S.loc[0]}&y=${S.loc[1]}`);
     if (r && r.ok) {
       const list = await r.json(); const m = new Map(); let dots = 0;
@@ -310,9 +340,11 @@ function listen() {
   es.onmessage = (ev) => {
     let o; try { o = JSON.parse(decodeURIComponent(escape(atob(ev.data)))); } catch (_) { return; }
     if (!o || typeof o.k !== 'string' || !/^[0-9a-f]{8}$/.test(o.id || '')) return;
-    if (S.sim) { if (o.k === 'esq') { S.sim.real.matches.add(o.id); S.sim.real.likes.add(o.id); vibrate([80, 60, 160]); toast('Deu esquema DE VERDADE! Saia da simulação para ver.'); } return; }
+    if (S.sim) { if (o.k === 'esq' || o.k === 'int') { vibrate([80, 60, 160]); toast(o.k === 'esq' ? 'Deu esquema DE VERDADE! Saia da simulação para ver.' : 'Alguém quer te conhecer DE VERDADE! Saia da simulação para ver.'); } return; }
     const p = S.people.get(o.id); const nick = p ? p.nick : 'Seu esquema';
-    if (o.k === 'esq') { S.matches.add(o.id); S.likes.add(o.id); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(o.id); render(); }
+    if (o.k === 'int') { S.inc.set(o.id, Date.now() + (o.s || 600) * 1000); vibrate([60, 40, 60, 40, 120]); if (S.tab !== 'esq') S.unread++; if (!$('#sheet').classList.contains('open')) openPerson(o.id); else toast('💜 ' + nick + ' quer te conhecer!'); render(); }
+    if (o.k === 'xint') { S.inc.delete(o.id); render(); }
+    if (o.k === 'esq') { S.matches.add(o.id); S.likes.add(o.id); S.inc.delete(o.id); S.until.delete(o.id); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(o.id); render(); }
     if (o.k === 'par') { S.par.add(o.id); vibrate(60); toast('Seu par curtiu ' + nick + '. Veja e marque também, se topar: o esquema do casal só vale com o sim dos dois.'); render(); }
     if (o.k === 'fim') { S.matches.delete(o.id); toast(nick + ' encerrou o esquema. Tudo bem, a noite continua.'); render(); }
     if (o.k === 'act') {
@@ -325,7 +357,10 @@ function listen() {
 }
 async function loadMine() {
   const r = await api('GET', '/v1/radar/mine');
-  if (r && r.ok) { const o = await r.json(); S.likes = new Set(o.likes); S.matches = new Set(o.matches); S.par = new Set(o.par || []); S.cp = o.cp || 0; S.eid = o.me || null; }
+  if (r && r.ok) {
+    const o = await r.json(); const t = Date.now();
+    S.likes = new Set(o.likes.map((x) => x.id)); S.until = new Map(o.likes.map((x) => [x.id, t + x.s * 1000])); S.inc = new Map((o.inc || []).map((x) => [x.id, t + x.s * 1000]));
+    S.matches = new Set(o.matches); S.par = new Set(o.par || []); S.cp = o.cp || 0; S.eid = o.me || null; }
 }
 
 // ---------------------------------------------------------------- câmera (só ao vivo, nunca galeria)
@@ -394,9 +429,11 @@ function frame(now) {
   const ipOff = ip && S.loc ? offM(S.loc, [ip.lat, ip.lng]) : [0, 0];
   const ce = ipOff[0] + S.pan[0], cn = ipOff[1] + S.pan[1];
   const X = (e) => W / 2 + (e - ce) * pp, Y = (n) => H / 2 - (n - cn) * pp;
-  // fundo: grade leve, brilho e anéis de alcance em volta de mim
-  ctx.strokeStyle = 'rgba(255,255,255,0.03)'; ctx.lineWidth = 1; const gs = 10 * pp;
-  if (gs > 8) { for (let x = ((X(0) % gs) + gs) % gs; x < W; x += gs) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); } for (let y = ((Y(0) % gs) + gs) % gs; y < H; y += gs) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); } }
+  // fundo: mapa real de ruas (marca d'água) na MESMA escala em metros; sem mapa, uma grade leve
+  if (S.loc && !drawTiles(S.loc[0] + cn / 111320, S.loc[1] + ce / (111320 * Math.cos(S.loc[0] * Math.PI / 180)), pp)) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.03)'; ctx.lineWidth = 1; const gs = 10 * pp;
+    if (gs > 8) { for (let x = ((X(0) % gs) + gs) % gs; x < W; x += gs) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); } for (let y = ((Y(0) % gs) + gs) % gs; y < H; y += gs) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); } }
+  }
   const g = ctx.createRadialGradient(X(0), Y(0), 10, X(0), Y(0), 110 * pp); g.addColorStop(0, open() ? 'rgba(0,230,118,0.08)' : 'rgba(255,179,0,0.06)'); g.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   if (!ip || (S.zoom || 1) < 0.7) {
@@ -471,6 +508,7 @@ function frame(now) {
     if (esq) { const pu = (t % 1.4) / 1.4; ctx.strokeStyle = col; ctx.globalAlpha = L.x.a * (1 - pu); ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(L.sx, L.sy, r + 4 + pu * 18, 0, 7); ctx.stroke(); ctx.globalAlpha = L.x.a; }
     if (p.th2) { photo(img(p.th2), L.sx + r * 0.5, L.sy + r * 0.15, r * 0.85, col, 2.5); photo(img(p.th), L.sx - r * 0.45, L.sy - r * 0.1, r * 0.85, col, 2.5); }
     else photo(img(p.th), L.sx, L.sy, r, col, esq ? 3.5 : 2.5);
+    if (S.inc.has(d.id) && !esq) { const pu = (t % 1.2) / 1.2; ctx.strokeStyle = '#ff6bd6'; ctx.globalAlpha = L.x.a * (1 - pu); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(L.sx, L.sy, r + 3 + pu * 12, 0, 7); ctx.stroke(); ctx.globalAlpha = L.x.a; ctx.font = Math.round(r * 0.8) + 'px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('💌', L.sx + r * 0.8, L.sy - r * 0.8); }
     if (r >= 11 || esq) {
       ctx.font = (esq ? '700 ' : '600 ') + '11px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineWidth = 3; ctx.strokeStyle = '#0D0E12';
       const lb = (p.nick || '') + (esq ? ' 💜' : ''); ctx.strokeText(lb, L.sx, L.sy + r + 3); ctx.fillStyle = '#F4F4F6'; ctx.fillText(lb, L.sx, L.sy + r + 3);
@@ -491,9 +529,38 @@ function frame(now) {
   }
   hits.push({ kind: 'me', x: mx, y: my, r: r + 8 });
   { const view = Math.min(W, H) / 2 / pp; const lb = 'raio ~' + (view >= 10000 ? Math.round(view / 1000) + ' km' : view >= 1000 ? (view / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(view) + ' m'); ctx.font = '600 11px system-ui'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillStyle = 'rgba(156,163,175,0.9)'; ctx.fillText(lb, 14, 14); }
+  if (tilesOk) { ctx.font = '9px system-ui'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillStyle = 'rgba(156,163,175,0.7)'; ctx.fillText('© OpenStreetMap © CARTO', W - 10, H - 46); }
   const txt = (S.sim ? '🎬 ' : '') + (S.inPlace && !S.out ? '🔒 ' : '') + (open() ? S.people.size + (S.people.size === 1 ? ' pessoa combina' : ' combinam com você') : 'Invisível: você vê só pontos') + (S.dots ? ' · ' + S.dots + ' ponto' + (S.dots > 1 ? 's' : '') : '');
   const mc = $('#mcount'); if (mc.textContent !== txt) mc.textContent = txt;
 }
+// ---------------------------------------------------------------- mapa de ruas (marca d'água)
+// Imagens de 256 px em Web Mercator, pedidas a este servidor (/v1/tile), que as busca e guarda. A escala da imagem é
+// ajustada para que 1 metro do mapa de ruas = 1 metro dos anéis, das pessoas e dos lugares.
+const tiles = new Map(); let tilesOk = false;
+function tileImg(z, x, y) {
+  const k = z + '/' + x + '/' + y; let i = tiles.get(k);
+  if (!i) { i = new Image(); i.onload = () => { tilesOk = true; }; i.src = '/v1/tile/' + k; tiles.set(k, i); if (tiles.size > 500) tiles.delete(tiles.keys().next().value); }
+  return i.complete && i.naturalWidth ? i : null;
+}
+function drawTiles(lat0, lng0, pp) {
+  const zf = Math.log2(156543.034 * Math.cos(lat0 * Math.PI / 180) * pp); const z = Math.max(3, Math.min(19, Math.round(zf)));
+  const sc = 2 ** (zf - z); const n = 2 ** z; const ts = 256 * sc;
+  const px = (lng0 + 180) / 360 * n * 256; const sn = Math.sin(lat0 * Math.PI / 180); const py = (0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * n * 256;
+  const x0 = Math.floor((px - W / 2 / sc) / 256), x1 = Math.floor((px + W / 2 / sc) / 256), y0 = Math.floor((py - H / 2 / sc) / 256), y1 = Math.floor((py + H / 2 / sc) / 256);
+  let any = false; ctx.save(); ctx.globalAlpha = 0.5;
+  for (let ty = y0; ty <= y1; ty++) {
+    if (ty < 0 || ty >= n) continue;
+    for (let tx = x0; tx <= x1; tx++) {
+      const wx = ((tx % n) + n) % n; const sx = W / 2 + (tx * 256 - px) * sc, sy = H / 2 + (ty * 256 - py) * sc;
+      const im = tileImg(z, wx, ty);
+      if (im) { ctx.drawImage(im, sx, sy, ts + 0.6, ts + 0.6); any = true; continue; }
+      const up = tiles.get((z - 1) + '/' + (wx >> 1) + '/' + (ty >> 1));      // enquanto carrega: o pedaço do mapa de cima
+      if (up && up.complete && up.naturalWidth) { ctx.drawImage(up, (wx & 1) * 128, (ty & 1) * 128, 128, 128, sx, sy, ts + 0.6, ts + 0.6); any = true; }
+    }
+  }
+  ctx.restore(); return any;
+}
+
 /** Aglomeração vista de longe: bolha que pulsa, maior quanto mais gente; laranja a partir de 10 pessoas. */
 const cnt = (p) => (p.lvl === 2 ? (p.inn || 0) + (p.go || 0) : p.lvl === 1 ? 5 : 0);
 const fmtD = (m) => (m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1).replace('.', ',') + ' km' : Math.round(m) + ' m');
@@ -566,8 +633,8 @@ async function simStart() {
   if (S.sim) return;
   if (!simFaces) { try { simFaces = (await (await fetch('sim.json')).json()).f; } catch (_) { return toast('Não consegui baixar a simulação agora.'); } }
   const fake = !S.loc; const loc = S.loc || [-23.5613, -46.6565]; if (fake) { S.loc = loc; S.acc = 10; }
-  S.sim = { loc, fake, ppl: [], real: { people: S.people, likes: S.likes, matches: S.matches, par: S.par, places: S.places, areas: S.areas, inPlace: S.inPlace, dots: S.dots, skip: S.skipPlace } };
-  S.people = new Map(); S.likes = new Set(); S.matches = new Set(); S.par = new Set(); S.inPlace = null; S.skipPlace = ''; objs.clear();
+  S.sim = { loc, fake, ppl: [], real: { until: S.until, inc: S.inc, people: S.people, likes: S.likes, matches: S.matches, par: S.par, places: S.places, areas: S.areas, inPlace: S.inPlace, dots: S.dots, skip: S.skipPlace } };
+  S.people = new Map(); S.likes = new Set(); S.until = new Map(); S.inc = new Map(); S.matches = new Set(); S.par = new Set(); S.inPlace = null; S.skipPlace = ''; objs.clear();
   simPlaces();                                                       // lugares e aglomerações em volta de onde você está
   // quem aparece: só quem combina com o que você quer conhecer (como de verdade)
   const sk = S.prof.sk.length ? S.prof.sk : ['m', 'h'];
@@ -592,6 +659,7 @@ async function simStart() {
   S.sim.ppl = ppl; S.zoom = 0; S.pan = [0, 0]; S.mode = 'map'; S.tab = 'here'; selTab();
   $('#simBtn').textContent = '■ parar'; $('#simBtn').classList.add('on');
   toast('Simulação: pessoas fictícias. Tem um bar aqui do lado: toque em Entrar.');
+  S.sim.incT = setTimeout(simIncoming, 14000);
   simStep(); render();
 }
 function simPlaces() {
@@ -600,7 +668,7 @@ function simPlaces() {
 }
 function simStop() {
   if (!S.sim) return; const R = S.sim.real;
-  Object.assign(S, { people: R.people, likes: R.likes, matches: R.matches, par: R.par, places: R.places, areas: R.areas, inPlace: R.inPlace, dots: R.dots, skipPlace: R.skip });
+  clearTimeout(S.sim.incT); Object.assign(S, { until: R.until, inc: R.inc, people: R.people, likes: R.likes, matches: R.matches, par: R.par, places: R.places, areas: R.areas, inPlace: R.inPlace, dots: R.dots, skipPlace: R.skip });
   if (S.sim.fake && S.loc === S.sim.loc) S.loc = null;
   S.sim = null; objs.clear(); S.zoom = 0; S.pan = [0, 0]; S.placesAt = 0; S.lastOn = 0;
   $('#simBtn').textContent = '▶ simular'; $('#simBtn').classList.remove('on'); closeSheet(); toast('Simulação encerrada.');
@@ -612,6 +680,7 @@ function simStep() {
   if (meters(sm.loc, S.loc) > 300) { sm.loc = S.loc; sm.fake = false; S.inPlace = null; simPlaces(); objs.clear(); }   // o GPS de verdade chegou: a simulação vem para onde você está
   const me = offM(sm.loc, S.loc); const ip = S.inPlace; const list = []; const people = new Map(); let dots = 0;
   for (const q of sm.ppl) {
+    if (q.hidden) continue;
     if (q.toMe) q.pos = [me[0] + (q.pos[0] - me[0]) * 0.55, me[1] + (q.pos[1] - me[1]) * 0.55];
     else if (Math.random() < 0.4) { const sp = q.bar ? [11, 6] : [22, 22]; q.pos = [Math.max(q.home[0] - sp[0], Math.min(q.home[0] + sp[0], q.home[0] + (Math.random() - 0.5) * 2 * sp[0])), Math.max(q.home[1] - sp[1], Math.min(q.home[1] + sp[1], q.home[1] + (Math.random() - 0.5) * 2 * sp[1]))]; }
     const e = q.pos[0] - me[0], n = q.pos[1] - me[1];
@@ -627,10 +696,24 @@ function simStep() {
   }
   S.people = people; S.dots = dots; mapUpdate(list);
 }
+function simMatch(id) { if (!S.sim) return; S.likes.add(id); S.matches.add(id); S.inc.delete(id); S.until.delete(id); simStep(); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(id); render(); }
 function simLike(id) {
-  S.likes.add(id); const q = S.sim.ppl.find((x) => x.id === id);
-  toast('Interesse marcado. Só você sabe. Se for dos dois, avisamos.');
-  if (q && q.wl) setTimeout(() => { if (!S.sim || !S.likes.has(id)) return; S.matches.add(id); simStep(); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(id); render(); }, 2500 + Math.random() * 3000);
+  const q = S.sim.ppl.find((x) => x.id === id); if (!q) return;
+  if (S.inc.has(id)) return simMatch(id);                           // ela já tinha marcado você: deu esquema
+  S.likes.add(id); S.until.set(id, Date.now() + S.mins * 60000 / SIMX);
+  toast('Avisamos ' + q.nick + '. Na simulação o tempo corre 10x: ' + S.mins + ' min viram ' + Math.round(S.mins * 60 / SIMX) + ' s.');
+  if (q.wl) setTimeout(() => { if (S.sim && S.likes.has(id) && S.until.get(id) > Date.now()) simMatch(id); }, 3000 + Math.random() * 4000);
+  if (S.sheetFor === id) drawPerson(); render();
+}
+/** Na simulação, alguém daqui quer te conhecer (como chega de verdade). */
+function simIncoming() {
+  if (!S.sim) return;
+  const c = [...S.people.keys()].filter((id) => !S.likes.has(id) && !S.matches.has(id) && !S.inc.has(id));
+  if (!c.length) { S.sim.incT = setTimeout(simIncoming, 8000); return; }
+  const id = c[Math.floor(Math.random() * c.length)]; const q = S.sim.ppl.find((x) => x.id === id); q.wl = true;
+  S.inc.set(id, Date.now() + 10 * 60000 / SIMX); vibrate([60, 40, 60, 40, 120]); if (S.tab !== 'esq') S.unread++;
+  if (!$('#sheet').classList.contains('open')) openPerson(id); else toast('💜 ' + q.nick + ' quer te conhecer!');
+  render(); S.sim.incT = setTimeout(simIncoming, 45000);
 }
 function simAct(id, a) {
   const q = S.sim && S.sim.ppl.find((x) => x.id === id); if (!q) return;
@@ -669,6 +752,7 @@ function renderTop() {
   else if (cand && S.skipPlace !== cand.id) h += `<div class="place ask"><span style="font-size:20px">📍</span><div class="sp"><b>Você está em ${esc(cand.name)}?</b><div class="mini" style="margin:0">Entre para aparecer aqui dentro.</div></div><button class="go" id="enterPl">Entrar</button><button class="x" id="skipPl" aria-label="Não estou">✕</button></div>`;
   else if (S.loc && !cand && S.placesAt && !S.sim) h += `<div class="place new"><span style="font-size:20px">📍</span><div class="sp"><b>Está num bar, festa ou praça?</b><div class="mini" style="margin:0">Marque o lugar e entre nele.</div></div><button class="mk" id="markPl">Marcar</button></div>`;
   h += `<div class="seg"><button id="mMap" class="${S.mode === 'map' ? 'sel' : ''}">◎ Mapa</button><button id="mList" class="${S.mode === 'list' ? 'sel' : ''}">☰ Lista</button></div>`;
+  for (const [id, u] of S.inc) { const p = S.people.get(id); if (p && !S.matches.has(id)) h += `<div class="near inc" data-p="${id}">💜 <b>${esc(p.nick)}</b> quer te conhecer · responde em ${left(u)}</div>`; }
   const mt = [...S.people.values()].filter((p) => S.matches.has(p.id));
   h += mt.map((p) => `<div class="near" data-m="${p.id}">💜 <b>${esc(p.nick)}</b> a ~${dist(p)} m${p.rc ? ' · ' + esc(p.rc) : ''}</div>`).join('');
   if (top.innerHTML === h) return;
@@ -683,6 +767,7 @@ function renderTop() {
   $('#mMap').onclick = () => { S.mode = 'map'; store.set('mode', 'map'); render(); };
   $('#mList').onclick = () => { S.mode = 'list'; store.set('mode', 'list'); render(); };
   top.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => showMatch(b.dataset.m));
+  top.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => openPerson(b.dataset.p));
   const iv2 = $('#invite2'); if (iv2) iv2.onclick = shareInvite;
 }
 function statusLine() {
@@ -697,6 +782,7 @@ function statusLine() {
 }
 
 function render() {
+  purge();
   const v = $('#view'); const pf = S.prof, tn = S.tonight;
   $('#nav').classList.toggle('hide', S.step !== 'app');
   const b = $('#badge'); b.textContent = S.unread; b.classList.toggle('hide', !S.unread);
@@ -750,14 +836,14 @@ function renderApp(v) {
     const dots = S.dots ? `<p class="mini center">+ ${S.dots} ponto${S.dots > 1 ? 's' : ''} sem nome por perto (gente invisível).</p>` : '';
     if (!open()) { v.innerHTML = `<div class="card center"><h2>👻 Você está invisível</h2><p class="sub">Você vê as pessoas só como pontos, e ninguém sabe quem você é.</p><button class="btn" id="goOpen">Ficar aberto(a) a conhecer</button></div>` + dots; return; }
     const empty = !list.length ? `<div class="card center"><p class="sub" style="margin:0">Ninguém aberto e que combina com você por perto agora. A lista se atualiza sozinha.</p><button class="btn ghost" id="simLink">Ver simulação</button></div>` : '';
-    v.innerHTML = empty + list.sort((a, b) => (b.m || 0) - (a.m || 0) || dist(a) - dist(b)).map((p) => `<div class="person" data-p="${p.id}">${photos(p)}<div class="info"><b>${esc(p.nick)}</b><div class="meta">${about(p)}</div><div>${tags(p)}${S.par.has(p.id) && !S.likes.has(p.id) ? '<span class="tag fr">seu par curtiu</span>' : ''}${S.inPlace && p.pl === S.inPlace.id ? '<span class="tag same">aqui dentro</span>' : ''}</div></div><div class="heart">${S.matches.has(p.id) ? '💜' : S.likes.has(p.id) ? '🤍' : '♡'}</div></div>`).join('') + dots;
+    v.innerHTML = empty + list.sort((a, b) => (b.m || 0) - (a.m || 0) || dist(a) - dist(b)).map((p) => `<div class="person" data-p="${p.id}">${photos(p)}<div class="info"><b>${esc(p.nick)}</b><div class="meta">${about(p)}</div><div>${tags(p)}${S.par.has(p.id) && !S.likes.has(p.id) ? '<span class="tag fr">seu par curtiu</span>' : ''}${S.inPlace && p.pl === S.inPlace.id ? '<span class="tag same">aqui dentro</span>' : ''}</div></div><div class="heart">${S.matches.has(p.id) ? '💜' : S.inc.has(p.id) ? '💌' : S.likes.has(p.id) ? '⏳' : '♡'}</div>${S.matches.has(p.id) ? '' : `<button class="x" data-hide="${p.id}" aria-label="Ocultar">✕</button>`}</div>`).join('') + dots + (list.length ? '<p class="mini center">✕ oculta a pessoa para você e você para ela, em silêncio.</p>' : '');
   }
   if (S.tab === 'esq') {
     S.unread = 0;
-    const m = [...S.matches]; const w = [...S.likes].filter((id) => !S.matches.has(id));
+    const m = [...S.matches]; const w = [...S.likes].filter((id) => !S.matches.has(id)); const ic = [...S.inc.keys()].filter((id) => !S.matches.has(id));
     const row = (id, sub) => { const p = S.people.get(id); return `<div class="person" data-${S.matches.has(id) ? 'm' : 'p'}="${id}">${p ? photos(p) : '<div class="ph"></div>'}<div class="info"><b>${p ? esc(p.nick) : 'Fora do alcance agora'}</b><div class="meta">${sub(p)}</div></div></div>`; };
-    v.innerHTML = `<h2>Deu esquema 💜</h2>${m.length ? m.map((id) => row(id, (p) => p ? 'a ~' + dist(p) + ' m' + (p.rc ? ' · ' + esc(p.rc) : '') : 'volta a aparecer quando estiver por perto')).join('') : '<p class="sub">Ainda nenhum. Marque interesse em quem você curtir: só aparece aqui se for dos dois.</p>'}
-    <h2>Esperando (só você sabe)</h2>${w.length ? w.map((id) => row(id, (p) => 'Se ' + (p ? pr(p, 'ela', 'ele', 'eles') : 'a pessoa') + ' também marcar, vira esquema. Se não, ninguém fica sabendo.')).join('') : '<p class="sub">Nada esperando.</p>'}`;
+    v.innerHTML = (ic.length ? `<h2>Querem te conhecer 💌</h2>${ic.map((id) => row(id, () => 'Responda em até ' + left(S.inc.get(id)) + ': também quero ou agora não')).join('')}` : '') + `<h2>Deu esquema 💜</h2>${m.length ? m.map((id) => row(id, (p) => p ? 'a ~' + dist(p) + ' m' + (p.rc ? ' · ' + esc(p.rc) : '') : 'volta a aparecer quando estiver por perto')).join('') : '<p class="sub">Ainda nenhum. Quando você marca interesse, a pessoa é avisada e tem o prazo que você escolheu para responder.</p>'}
+    <h2>Esperando resposta ⏳</h2>${w.length ? w.map((id) => row(id, () => 'Faltam ' + (S.until.has(id) ? left(S.until.get(id)) : '—') + '. Se não der, some do seu mapa no fim do prazo.')).join('') : '<p class="sub">Nada esperando.</p>'}`;
   }
   if (S.tab === 'me') {
     const pf = S.prof, tn = S.tonight; const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); const inst = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -792,23 +878,23 @@ function openPerson(id) { S.sheetFor = id; S.sheetMatch = false; drawPerson(); $
 function drawPerson() {
   const id = S.sheetFor; const p = S.people.get(id); const box = $('#sheetIn'); box.className = 'in';
   if (!p) { box.innerHTML = '<p class="sub center">Essa pessoa saiu do alcance.</p><button class="btn ghost" id="close">Fechar</button>'; $('#close').onclick = closeSheet; return; }
-  const liked = S.likes.has(id), m = S.matches.has(id);
+  const liked = S.likes.has(id), m = S.matches.has(id), inc = S.inc.get(id); const ela = pr(p, 'ela', 'ele', 'eles'), Ela = pr(p, 'Ela', 'Ele', 'Eles');
   box.innerHTML = `${p.th2 ? `<div class="bigduo"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></div>` : `<img class="bigph" src="${esc(p.th)}" alt="">`}<div class="center"><h2 style="margin:4px 0">${esc(p.nick)}</h2><div class="mini">${about(p)}</div><div style="margin:8px 0">${tags(p)}</div></div>
-  <div class="tip">💜 Marque interesse em segredo. Se ${pr(p, 'ela', 'ele', 'eles')} também ${p.w === 'c' ? 'marcarem (os dois)' : 'marcar'} você, deu esquema e todos ficam sabendo. Se não, nada acontece e ninguém fica sabendo.</div>
+  ${inc && !m ? `<div class="near inc" style="cursor:default;text-align:center">💜 <b>${esc(p.nick)} quer te conhecer</b><br><span class="mini" style="color:#f3c6ff">Responda em até <b id="cd" data-u="${inc}">${left(inc)}</b>. Se não for para você, ${ela} não fica sabendo.</span></div>` : ''}
   ${S.prof.who === 'c' ? `<div class="tip">💑 ${S.par.has(id) ? '<b>Seu par já curtiu.</b> Se você marcar também, vale como interesse do casal.' : 'No casal, o interesse só vale quando <b>os dois</b> marcam (cada um no seu celular).'}</div>` : ''}
-  ${m ? '<button class="btn fr" id="seeMatch">Deu esquema! Ver como chegar</button>' : liked ? '<button class="btn ghost" id="unlike">Interesse marcado (em segredo) · desmarcar</button>' : '<button class="btn fr" id="like">💜 Marcar interesse (em segredo)</button>'}
-  <div class="row"><button class="btn ghost" id="block">Bloquear</button><button class="btn ghost" id="report">Denunciar</button></div>
+  ${m ? '<button class="btn fr" id="seeMatch">Deu esquema! Ver como chegar</button>'
+    : inc ? '<button class="btn fr" id="yes">💜 Também quero</button><button class="btn ghost" id="no">Agora não</button>'
+    : liked ? `<div class="tip">⏳ Esperando resposta: faltam <b id="cd" data-u="${S.until.get(id) || 0}">${S.until.has(id) ? left(S.until.get(id)) : '—'}</b>. Se não der, ${ela} some do seu mapa no fim do prazo, e você não fica sabendo se foi um não ou se o tempo acabou.</div><button class="btn ghost" id="unlike">Desistir do interesse</button>`
+    : `<label class="l">Prazo para ${ela} responder</label><div class="chips">${[5, 10, 15, 20].map((n) => `<button class="chip ${S.mins === n ? 'sel' : ''}" data-min="${n}">${n} min</button>`).join('')}</div>
+       <button class="btn fr" id="like">💜 Quero te conhecer</button><p class="mini">${Ela} recebe na hora sua foto e quem você é. Se não for dos dois, no fim do prazo vocês somem um para o outro, e você não fica sabendo se foi um não.</p>`}
+  <div class="row"><button class="btn ghost" id="hide">🙈 Ocultar</button><button class="btn ghost" id="block">Bloquear</button><button class="btn ghost" id="report">Denunciar</button></div>
   <button class="btn ghost" id="close">Fechar</button>`;
-  const L = $('#like'); if (L) L.onclick = async () => {
-    if (S.sim) { simLike(id); drawPerson(); render(); return; }
-    L.disabled = true; const r = await api('POST', '/v1/radar/like?to=' + id);
-    if (r && r.ok) { const o = await r.json(); S.likes.add(id); if (o.match) { S.matches.add(id); showMatch(id); render(); return; } toast(o.par === false ? 'Interesse marcado. Falta seu par marcar também: o esquema do casal só vale com o sim dos dois.' : 'Interesse marcado. Só você sabe. Se for dos dois, avisamos.'); }
-    else if (r && r.status === 429) toast('Você já marcou muita gente hoje. Dê uma chance para quem você marcou.');
-    else if (r && r.status === 400) toast(S.prof.who === 'c' && S.cp !== 2 ? 'Seu par ainda não entrou: o casal só aparece com os dois.' : 'Essa pessoa saiu do alcance.');
-    else toast('Não deu agora. Tente de novo.');
-    drawPerson(); render();
-  };
-  const U = $('#unlike'); if (U) U.onclick = async () => { if (!S.sim) await api('POST', '/v1/radar/unlike?to=' + id); S.likes.delete(id); drawPerson(); render(); };
+  box.querySelectorAll('[data-min]').forEach((b) => b.onclick = () => { S.mins = +b.dataset.min; store.set('mins', S.mins); drawPerson(); });
+  const L = $('#like'); if (L) L.onclick = () => { L.disabled = true; doLike(id); };
+  const Y = $('#yes'); if (Y) Y.onclick = () => { Y.disabled = true; doLike(id); };
+  const N = $('#no'); if (N) N.onclick = () => doHide(id, 'Tudo bem. ' + p.nick + ' não fica sabendo.');
+  $('#hide').onclick = () => doHide(id, p.nick + ' foi ocultada. Vocês não se veem mais hoje.');
+  const U = $('#unlike'); if (U) U.onclick = async () => { if (S.sim) { const q = S.sim.ppl.find((x) => x.id === id); if (q) q.hidden = true; } else await api('POST', '/v1/radar/unlike?to=' + id); S.likes.delete(id); S.until.delete(id); S.people.delete(id); const o = objs.get(id); if (o) o.gone = true; closeSheet(); toast('Você desistiu. Vocês não se veem mais hoje.'); };
   const SM = $('#seeMatch'); if (SM) SM.onclick = () => showMatch(id);
   $('#block').onclick = async () => { if (!confirm('Bloquear ' + p.nick + '? Vocês somem um para o outro.')) return; if (S.sim) S.sim.ppl = S.sim.ppl.filter((x) => x.id !== id); else await api('POST', '/v1/radar/block?to=' + id); S.people.delete(id); S.likes.delete(id); S.matches.delete(id); objs.delete(id); closeSheet(); toast(p.nick + ' bloqueado(a).'); };
   $('#report').onclick = () => drawReport(p);
@@ -846,7 +932,7 @@ function drawMatch() {
   $('#close').onclick = closeSheet;
 }
 const whereTxt = (p) => (p ? `📍 <b>Onde:</b> a ~${dist(p)} m${p.rc ? ' · ' + esc(p.rc) : ''}. No mapa, a foto pulsa nesta cor.` : '📍 Fora do alcance do radar por agora.');
-function refreshSheet() { if (S.sheetFor && S.sheetMatch) { const d = $('#where'); if (d) d.innerHTML = whereTxt(S.people.get(S.sheetFor)); } }
+function refreshSheet() { const cd = $('#cd'); if (cd && +cd.dataset.u) { if (+cd.dataset.u <= Date.now()) { purge(); closeSheet(); return; } cd.textContent = left(+cd.dataset.u); } if (S.sheetFor && S.sheetMatch) { const d = $('#where'); if (d) d.innerHTML = whereTxt(S.people.get(S.sheetFor)); } }
 function closeSheet() { $('#sheet').classList.remove('open'); S.sheetFor = null; S.sheetMatch = false; render(); }
 
 // ---------------------------------------------------------------- botões
@@ -899,6 +985,7 @@ function bind() {
   const iv = $('#invite'); if (iv) iv.onclick = shareInvite;
   const lv = $('#leave'); if (lv) lv.onclick = async () => { await api('POST', '/v1/radar/off'); S.tonight.signal = 'i'; store.set('tonight', S.tonight); S.people.clear(); objs.clear(); toast('Você saiu do radar.'); render(); };
   const ins = $('#install'); if (ins) ins.onclick = async () => { const e = S.installEvt; S.installEvt = null; if (e) { e.prompt(); await e.userChoice; } render(); };
+  document.querySelectorAll('#view [data-hide]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); const p = S.people.get(b.dataset.hide); doHide(b.dataset.hide, (p ? p.nick : 'Pessoa') + ' foi ocultada. Vocês não se veem mais hoje.'); });
   document.querySelectorAll('#view [data-p]').forEach((b) => b.onclick = () => openPerson(b.dataset.p));
   document.querySelectorAll('#view [data-m]').forEach((b) => b.onclick = () => showMatch(b.dataset.m));
 }

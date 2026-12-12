@@ -2,15 +2,16 @@
 # Atualiza o servidor do EsquemaOn na VPS (repasse + lugares + painéis). Pode rodar de novo quando quiser.
 set -euo pipefail
 RAW="https://raw.githubusercontent.com/leonardocorreiafotografo-dotcom/esquemaon/main/server"
+V="$(date +%s)"   # pula o cache do GitHub (até 5 min): sempre a versão que acabou de entrar no main
 mkdir -p /opt/esquemaon
 for f in relay.js places.js panels.js radar.js esquema.js; do
-  curl -fsSL "$RAW/$f" -o "/opt/esquemaon/$f.new"
+  curl -fsSL "$RAW/$f?v=$V" -o "/opt/esquemaon/$f.new"
   mv "/opt/esquemaon/$f.new" "/opt/esquemaon/$f"
 done
 # o PWA (app instalável pelo navegador): https://srv2189090.hstgr.cloud/app/
 mkdir -p /opt/esquemaon/pwa
 for f in index.html demo.html sim.json manifest.webmanifest sw.js icon-192.png icon-512.png logo.png; do
-  curl -fsSL "$RAW/pwa/$f" -o "/opt/esquemaon/pwa/$f.new"
+  curl -fsSL "$RAW/pwa/$f?v=$V" -o "/opt/esquemaon/pwa/$f.new"
   mv "/opt/esquemaon/pwa/$f.new" "/opt/esquemaon/pwa/$f"
 done
 # pasta onde o servidor guarda lugares fixos, ondas e pedidos (nunca pessoas): /var/lib/esquemaon

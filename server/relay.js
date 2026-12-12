@@ -21,8 +21,11 @@
  *   GET  /v1/radar/near?p&t&x&y  quem está a até 100 m (ponto borrado; nome e foto só para quem está ON)
  *        versão por link: o corpo do /on leva sg={w,a,tp,sk,rc} (quem sou, idade, o que topo, quem quero, como me
  *        reconhecer). Só aparece quem combina dos dois lados; quem deu esquema se vê no ponto exato (m=1).
- *   POST /v1/radar/like?p&t&to    interesse em segredo (só o servidor sabe); se for dos dois, avisa os dois
- *   POST /v1/radar/unlike?p&t&to  tira o interesse (e desfaz o esquema)
+ *   POST /v1/radar/like?p&t&to&m  interesse com prazo m (5|10|15|20 min): a pessoa é avisada na hora e vê quem foi;
+ *                                 se for dos dois, deu esquema. Sem resposta ou com "agora não", no fim do prazo os dois somem
+ *   POST /v1/radar/hide?p&t&to    "agora não" / ocultar: um some para o outro (quem marcou só percebe no fim do prazo)
+ *   POST /v1/radar/unlike?p&t&to  desiste do interesse (e desfaz o esquema)
+ *   GET  /v1/tile/z/x/y           mapa de fundo (ruas), repassado e guardado aqui: o celular não fala com o serviço de mapas
  *   POST /v1/radar/act?p&t&to&a=going|come|here|bye   recado entre quem deu esquema
  *   POST /v1/radar/block?p&t&to   bloqueia: um some para o outro
  *   GET  /v1/radar/mine?p&t       meus interesses, os do meu par (casal), meus esquemas e cp (0 sozinho, 1 casal
@@ -53,6 +56,42 @@ const radar = createRadar({ rel: esquema });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
 const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
 const PLACE_ID = /^[0-9a-f]{12}$/;
+
+// ------------------------------------------------------------------ mapa de fundo (marca d'água): ruas da CARTO/OpenStreetMap
+// O servidor busca e guarda as imagens; o celular só fala com este servidor (o serviço de mapas não vê quem está onde).
+const TILE_URL = process.env.TILE_URL || 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png';
+const tileCache = new Map();          // "z/x/y" -> Buffer (mais recentes no fim)
+const TILE_MAX = 3000;
+const tileWait = new Map();           // "z/x/y" -> [callbacks] (pedidos iguais ao mesmo tempo viram um só)
+const tileHits = new Map();           // ip -> { n, at }
+function tile(req, res, u) {
+  const m = u.pathname.match(/^\/v1\/tile\/(\d{1,2})\/(\d{1,7})\/(\d{1,7})(?:\.png)?$/);
+  if (!m) return bad(res, 400, 'parametros');
+  const [z, x, y] = m.slice(1).map(Number); const n = 2 ** z;
+  if (z > 19 || x >= n || y >= n) return bad(res, 400, 'parametros');
+  const ip = clientIp(req); const t = Date.now();
+  let h = tileHits.get(ip); if (!h || t - h.at > 60_000) { h = { n: 0, at: t }; tileHits.set(ip, h); }
+  if (++h.n > 600) return bad(res, 429, 'devagar');
+  const k = z + '/' + x + '/' + y;
+  const send = (buf) => {
+    if (!buf) return bad(res, 502, 'mapa');
+    res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=604800', 'x-content-type-options': 'nosniff' }); res.end(buf);
+  };
+  const c = tileCache.get(k); if (c) { tileCache.delete(k); tileCache.set(k, c); return send(c); }
+  if (tileWait.has(k)) { tileWait.get(k).push(send); return; }
+  tileWait.set(k, [send]);
+  const done = (buf) => { const l = tileWait.get(k) || []; tileWait.delete(k); if (buf) { tileCache.set(k, buf); if (tileCache.size > TILE_MAX) tileCache.delete(tileCache.keys().next().value); } l.forEach((f) => f(buf)); };
+  const url = TILE_URL.replace('{z}', z).replace('{x}', x).replace('{y}', y);
+  const lib = url.startsWith('https:') ? require('https') : http;
+  const rq = lib.get(url, { headers: { 'user-agent': 'EsquemaOn/1 (mapa de fundo)' }, timeout: 8000 }, (r) => {
+    if (r.statusCode !== 200) { r.resume(); return done(null); }
+    const parts = []; let len = 0;
+    r.on('data', (d) => { len += d.length; if (len > 400_000) { r.destroy(); return; } parts.push(d); });
+    r.on('end', () => done(len <= 400_000 ? Buffer.concat(parts) : null));
+    r.on('error', () => done(null));
+  });
+  rq.on('timeout', () => rq.destroy()); rq.on('error', () => done(null));
+}
 
 const PORT = parseInt(process.env.PORT || '8787', 10);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -211,6 +250,8 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === 'GET' && u.pathname.startsWith('/v1/tile/')) return tile(req, res, u);
+
   if (u.pathname.startsWith('/v1/radar/')) {
     const p = u.searchParams.get('p'); const h = tokenOk(p, u.searchParams.get('t'));
     if (!h) return bad(res, 400, 'parametros');
@@ -222,14 +263,15 @@ const server = http.createServer((req, res) => {
     }
     if (req.method === 'POST' && u.pathname === '/v1/radar/off') { res.writeHead(radar.off(p)); return res.end(); }
     if (req.method === 'GET' && u.pathname === '/v1/radar/mine') return json(res, 200, { ...esquema.mine(p), cp: radar.coupleState(p), me: radar.entityId(p) });
-    if (req.method === 'POST' && ['/v1/radar/like', '/v1/radar/unlike', '/v1/radar/act', '/v1/radar/block'].includes(u.pathname)) {
+    if (req.method === 'POST' && ['/v1/radar/like', '/v1/radar/unlike', '/v1/radar/act', '/v1/radar/block', '/v1/radar/hide'].includes(u.pathname)) {
       const to = u.searchParams.get('to') || '';
       if (!PSEUDO.test(to)) return bad(res, 400, 'parametros');
       if (u.pathname === '/v1/radar/like') {
         const e = radar.entityId(p);
-        const r = esquema.like(p, to, !!e && radar.sees(p, to));
-        return r.code === 200 ? json(res, 200, { match: r.match, par: r.par }) : bad(res, r.code, 'nao');
+        const r = esquema.like(p, to, !!e && radar.sees(p, to), u.searchParams.get('m'));
+        return r.code === 200 ? json(res, 200, { match: r.match, par: r.par, s: r.s }) : bad(res, r.code, 'nao');
       }
+      if (u.pathname === '/v1/radar/hide') { res.writeHead(esquema.hide(p, to)); return res.end(); }
       if (u.pathname === '/v1/radar/unlike') { esquema.unlike(p, to); res.writeHead(204); return res.end(); }
       if (u.pathname === '/v1/radar/act') { res.writeHead(esquema.act(p, to, u.searchParams.get('a'))); return res.end(); }
       res.writeHead(esquema.block(p, to)); return res.end();
@@ -308,6 +350,7 @@ const server = http.createServer((req, res) => {
 
 setInterval(() => {                                // bate-coração e limpeza
   for (const [p, c] of clients) { try { c.res.write(':hb\n\n'); } catch (_) { clients.delete(p); } }
+  for (const [ip, h] of tileHits) if (Date.now() - h.at > 60_000) tileHits.delete(ip);
   const now = Date.now();
   for (const [p, q] of queues) {
     const keep = q.filter((m) => now - m.at < QUEUE_TTL_MS);

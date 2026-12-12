@@ -63,6 +63,7 @@ function fits(A, B) {
 function createRadar(opts = {}) {
   const now = opts.now || (() => Date.now());
   const rel = opts.rel || { matched: () => false, blocked: () => false };
+  const hid = (a, b) => !!(rel.hidden && rel.hidden(a, b));             // recusou, ocultou ou o prazo venceu
   const ppl = new Map();       // apelido -> { lat, lng, at, nick, thumb, fn, fe, seed }
 
   function clean(s, n) { return String(s || '').replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, n); }
@@ -171,7 +172,7 @@ function createRadar(opts = {}) {
     const all = entities(t); const V = entityOf(p, t, all); if (!V) return dots(p, lat, lng, t, new Set(), []);
     const out = [];
     for (const E of all) {
-      if (E === V || rel.blocked(V.id, E.id)) continue;
+      if (E === V || rel.blocked(V.id, E.id) || hid(V.id, E.id)) continue;
       const L = E.lead; const esq = rel.matched(V.id, E.id);
       if (!esq && !link(me, L)) continue;                                  // dentro e fora (quem deu esquema continua se vendo)
       if (meters(lat, lng, L.lat, L.lng) > (sameIn(me, L) ? 2 * VIEW_M : VIEW_M)) continue;
@@ -233,7 +234,7 @@ function createRadar(opts = {}) {
   /** Está no radar agora (para só aceitar interesse em quem existe e combina). */
   function sees(p, q) {
     const t = now(); const all = entities(t); const V = entityOf(p, t, all); const E = all.find((x) => x.id === q);
-    return !!(V && E && V !== E && fits(V, E) && link(ppl.get(p), E.lead) && meters(V.lead.lat, V.lead.lng, E.lead.lat, E.lead.lng) <= 2 * VIEW_M);
+    return !!(V && E && V !== E && fits(V, E) && !hid(V.id, E.id) && link(ppl.get(p), E.lead) && meters(V.lead.lat, V.lead.lng, E.lead.lat, E.lead.lng) <= 2 * VIEW_M);
   }
   return { on, off, near, tick, count, sees, entityId, members, coupleState, _ppl: ppl, _blurred: blurred };
 }
