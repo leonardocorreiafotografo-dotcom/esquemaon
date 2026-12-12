@@ -55,8 +55,8 @@ assert.strictEqual(ac.approveClaim(cg, { plan: 'completo', days: 20 }).free, 1);
 const sg = ac.sub('abcdef012347'); assert.strictEqual(sg.st, 'ativo'); assert.strictEqual(sg.plan, 'completo'); assert.strictEqual(Math.round((sg.until - T) / 86400_000), 20);
 assert.strictEqual(ac.edit(ana, 'abcdef012347', 'Bar Gratis 2', NaN, NaN).code, 204);
 assert.strictEqual(ac.adminView().ativos.find((x) => x.id === 'abcdef012347').free, 1);
-// festa: aparece até 3 meses antes, conforme configuração do dono do app
-const fr = T + 80 * 86400_000; assert.strictEqual(pl.setEvent('abcdef012347', fr, fr + 86400_000), 204);
+// festa a 50 dias: 30 dias de divulgação não abre, 60 abre; conforme configuração do dono do app
+const fr = T + 50 * 86400_000; assert.strictEqual(pl.setEvent('abcdef012347', fr, fr + 86400_000), 204);
 assert.strictEqual(ac.evOpen(pl.get('abcdef012347')), false);
 assert.strictEqual(ac.setAntes('abcdef012347', 120), false);                                   // só 15, 30, 45 ou 60
 assert.strictEqual(ac.setAntes('abcdef012347', 60), true); assert.strictEqual(ac.adminView().ativos.find((x) => x.id === 'abcdef012347').antes, 60);
