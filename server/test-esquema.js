@@ -46,7 +46,7 @@ assert.ok(inv && inv.ph === 0 && !inv.nick && !inv.th);
 // interesse com prazo (padrão 10 min): a pessoa é avisada na hora e vê quem foi
 assert.deepStrictEqual(like('1eo00000', 'ca000000'), { code: 200, match: false, par: true, s: 600 });
 assert.deepStrictEqual(sent, [{ to: 'ca000000', k: 'int', id: '1eo00000', s: 600 }]);
-assert.deepStrictEqual(esq.mine('ca000000'), { likes: [], par: [], inc: [{ id: '1eo00000', s: 600 }], matches: [] });
+assert.deepStrictEqual(esq.mine('ca000000'), { likes: [], par: [], inc: [{ id: '1eo00000', s: 600 }], matches: [], done: [], chat: {} });
 assert.deepStrictEqual(esq.mine('1eo00000').likes, [{ id: 'ca000000', s: 600 }]);
 sent.length = 0;
 assert.strictEqual(like('1eo00000', 'b1a00000').code, 400);             // não dá para marcar quem não combina
@@ -180,11 +180,11 @@ assert.ok(sees('10a00000', 10, 10));
 
 // ================================================================ limite e prazo
 ['10a00000', 'a1a00000', '1u000000', '9afa0000', 'e1a00000', 'e1e00000', '0a000000', '0b000000'].forEach((p) => r.off(p));
-for (let i = 0; i < MAX_LIKES; i++) esq.like('f0000000', (0x10000000 + i).toString(16), true);
+for (let i = 0; i < MAX_LIKES; i++) { const q = (0x10000000 + i).toString(16); esq.like('f0000000', q, true); esq.unlike('f0000000', q); }   // um por vez
 assert.strictEqual(esq.like('f0000000', 'ffffffff', true).code, 429);
 T += 13 * 3600_000; esq.tick();
 assert.strictEqual(esq.like('f0000000', 'ffffffff', true).code, 200);     // noite nova
-assert.deepStrictEqual(esq.mine('1eo00000'), { likes: [], par: [], inc: [], matches: [] });
+assert.deepStrictEqual(esq.mine('1eo00000'), { likes: [], par: [], inc: [], matches: [], done: [], chat: {} });
 
 // ================================================================ prazo, "agora não" e ocultar
 ['10a00000', 'a1a00000', '1u000000', '9afa0000', 'e1a00000', 'e1e00000', '0a000000', '0b000000'].forEach((p) => r.off(p));
@@ -225,12 +225,46 @@ assert.ok(like('b4000000', 'a1000000').match);
 assert.deepStrictEqual(msgs(), ['a1000000:esq:b4000000', 'b4000000:esq:a1000000', 'b4000000:int:a1000000']);
 T += 3_600_000; put('a1000000', 0, 0, H); put('b4000000', 5, 5, M);
 assert.ok(vis('a1000000', 'b4000000'));                                      // esquema não vence com o prazo do interesse
-// desistir do interesse antes da resposta
+// um interesse por vez: com o esquema em andamento, nada de interesse novo até concluir o encontro
 put('b5000000', 3, 3, M); sent.length = 0;
+assert.deepStrictEqual(like('a1000000', 'b5000000'), { code: 423, busy: 'esq', id: 'b4000000' });
+assert.deepStrictEqual(sent, []);
+// chat do encontro: 5 mensagens de cada lado, até 140 caracteres
+assert.deepStrictEqual(esq.say('a1000000', 'b4000000', '  Oi!\n  Tô no\u202e balcão  '), { code: 200, left: 4 });
+assert.deepStrictEqual(sent, [{ to: 'b4000000', k: 'msg', id: 'a1000000', t: 'Oi! Tô no balcão' }]);
+assert.strictEqual(esq.say('a1000000', 'b4000000', 'x'.repeat(300)).left, 3);
+assert.strictEqual(esq.mine('a1000000').chat.b4000000[1].t.length, 140);
+for (const n of [2, 1, 0]) assert.strictEqual(esq.say('a1000000', 'b4000000', 'msg ' + n).left, n);
+assert.strictEqual(esq.say('a1000000', 'b4000000', 'mais uma').code, 429);
+assert.strictEqual(esq.say('b4000000', 'a1000000', '   ').code, 400);
+assert.strictEqual(esq.say('b4000000', 'a1000000', 'Te vi 👋').code, 200);
+assert.deepStrictEqual(esq.mine('b4000000').chat.a1000000.map((x) => x.me), [0, 0, 0, 0, 0, 1]);
+assert.strictEqual(esq.say('b5000000', 'a1000000', 'oi').code, 403);         // só quem deu esquema
+// "nos encontramos": encontro concluído, chat fechado, libera interesse novo
+sent.length = 0;
+assert.strictEqual(esq.act('b4000000', 'a1000000', 'met'), 204);
+assert.deepStrictEqual(msgs(), ['a1000000:met:b4000000']);
+assert.deepStrictEqual(esq.mine('a1000000').done, ['b4000000']);
+assert.strictEqual(esq.say('a1000000', 'b4000000', 'oi').code, 403);
+// desistir do interesse antes da resposta
+sent.length = 0;
 like('a1000000', 'b5000000', 10); esq.unlike('a1000000', 'b5000000');
 assert.deepStrictEqual(msgs(), ['b5000000:int:a1000000', 'b5000000:xint:a1000000']);
 assert.ok(!vis('a1000000', 'b5000000')); assert.deepStrictEqual(esq.mine('b5000000').inc, []);
-['a1000000', 'b1000000', 'b2000000', 'b3000000', 'b4000000', 'b5000000'].forEach((p) => r.off(p));
+// esperando resposta, não marca outro; responder "também quero" a quem já marcou cancela o que esperava
+put('b6000000', 4, 4, M); put('b7000000', 6, 6, M); sent.length = 0;
+assert.strictEqual(like('a1000000', 'b6000000', 10).s, 600);
+assert.deepStrictEqual(like('a1000000', 'b7000000'), { code: 423, busy: 'int', id: 'b6000000' });
+assert.strictEqual(like('b7000000', 'a1000000', 10).s, 600);
+sent.length = 0;
+assert.ok(like('a1000000', 'b7000000').match);
+assert.deepStrictEqual(msgs(), ['a1000000:esq:b7000000', 'b6000000:xint:a1000000', 'b7000000:esq:a1000000']);
+assert.deepStrictEqual(esq.mine('a1000000').likes, []); assert.deepStrictEqual(esq.mine('b6000000').inc, []);
+// desistir do encontro também libera
+assert.strictEqual(esq.act('a1000000', 'b7000000', 'bye'), 204);
+put('b8000000', 2, 2, M);
+assert.strictEqual(like('a1000000', 'b8000000').code, 200);
+['a1000000', 'b1000000', 'b2000000', 'b3000000', 'b4000000', 'b5000000', 'b6000000', 'b7000000', 'b8000000'].forEach((p) => r.off(p));
 
 // ================================================================ dentro e fora de um lugar
 ['1eo00000', 'ca000000', 'b1a00000', 'd0000000', 'a0000000'].forEach((p) => r.off(p));
