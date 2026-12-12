@@ -251,10 +251,17 @@ function createRadar(opts = {}) {
   function nearSg(p, lat, lng, t) {
     const me = ppl.get(p);
     const all = entities(t); const V = entityOf(p, t, all); if (!V) return dots(p, lat, lng, t, new Set(), []);
-    const out = [];
+    const out = []; const busy = rel.active ? rel.active(V.id) : null;
     for (const E of all) {
       if (E === V || rel.blocked(V.id, E.id) || hid(V.id, E.id)) continue;
       const L = E.lead; const esq = rel.matched(V.id, E.id); const ap = esq && near2(V.id, E.id);
+      if (busy && E.id !== busy) {                                         // em esquema: todo o resto vira ponto; só você e a pessoa aparecem
+        if (meters(lat, lng, L.lat, L.lng) <= VIEW_M) {
+          const [bl, bo] = blurred(L, t); const [ex, ny] = offset(lat, lng, bl, bo);
+          for (const [q] of E.ents) if (q !== p) out.push({ id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: L.pl ? 1 : 0, ph: 0 });
+        }
+        continue;
+      }
       if (!esq && !link(me, L)) {                                          // dentro e fora (quem deu esquema continua se vendo)
         // eu estou dentro "só aqui dentro" e a pessoa não se opõe (está fora ou ligou "dentro e fora"): vira ponto sem nome e sem foto
         if (!(L.pl && L.pub !== true) && meters(lat, lng, L.lat, L.lng) <= VIEW_M && !rel.blocked(V.id, E.id) && !hid(V.id, E.id)) {
@@ -290,6 +297,7 @@ function createRadar(opts = {}) {
     if (!okLat(lat) || !okLng(lng)) return null;
     const t = now(); const me = ppl.get(p); const out = [];
     if (fresh(me, t) && me.sg && me.sg.w === 'e') return okLat(lat) && okLng(lng) ? nearEx(p, lat, lng, t, forId) : null;
+    if (fresh(me, t) && me.sg && rel.active && rel.active(entityId(p)) ) return nearSg(p, lat, lng, t);   // em esquema: sem camadas de grupo
     if (fresh(me, t) && me.sg) return groupLayer(p, lat, lng, t, exLayer(p, lat, lng, t, nearSg(p, lat, lng, t)));
     for (const [q, e] of ppl) {
       if (t - e.at > TTL_MS) { ppl.delete(q); continue; }

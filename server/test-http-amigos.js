@@ -87,6 +87,10 @@ server.listen(0, '127.0.0.1', async () => {
     assert.strictEqual((await call('T', 'POST', `/v1/radar/like?to=${U.B[0]}&m=10`)).j.match, true);         // "também quero": esquema com a amiga
     const e = (await call('B', 'GET', '/v1/radar/mine')).j; assert.ok(e.matches.includes(U.T[0]) && e.ask.includes(U.T[0]) && e.ap.length === 0);
     assert.strictEqual((await call('B', 'POST', `/v1/radar/act?to=${U.T[0]}&a=ok`)).code, 204);   // ela aceita a aproximação
+    // em esquema: para o Tom, todo o resto vira ponto (sem foto); só a Bia segue como pessoa
+    const tn = (await near('T', 20, 10)).j; const tb = tn.find((o) => o.id === U.B[0]);
+    assert.ok(tb && tb.ph === 1 && tb.th && tn.filter((o) => o.id !== U.B[0]).every((o) => o.ph === 0 && !o.th && !o.nick));
+    assert.ok(tn.some((o) => o.id === U.X[0] && o.ph === 0));
     assert.strictEqual((await call('B', 'POST', `/v1/grupo/end?g=${id}`)).code, 204);
     assert.strictEqual((await call('A', 'GET', '/v1/grupo/mine')).j.length, 0);
     console.log('grupos e apresentações (HTTP): todos os testes passaram');

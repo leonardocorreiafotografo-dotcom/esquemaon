@@ -247,7 +247,7 @@ function createEsquema(opts = {}) {
     for (const [p, m] of blocks) { for (const [q, at] of m) if (now() - at >= 2 * TTL_MS) m.delete(q); if (!m.size) blocks.delete(p); }
   }
 
-  return { like, unlike, act, say, block, hide, mine, matched, approached, blocked, hidden, tick };
+  return { like, unlike, act, say, block, hide, mine, matched, approached, active, blocked, hidden, tick };
 }
 
 /** Texto de chat: sem caracteres de controle nem de direção, espaços juntados, no máximo 140 caracteres. */
