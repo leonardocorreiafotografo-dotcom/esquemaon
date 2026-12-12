@@ -45,16 +45,18 @@ assert.strictEqual(ac.claimPlace(ana, 'abcdef012345', '(11) 99999-0000'), 409);
 const cid = ac.adminView().claims[0].cid; assert.ok(ac.approveClaim(cid));
 assert.deepStrictEqual(ac.placeIds(ana), ['abcdef012345']);
 assert.ok(pl.list(LAT, LNG, 1).find((o) => o.id === 'abcdef012345').cred);
-// ---- corrigir nome e posição
-assert.strictEqual(ac.edit(ana, 'abcdef012345', 'Bar do Cuzão', NaN, NaN).why, 'impropria');
-assert.strictEqual(ac.edit(ana, 'abcdef012345', 'Bar Teste Oficial da Ana', LAT + 0.0001, LNG).code, 204);
-assert.strictEqual(pl.get('abcdef012345').n, 'Bar Teste Oficial da Ana');
+// ---- corrigir nome e posição: só depois do pagamento do plano
+assert.strictEqual(ac.edit(ana, 'abcdef012345', 'Bar Teste Oficial da Ana', LAT + 0.0001, LNG).code, 402);
 // ---- plano e marca
 assert.strictEqual(ac.setBrand(ana, 'abcdef012345', '#ff00aa').code, 402);        // sem plano
 assert.strictEqual(ac.choosePlan(ana, 'abcdef012345', 'marca'), 204);
 assert.strictEqual(ac.sub('abcdef012345').st, 'aguardando');
 assert.strictEqual(ac.adminView().pagar.length, 1);
 assert.ok(ac.markPaid('abcdef012345', 'marca', 30)); assert.strictEqual(ac.sub('abcdef012345').st, 'ativo');
+// ---- pago: agora o nome e a posição podem ser corrigidos
+assert.strictEqual(ac.edit(ana, 'abcdef012345', 'Bar do Cuzão', NaN, NaN).why, 'impropria');
+assert.strictEqual(ac.edit(ana, 'abcdef012345', 'Bar Teste Oficial da Ana', LAT + 0.0001, LNG).code, 204);
+assert.strictEqual(pl.get('abcdef012345').n, 'Bar Teste Oficial da Ana');
 assert.strictEqual(ac.setBrand(ana, 'abcdef012345', 'vermelho').code, 400);
 const PNG = 'data:image/png;base64,' + Buffer.concat([Buffer.from('89504e47', 'hex'), Buffer.alloc(40)]).toString('base64');
 assert.strictEqual(ac.setBrand(ana, 'abcdef012345', '#FF00AA', PNG).code, 204);
@@ -67,8 +69,9 @@ assert.ok(ac.logo('abcdef012345').buf.length > 10);
 // ---- vencimento: tolerância de 3 dias, depois some a marca
 T += 31 * 86400_000; assert.strictEqual(ac.sub('abcdef012345').st, 'tolerancia'); assert.ok(ac.brandOf('abcdef012345'));
 T += 3 * 86400_000; assert.strictEqual(ac.sub('abcdef012345').st, 'vencido'); assert.strictEqual(ac.brandOf('abcdef012345'), null); assert.strictEqual(ac.logo('abcdef012345'), null);
-assert.strictEqual(ac.edit(ana, 'abcdef012345', 'Bar da Ana', NaN, NaN).code, 204);   // corrigir nome continua valendo
+assert.strictEqual(ac.edit(ana, 'abcdef012345', 'Bar da Ana', NaN, NaN).code, 402);   // plano vencido: edição travada
 assert.ok(ac.markPaid('abcdef012345', 'marca', 30)); assert.ok(ac.brandOf('abcdef012345'));   // pagou de novo: volta tudo
+assert.strictEqual(ac.edit(ana, 'abcdef012345', 'Bar da Ana', NaN, NaN).code, 204);
 // ---- gerente
 assert.strictEqual(ac.addStaff(ana, { user: 'gerente1', pass: 'curta' }).err, 'senha');
 assert.ok(ac.addStaff(ana, { user: 'gerente1', pass: 'gerente123' }).ok);
