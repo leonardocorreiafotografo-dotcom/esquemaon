@@ -181,13 +181,14 @@ function createRadar(opts = {}) {
    */
   function groupLayer(p, lat, lng, t, out) {
     if (!grupos) return out;
+    const me = ppl.get(p);
     for (const g of grupos.of(p)) {
       if (t < g.from || t > g.to) continue;
       for (const [q, nick] of g.members) {
         if (q === p) continue;
         const e = ppl.get(q); if (!fresh(e, t) || rel.blocked(p, q)) continue;
         if (meters(e.lat, e.lng, g.lat, g.lng) > g.r) continue;            // ainda não chegou ao ponto
-        if (meters(lat, lng, e.lat, e.lng) > 2 * VIEW_M) continue;
+        if (meters(lat, lng, e.lat, e.lng) > (me && sameIn(me, e) ? 2 * VIEW_M : VIEW_M)) continue;   // a mesma regra de distância do app
         const eid = entityId(q) || q;
         let o = out.find((x) => x.id === eid);
         if (!o) {

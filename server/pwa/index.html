@@ -274,7 +274,7 @@ function drawGroups(v) {
       ${pend}<div style="margin-top:8px"><b>Quem está (${g.mem.length})</b>${mem}</div>${rules}
       ${Date.now() < dayStart(g) && S.tonight.photo ? `<div class="row"><button class="btn ghost" data-gph="${g.id}">Atualizar minha foto provisória</button></div>` : ''}
       <div class="row">${g.k ? `<button class="btn" data-gshare="${g.id}">Enviar convite no WhatsApp</button>` : ''}</div>
-      <div class="row">${own ? `<button class="btn ghost" data-grot="${g.id}">Trocar link</button><button class="btn ghost" data-gend="${g.id}">Encerrar</button>` : `<button class="btn ghost" data-gleave="${g.id}">Sair do grupo</button>`}</div></div>`;
+      <div class="row">${own ? `<button class="btn ghost" data-grot="${g.id}">Trocar link</button><button class="btn ghost" data-gleave="${g.id}">Sair do grupo</button><button class="btn ghost" data-gend="${g.id}">Encerrar</button>` : `<button class="btn ghost" data-gleave="${g.id}">Sair do grupo</button>`}</div></div>`;
   }).join('');
   v.innerHTML = `<h2>Grupos</h2><p class="sub">Amigas que vão juntas. Quem não é do grupo não vê ninguém: nem a cor, nem a foto.</p><button class="btn" id="gNew">＋ Criar grupo</button>` + (h || '<p class="mini center" style="margin-top:16px">Nenhum grupo ainda. Crie um e mande o link no WhatsApp.</p>');
   const by = (id) => S.grp.find((g) => g.id === id);
@@ -285,7 +285,7 @@ function drawGroups(v) {
   v.querySelectorAll('[data-gset]').forEach((b) => b.onclick = () => { const [id, k, val] = b.dataset.gset.split('|'); gcall(`set?g=${id}&${k}=${val}`); });
   v.querySelectorAll('[data-gdec]').forEach((b) => b.onclick = () => { const [id, to, ok] = b.dataset.gdec.split('|'); gcall(`decide?g=${id}&to=${to}&ok=${ok}`, ok === '1' ? 'Entrou no grupo.' : 'Recusado.'); });
   v.querySelectorAll('[data-gkick]').forEach((b) => b.onclick = () => { if (!confirm('Remover do grupo? A pessoa não volta pelo link.')) return; const [id, to] = b.dataset.gkick.split('|'); gcall(`kick?g=${id}&to=${to}`, 'Removida.'); });
-  v.querySelectorAll('[data-gleave]').forEach((b) => b.onclick = () => { if (confirm('Sair do grupo?')) gcall('leave?g=' + b.dataset.gleave, 'Você saiu do grupo.'); });
+  v.querySelectorAll('[data-gleave]').forEach((b) => b.onclick = () => { const g = by(b.dataset.gleave); if (confirm(g && g.own ? 'Sair do grupo? Você não volta mais, e o grupo passa para a pessoa mais antiga dele.' : 'Sair do grupo? Depois de sair você não entra de novo.')) gcall('leave?g=' + b.dataset.gleave, 'Você saiu do grupo.'); });
   v.querySelectorAll('[data-gend]').forEach((b) => b.onclick = () => { if (confirm('Encerrar o grupo para todos?')) gcall('end?g=' + b.dataset.gend, 'Grupo encerrado.'); });
   v.querySelectorAll('[data-grot]').forEach((b) => b.onclick = () => { if (confirm('Trocar o link? O antigo deixa de funcionar.')) gcall('rotate?g=' + b.dataset.grot, 'Link novo gerado. Reenvie o convite.'); });
 }
@@ -546,8 +546,8 @@ function listen() {
   es.onmessage = async (ev) => {
     let o; try { o = JSON.parse(decodeURIComponent(escape(atob(ev.data)))); } catch (_) { return; }
     if (!o || typeof o.k !== 'string' || !/^[0-9a-f]{8}$/.test(o.id || '')) return;
-    if (o.k === 'gpend' || o.k === 'gjoin' || o.k === 'gin' || o.k === 'gout') {
-      const m = { gpend: 'Alguém pediu para entrar no seu grupo. Veja na aba Grupos.', gjoin: 'Mais uma pessoa entrou no seu grupo.', gin: 'Você entrou no grupo 👯', gout: 'Você não está mais em um grupo.' }[o.k];
+    if (o.k === 'gpend' || o.k === 'gjoin' || o.k === 'gin' || o.k === 'gout' || o.k === 'gown') {
+      const m = { gpend: 'Alguém pediu para entrar no seu grupo. Veja na aba Grupos.', gjoin: 'Mais uma pessoa entrou no seu grupo.', gin: 'Você entrou no grupo 👯', gout: 'Você não está mais em um grupo.', gown: 'A criadora saiu: agora o grupo é seu.' }[o.k];
       vibrate(80); toast(m); S.gj = ''; loadGroups(); return;
     }
     if (S.sim) { if (o.k === 'esq' || o.k === 'int') { vibrate([80, 60, 160]); toast(o.k === 'esq' ? 'Deu esquema DE VERDADE! Saia da simulação para ver.' : 'Alguém quer te conhecer DE VERDADE! Saia da simulação para ver.'); } return; }
@@ -776,13 +776,6 @@ function frame(now) {
     if (rect && x.d.pl && x.d.pl === ip.id) [e, n] = inside(e, n);
     live.push({ x, sx: X(e), sy: Y(n) });
   }
-  for (const L of live) if (L.x.d.gr) {                                 // do MEU grupo e já no ponto de encontro: cor do grupo e nome, sem foto
-    const c = /^#[0-9a-f]{6}$/i.test(L.x.d.gc || '') ? L.x.d.gc : '#B388FF'; const pu = ((t + L.x.ph1) % 1.8) / 1.8;
-    ctx.globalAlpha = L.x.a * (1 - pu) * 0.8; ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(L.sx, L.sy, 9 + pu * 14, 0, 7); ctx.stroke();
-    ctx.globalAlpha = L.x.a; const gim = img(L.x.d.gth);
-    if (gim) photo(gim, L.sx, L.sy, 14, c, 3.5); else { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(L.sx, L.sy, 9, 0, 7); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); }   // foto do dia, só para o grupo
-    pillText(String(L.x.d.gn || ''), L.sx, L.sy - (gim ? 24 : 20), c, '#0D0E12'); ctx.globalAlpha = 1;
-  }
   for (const L of live) if (!L.x.d.ph && !L.x.d.gr) {                  // pontos sem nome (invisíveis)
     ctx.globalAlpha = L.x.a * 0.9; ctx.fillStyle = '#9CA3AF'; ctx.beginPath(); ctx.arc(L.sx, L.sy, 5.5, 0, 7); ctx.fill();
     ctx.strokeStyle = 'rgba(244,244,246,0.55)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1;
@@ -792,6 +785,13 @@ function frame(now) {
     ctx.globalAlpha = L.x.a; ctx.font = '11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText('🚶', L.sx, L.sy - 8); ctx.globalAlpha = 1;
   }
   const r = pp < 0.5 ? 7 : pp < 1.2 ? 11 : Math.max(15, Math.min(26, 10 + pp * 1.1));
+  // do MEU grupo e já no local: pessoa como qualquer outra do radar (mesmo tamanho, mesmo ponto de GPS), só com o contorno
+  // na cor do grupo e o nome. Não há círculo nem área do grupo.
+  for (const L of live) if (L.x.d.gr) {
+    const c = /^#[0-9a-f]{6}$/i.test(L.x.d.gc || '') ? L.x.d.gc : '#B388FF'; ctx.globalAlpha = L.x.a;
+    photo(img(L.x.d.gth), L.sx, L.sy, r, c, 4);
+    pillText(String(L.x.d.gn || ''), L.sx, L.sy - r - 10, c, '#0D0E12'); ctx.globalAlpha = 1;
+  }
   // encontro em andamento: os dois viram balões vermelhos ligados por uma linha reta; os outros ficam como balões pequenos
   const esqId = curEsq(); const me = inside(0, 0); const mx = X(me[0]), my = Y(me[1]);
   const tgt = esqId && S.ap.has(esqId) && live.find((L) => L.x.id === esqId && !L.x.gone);   // a linha só liga depois do sim dela

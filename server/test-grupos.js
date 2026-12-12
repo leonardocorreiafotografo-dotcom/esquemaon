@@ -79,7 +79,21 @@ assert.strictEqual(gr.kick(A, g.id, X), 204);
 assert.deepStrictEqual(sent, [{ to: X, k: 'gout', id: A, g: g.id }]);
 assert.deepStrictEqual(gr.mine(X), []); assert.strictEqual(gr.join(X, 'Xis', k2).code, 403);
 // sair sozinho
-assert.strictEqual(gr.leave(D, g.id), 204); assert.strictEqual(gr.leave(A, g.id), 403);   // criador encerra, não sai
+assert.strictEqual(gr.leave(D, g.id), 204);
+assert.deepStrictEqual(gr.mine(D), []); assert.strictEqual(gr.join(D, 'Dê', k2).code, 403);   // quem sai não volta
+assert.strictEqual(gr.leave(D, g.id), 404);
+// o criador também sai: o grupo passa para o membro mais antigo (e ele não volta)
+const t1 = gr.create(X, { ...base, n: 'Troca de criadora', ap: 'open', nick: 'Xis' });
+T += 1000; assert.strictEqual(gr.join(B, 'Bia', t1.k).st, 'in'); T += 1000; assert.strictEqual(gr.join(C, 'Cá', t1.k).st, 'in');
+sent.length = 0;
+assert.strictEqual(gr.leave(X, t1.id), 204);
+assert.deepStrictEqual(sent, [{ to: B, k: 'gown', id: X, g: t1.id }]);
+const mt = (p) => gr.mine(p).find((x) => x.id === t1.id);
+assert.strictEqual(mt(B).own, 1); assert.strictEqual(mt(C).own, 0); assert.strictEqual(mt(X), undefined);
+assert.strictEqual(gr.join(X, 'Xis', mt(B).k).code, 403);
+assert.strictEqual(gr.set(X, t1.id, { closed: true }), 403);                         // quem saiu não manda mais
+// sem ninguém, o grupo acaba
+assert.strictEqual(gr.leave(C, t1.id), 204); assert.strictEqual(gr.leave(B, t1.id), 204); assert.strictEqual(gr.peek(t1.k), null);
 
 // ================================================================ no radar
 // membros: A (criador), B. Fora do grupo: X. Ponto de encontro em (0,0), raio 60 m.

@@ -6,6 +6,7 @@
  *      inv 'owner' (só ele passa o link) ou 'members' (qualquer membro passa o link)
  *      closed  fechar o grupo (ninguém novo entra) e reabrir
  *    Ele também remove membros (quem é removido não volta), troca o link (o antigo morre) e encerra o grupo.
+ *  - Qualquer um sai quando quiser e não volta mais. Se o criador sai, o grupo passa para o membro mais antigo.
  *  - O convite é um link do WhatsApp com um segredo (#grupo=...). Sem conta: o membro é o apelido da noite do aparelho.
  *  - Quem não é membro não vê ninguém: nem lista, nem contagem, nem foto. Quem abre o link só vê nome, lugar e horário.
  *  - Foto, só entre membros: ANTES DO DIA vale uma foto provisória (a última que a pessoa tinha); a partir do dia do
@@ -114,11 +115,20 @@ function createGrupos(opts = {}) {
     return 204;
   }
 
-  /** Sai do grupo (o criador não sai: encerra). */
+  /**
+   * Sai do grupo quando quiser, e NÃO volta (nem pelo mesmo link). Se quem sai é o criador, o grupo passa para quem
+   * entrou há mais tempo; se não sobra ninguém, o grupo acaba.
+   */
   function leave(p, id) {
     const g = find(id); if (!g) return 404;
-    if (g.owner === p) return 403;
-    g.pend.delete(p); return g.mem.delete(p) ? 204 : 404;
+    if (!g.mem.has(p) && !g.pend.has(p)) return 404;
+    g.pend.delete(p); g.mem.delete(p); g.ban.add(p);
+    if (g.owner === p) {
+      const next = [...g.mem].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next) { byKey.delete(g.k); groups.delete(g.id); return 204; }
+      g.owner = next[0]; notify(next[0], { k: 'gown', id: p, g: g.id });
+    }
+    return 204;
   }
 
   /**

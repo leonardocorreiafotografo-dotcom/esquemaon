@@ -51,8 +51,12 @@ convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido 
   encerrar. Voltar para "só eu convido" também troca o link. Passar para "livre" admite quem estava esperando.
 - **Privacidade:** quem abre o link só vê nome, lugar e horário. Só membros veem a lista (apelidos). Quem não é do grupo
   não vê nada, nem contagem.
-- **No radar:** quem do grupo chega ao ponto (dentro do raio, na janela do horário) aparece como ponto com a cor do
-  grupo, o apelido e a foto do dia, só para os outros membros. Antes de chegar aparece como qualquer pessoa. Bloqueio vale.
+- **No radar:** quem do grupo chega ao ponto (dentro do raio, na janela do horário) aparece como **qualquer pessoa do
+  radar**: mesmo tamanho, mesmo ponto de GPS e a mesma regra de distância do app. A única diferença, e só para os outros
+  membros, é um **contorno na cor do grupo** em cada pessoa, com o apelido. Não existe círculo nem área do grupo.
+  Antes de chegar aparece como qualquer pessoa, sem contorno. Bloqueio vale.
+- **Sair:** qualquer membro sai quando quiser e **não entra mais** (nem pelo mesmo link). Se quem sai é o criador, o
+  grupo passa para o membro mais antigo; se não sobra ninguém, o grupo acaba.
 - Até 3 grupos por criador, 30 membros. Tudo em memória; some 12 h depois do horário.
 
 Limites: 3 esquemas ativos, 12 por noite. Roupa ("como me reconhecer") e ponto só aparecem depois do aceite.
