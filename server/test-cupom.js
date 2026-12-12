@@ -45,4 +45,14 @@ assert.strictEqual(ac.redeem(bob, 'abcdef012346', c4), 429);
 T += 11 * 60_000; assert.strictEqual(ac.redeem(bob, 'abcdef012346', c4), 204);          // sem plano fixo e com plano em vigor: soma dias
 // gerente não resgata; cancelar só o que não foi usado
 const c5 = ac.newCoupon({}).cupom; assert.strictEqual(ac.cancelCoupon(c1.cupom), false); assert.strictEqual(ac.cancelCoupon(c5), true); assert.strictEqual(ac.redeem(bob, 'abcdef012346', c5), 404);
+// liberação sob pedido, com 100% de desconto, pelo dono do app
+assert.strictEqual(pl.reg('aaaaaaaa', 'abcdef012347', LAT + 0.02, LNG, 'Bar Gratis'), 204);
+assert.strictEqual(ac.claimPlace(ana, 'abcdef012347', '(11) 97777-0000'), 204);
+const cg = ac.adminView().claims.find((c) => c.id === 'abcdef012347' && c.st === 'novo').cid;
+assert.strictEqual(ac.approveClaim(cg, { plan: 'festa', days: 10 }).code, 400);           // festa exige data cadastrada: nada muda
+assert.strictEqual(ac.adminView().claims.find((c) => c.cid === cg).st, 'novo');
+assert.strictEqual(ac.approveClaim(cg, { plan: 'completo', days: 20 }).free, 1);
+const sg = ac.sub('abcdef012347'); assert.strictEqual(sg.st, 'ativo'); assert.strictEqual(sg.plan, 'completo'); assert.strictEqual(Math.round((sg.until - T) / 86400_000), 20);
+assert.strictEqual(ac.edit(ana, 'abcdef012347', 'Bar Gratis 2', NaN, NaN).code, 204);
+assert.strictEqual(ac.adminView().ativos.find((x) => x.id === 'abcdef012347').free, 1);
 console.log('cupom: todos os testes passaram');

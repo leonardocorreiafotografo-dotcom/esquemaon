@@ -196,3 +196,7 @@ Cada um tem seu perfil; ligam os perfis lendo o código do par. No radar aparece
 
 Simulador de aglomeração, último erro e registro da conexão ficam fora do fluxo comum: aparecem só no build de debug ou
 depois de 7 toques na versão (Eu › Segurança e ajustes › Sobre).
+
+## Liberação sob pedido com 100% de desconto
+
+No painel do dono do app (`/v1/admin`), cada pedido de reivindicação pendente tem o botão **Aprovar com 100% de desconto**, com escolha do plano e dos dias. O local é aprovado e o plano fica ativo na hora, sem cobrança e sem cupom (`POST /v1/admin/conta/aprovar?cid&gratis=1&plan=&dias=`). Planos de festa exigem a data cadastrada; sem ela nada muda (400). Na lista de planos ativos aparece "(100% de desconto)".
