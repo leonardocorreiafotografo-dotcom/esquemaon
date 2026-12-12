@@ -140,6 +140,8 @@ function createRadar(opts = {}) {
     if (fresh(e, t) && e.sg && e.sg.w === 'c') { const x = entityOf(eid, t); if (x) return x.ents.map(([q]) => q); }
     return [eid];
   }
+  /** A foto do dia de [p] (a que ele tirou para entrar no radar), se está no radar agora. */
+  function dayThumb(p) { const e = ppl.get(p); return e && fresh(e, now()) && e.vis && e.thumb ? e.thumb : ''; }
   /** A entidade tem mulher (sozinha, ou alguém do casal): é ela quem libera a aproximação. */
   function hasWoman(eid) { const x = entities(now()).find((y) => y.id === eid); return !!x && (x.kind === 'c' ? x.mb.some((m) => m.g === 'm') : x.g === 'm'); }
   /** 0 = não sou casal, 1 = casal esperando o par entrar, 2 = casal completo. */
@@ -192,8 +194,8 @@ function createRadar(opts = {}) {
           const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
           o = { id: eid, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 }; out.push(o);
         }
-        if (o.ph && !o.m) { for (const f of ['th', 'th2', 'w', 'tp', 'sk', 'a', 'mb', 'cr', 'nick', 'rc']) delete o[f]; o.ph = 0; }   // amiga do grupo: sem foto nem perfil de paquera
-        o.gr = g.id; o.gc = g.color; o.gn = nick;
+        if (o.ph && !o.m) { for (const f of ['th', 'th2', 'w', 'tp', 'sk', 'a', 'mb', 'cr', 'nick', 'rc']) delete o[f]; o.ph = 0; }   // amiga do grupo: sem perfil de paquera
+        o.gr = g.id; o.gc = g.color; o.gn = nick; if (e.vis && e.thumb) o.gth = e.thumb;   // a foto do DIA (tirada na hora), só para o grupo
       }
     }
     return out;
@@ -279,7 +281,7 @@ function createRadar(opts = {}) {
     const t = now(); const all = entities(t); const V = entityOf(p, t, all); const E = all.find((x) => x.id === q);
     return !!(V && E && V !== E && fits(V, E) && !hid(V.id, E.id) && link(ppl.get(p), E.lead) && meters(V.lead.lat, V.lead.lng, E.lead.lat, E.lead.lng) <= 2 * VIEW_M);
   }
-  return { on, off, near, tick, count, sees, entityId, members, coupleState, hasWoman, _ppl: ppl, _blurred: blurred };
+  return { on, off, near, tick, count, sees, entityId, members, coupleState, hasWoman, dayThumb, _ppl: ppl, _blurred: blurred };
 }
 
 module.exports = { createRadar, VIEW_M, HOP_M, FIXED_M };

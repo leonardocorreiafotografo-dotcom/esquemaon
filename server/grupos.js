@@ -7,9 +7,12 @@
  *      closed  fechar o grupo (ninguém novo entra) e reabrir
  *    Ele também remove membros (quem é removido não volta), troca o link (o antigo morre) e encerra o grupo.
  *  - O convite é um link do WhatsApp com um segredo (#grupo=...). Sem conta: o membro é o apelido da noite do aparelho.
- *  - Quem não é membro não vê ninguém: nem lista, nem contagem. Quem abre o link só vê nome, lugar e horário.
+ *  - Quem não é membro não vê ninguém: nem lista, nem contagem, nem foto. Quem abre o link só vê nome, lugar e horário.
+ *  - Foto, só entre membros: ANTES DO DIA vale uma foto provisória (a última que a pessoa tinha); a partir do dia do
+ *    encontro (12 h antes do horário) a provisória deixa de valer e é apagada: vale a FOTO DO DIA, a que a pessoa tira
+ *    na hora para entrar no radar, e ela se atualiza sozinha toda vez que ela refaz a foto.
  *  - No radar, quem chegou ao ponto de encontro (dentro do raio, na janela do horário) aparece, só para os outros
- *    membros, como ponto da cor do grupo com o apelido. Nunca foto. Antes de chegar, aparece como qualquer pessoa.
+ *    membros, na cor do grupo, com o apelido e a foto do dia. Antes de chegar, aparece como qualquer pessoa.
  *  - Tudo só na memória; some 12 h depois do horário marcado.
  */
 const crypto = require('crypto');
@@ -20,6 +23,9 @@ const BEFORE_MS = 60 * 60_000;           // e aparece no radar a partir de 1 h a
 const MAX_OWNED = 3;
 const MAX_MEMBERS = 30;
 const MAX_PENDING = 40;
+const DAY_MS = 12 * 3600_000;            // o "dia" do encontro começa 12 h antes do horário
+const MAX_THUMB = 16_000;
+const JPEG = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
 const COLORS = ['#FF6B6B', '#FFB300', '#00C2A8', '#3CC8FF', '#B388FF', '#FF6BD6', '#7CDB6B', '#FFD166'];
 
 const okLat = (v) => Number.isFinite(v) && v >= -90 && v <= 90;
@@ -31,12 +37,14 @@ const pname = (s) => String(s || '').replace(/[\u0000-\u001f\u007f<>]/g, '').tri
 function createGrupos(opts = {}) {
   const now = opts.now || (() => Date.now());
   const notify = opts.notify || (() => {});
+  const dayThumb = opts.dayThumb || (() => '');      // foto do dia de quem está no radar agora (tirada na hora)
   const groups = new Map();        // id -> grupo
   const byKey = new Map();         // segredo do convite -> id
 
   const alive = (g) => g && now() <= g.at + AFTER_MS;
   const isMember = (g, p) => g.mem.has(p);
   const may = (g, p) => g.owner === p;                  // só o criador mexe nas regras
+  const beforeDay = (g) => now() < g.at - DAY_MS;       // antes do dia: vale a foto provisória
 
   function find(id) { const g = groups.get(id); return alive(g) ? g : null; }
   function setKey(g) { if (g.k) byKey.delete(g.k); g.k = hex(12); byKey.set(g.k, g.id); }
@@ -57,7 +65,7 @@ function createGrupos(opts = {}) {
     const g = {
       id: hex(6), k: '', n: nm.name, pn: pname(o.pn), lat, lng, r, at, w, owner: p, color: COLORS[groups.size % COLORS.length],
       ap: o.ap === 'open' ? 'open' : 'approve', inv: o.inv === 'members' ? 'members' : 'owner', closed: false,
-      mem: new Map([[p, { nick, at: now() }]]), pend: new Map(), ban: new Set(),
+      mem: new Map([[p, { nick, at: now(), th: '' }]]), pend: new Map(), ban: new Set(),
     };
     setKey(g); groups.set(g.id, g);
     return { code: 200, id: g.id, k: g.k };
@@ -79,7 +87,7 @@ function createGrupos(opts = {}) {
     const nk = nickOf(nick) || p.slice(0, 3);
     if (g.ap === 'open') {
       if (g.mem.size >= MAX_MEMBERS) return { code: 429 };
-      g.mem.set(p, { nick: nk, at: now() }); notify(g.owner, { k: 'gjoin', id: p, g: g.id });
+      g.mem.set(p, { nick: nk, at: now(), th: '' }); notify(g.owner, { k: 'gjoin', id: p, g: g.id });
       return { code: 200, st: 'in', id: g.id };
     }
     if (g.pend.size >= MAX_PENDING) return { code: 429 };
@@ -87,7 +95,7 @@ function createGrupos(opts = {}) {
     return { code: 200, st: 'pending', id: g.id };
   }
 
-  const admit = (g, p) => { const x = g.pend.get(p); g.pend.delete(p); g.mem.set(p, { nick: x.nick, at: now() }); notify(p, { k: 'gin', id: g.owner, g: g.id }); };
+  const admit = (g, p) => { const x = g.pend.get(p); g.pend.delete(p); g.mem.set(p, { nick: x.nick, at: now(), th: '' }); notify(p, { k: 'gin', id: g.owner, g: g.id }); };
 
   /** Criador aceita ou recusa um pedido. Recusar também impede de pedir de novo. 204; 403 não é o criador; 404; 429 cheio. */
   function decide(p, id, to, ok) {
@@ -129,6 +137,26 @@ function createGrupos(opts = {}) {
     return 204;
   }
 
+  /** A foto que vale de [q] no grupo [g]: a do dia (radar, tirada na hora) ou, antes do dia, a provisória. */
+  function shown(g, q) {
+    const d = dayThumb(q); if (d) return { th: d, ph: 2 };
+    const m = g.mem.get(q); if (m && m.th && beforeDay(g)) return { th: m.th, ph: 1 };
+    return { th: '', ph: 0 };
+  }
+  /** Foto provisória de um membro (só antes do dia). 204; 400 foto ruim; 403 não é membro ou já é o dia. */
+  function photo(p, id, th) {
+    const g = find(id); if (!g) return 404; const m = g.mem.get(p); if (!m) return 403;
+    if (!beforeDay(g)) return 403;                                       // no dia só vale a foto do dia
+    const t = String(th || ''); if (!JPEG.test(t) || t.length > MAX_THUMB) return 400;
+    m.th = t; return 204;
+  }
+  /** Fotos dos membros, só para membros: { idDoMembro: foto }. null se não for membro. */
+  function pics(p, id) {
+    const g = find(id); if (!g || !isMember(g, p)) return null;
+    const o = {}; for (const q of g.mem.keys()) { const x = shown(g, q); if (x.th) o[q] = x.th; }
+    return o;
+  }
+
   /** Troca o link: o antigo deixa de valer. Devolve o novo ou o código de erro. */
   function rotate(p, id) {
     const g = find(id); if (!g) return { code: 404 }; if (!may(g, p)) return { code: 403 };
@@ -155,7 +183,7 @@ function createGrupos(opts = {}) {
       const own = g.owner === p;
       const o = {
         id: g.id, n: g.n, pn: g.pn, lat: g.lat, lng: g.lng, r: g.r, at: g.at, w: g.w, color: g.color, st: 'in', own: own ? 1 : 0,
-        ap: g.ap, inv: g.inv, closed: g.closed, mem: [...g.mem].map(([q, m]) => ({ id: q, nick: m.nick, own: q === g.owner ? 1 : 0 })),
+        ap: g.ap, inv: g.inv, closed: g.closed, mem: [...g.mem].map(([q, m]) => ({ id: q, nick: m.nick, own: q === g.owner ? 1 : 0, ph: shown(g, q).ph })),   // ph: 0 sem foto, 1 provisória, 2 foto do dia
       };
       if (own || g.inv === 'members') o.k = g.k;
       if (own) o.pend = [...g.pend].map(([q, m]) => ({ id: q, nick: m.nick }));
@@ -175,9 +203,14 @@ function createGrupos(opts = {}) {
     return out;
   }
 
-  function tick() { for (const [id, g] of groups) if (!alive(g)) { byKey.delete(g.k); groups.delete(id); } }
+  function tick() {
+    for (const [id, g] of groups) {
+      if (!alive(g)) { byKey.delete(g.k); groups.delete(id); continue; }
+      if (!beforeDay(g)) for (const m of g.mem.values()) m.th = '';        // chegou o dia: apaga as provisórias
+    }
+  }
 
-  return { create, peek, join, decide, kick, leave, set, rotate, end, mine, of, tick, MAX_MEMBERS };
+  return { create, peek, join, decide, kick, leave, set, rotate, end, mine, of, photo, pics, tick, MAX_MEMBERS };
 }
 
 module.exports = { createGrupos };

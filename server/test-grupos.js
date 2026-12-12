@@ -5,7 +5,7 @@ const { createRadar } = require('./radar.js');
 
 let T = 10_000_000_000;
 const sent = [];
-const gr = createGrupos({ now: () => T, notify: (to, o) => sent.push({ to, ...o }) });
+const gr = createGrupos({ now: () => T, notify: (to, o) => sent.push({ to, ...o }), dayThumb: (p) => radar.dayThumb(p) });
 const radar = createRadar({ now: () => T, grupos: gr });
 const JPG = 'data:image/jpeg;base64,' + Buffer.from('foto').toString('base64');
 const LAT = -27.5954, LNG = -48.548;
@@ -105,5 +105,37 @@ assert.strictEqual(put(A, 10, 0), 204);
 assert.strictEqual(gr.kick(A, g.id, B), 204); assert.ok(!near(A).some((o) => o.gr));
 // depois de 12 h do horário, o grupo some
 T += 14 * 3600_000; gr.tick(); assert.deepStrictEqual(gr.mine(A), []);
+
+// ================================================================ fotos: provisória antes do dia, foto do dia no dia
+const JPG2 = 'data:image/jpeg;base64,' + Buffer.from('foto-do-dia').toString('base64');
+const far = gr.create(A, { ...base, at: T + 3 * 86400_000, nick: 'Ana', ap: 'open' });            // criado 3 dias antes
+assert.strictEqual(gr.join(B, 'Bia', far.k).st, 'in');
+const pic = (p) => gr.pics(p, far.id);
+assert.strictEqual(gr.photo(B, far.id, JPG), 204);                                                 // provisória, antes do dia
+assert.strictEqual(gr.photo(B, far.id, 'x'), 400); assert.strictEqual(gr.photo(B, far.id, 'data:image/jpeg;base64,' + 'A'.repeat(17000)), 400);
+assert.strictEqual(gr.photo(X, far.id, JPG), 403);                                                 // quem não é do grupo não manda
+assert.deepStrictEqual(pic(A), { [B]: JPG });                                                      // membro vê a provisória
+assert.strictEqual(pic(X), null);                                                                  // fora do grupo: nada
+assert.deepStrictEqual(gr.mine(A).find((x) => x.id === far.id).mem.map((m) => m.ph), [0, 1]);     // 1 = provisória
+assert.ok(JSON.stringify(gr.mine(A)).indexOf('data:image') < 0);                                   // a lista não carrega foto
+// a foto do dia (tirada na hora, entrando no radar) passa na frente da provisória
+assert.strictEqual(radar.on(B, { x: PX, y: PY, acc: 10, nick: 'Bia', thumb: JPG2, adult: true, r: 100, sg: SG }), 204);
+assert.deepStrictEqual(pic(A)[B], JPG2);
+assert.deepStrictEqual(gr.mine(A).find((x) => x.id === far.id).mem.map((m) => m.ph), [0, 2]);     // 2 = foto do dia
+// ela refaz a foto: a nova vale na hora
+const JPG3 = 'data:image/jpeg;base64,' + Buffer.from('foto-nova').toString('base64');
+assert.strictEqual(radar.on(B, { x: PX, y: PY, acc: 10, nick: 'Bia', thumb: JPG3, adult: true, r: 100, sg: SG }), 204);
+assert.strictEqual(pic(A)[B], JPG3);
+// chegou o dia: a provisória deixa de valer e é apagada; no dia não se manda provisória
+radar.off(B);
+T += 3 * 86400_000 - 6 * 3600_000; gr.tick();                                                      // 6 h antes do horário
+assert.strictEqual(gr.photo(B, far.id, JPG), 403);
+assert.deepStrictEqual(pic(A), {}); assert.deepStrictEqual(gr.mine(A).find((x) => x.id === far.id).mem.map((m) => m.ph), [0, 0]);
+// e no radar, quem chegou aparece com a foto do dia só para o grupo
+T += 5 * 3600_000;                                                                                  // 1 h antes: já na janela do radar
+assert.strictEqual(put(A, 5, 0), 204);
+assert.strictEqual(radar.on(B, { x: PX, y: PY, acc: 10, nick: 'Bia', thumb: JPG2, adult: true, r: 100, sg: SG }), 204);
+const gb = near(A).find((o) => o.id === B); assert.ok(gb && gb.gr === far.id && gb.gth === JPG2 && !gb.th);
+assert.ok(!near(X).some((o) => o.gth), 'fora do grupo ninguém recebe a foto');
 
 console.log('grupos: todos os testes passaram');

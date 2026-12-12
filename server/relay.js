@@ -31,7 +31,8 @@
  *   POST /v1/radar/pics?p&t       corpo JSON {b:[jpeg, jpeg]}: até 2 fotos de corpo inteiro da noite (só memória, 12 h)
  *   Grupos de amigas (sem conta, sem foto; só apelidos): GET /v1/grupo/mine · GET /v1/grupo/peek?k · POST /v1/grupo/new
  *        (n, pn, x, y, r, at, w, ap=approve|open, inv=owner|members, nick) · join?k&nick · decide?g&to&ok · kick?g&to · leave?g
- *        · set?g&ap&inv&closed=1|0 · rotate?g · end?g. Ver grupos.js.
+ *        · set?g&ap&inv&closed=1|0 · rotate?g · end?g
+ *        · POST photo?g (corpo {th}: foto provisória, só antes do dia) · GET pics?g (fotos dos membros, só para membros). Ver grupos.js.
  *   GET  /v1/radar/pics?p&t&to    as fotos de corpo inteiro de quem eu posso ver no radar (ou com quem deu esquema)
  *   POST /v1/radar/say?p&t&to&x   chat do encontro: 5 mensagens de cada lado, até 140 caracteres
  *        Um interesse por vez: like responde 423 {busy:'int'|'esq', id} se já há um esperando ou um encontro em andamento
@@ -67,7 +68,7 @@ const esquema = createEsquema({
   groups: { entityId: (p) => radar.entityId(p), members: (e) => radar.members(e) },
   needs: (e) => radar.hasWoman(e),                             // a aproximação só liga depois do sim dela
 });
-const grupos = createGrupos({ notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')) });
+const grupos = createGrupos({ notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')), dayThumb: (p) => radar.dayThumb(p) });
 const radar = createRadar({ rel: esquema, grupos, goingOf: (p) => places.going(p) });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
 const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'face.js': 'text/javascript; charset=utf-8', 'facefinder.bin': 'application/octet-stream', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
@@ -301,7 +302,19 @@ const server = http.createServer((req, res) => {
       const a = u.pathname.slice('/v1/grupo/'.length);
       if (req.method === 'GET' && a === 'mine') return json(res, 200, grupos.mine(p));
       if (req.method === 'GET' && a === 'peek') { const o = kOk && grupos.peek(k); return o ? json(res, 200, o) : bad(res, 404, 'nao'); }
+      if (req.method === 'GET' && a === 'pics') { const o = gOk ? grupos.pics(p, g) : null; return o ? json(res, 200, o) : bad(res, 403, 'nao'); }
       if (req.method !== 'POST') return bad(res, 404, 'nao');
+      if (a === 'photo') {                                                  // foto provisória (antes do dia); no dia vale a foto do dia
+        if (!gOk) return bad(res, 400, 'parametros');
+        const chunks = []; let n = 0; let dead = false;
+        req.on('data', (c) => { n += c.length; if (n > 24 * 1024) { dead = true; bad(res, 413, 'grande'); req.destroy(); } else chunks.push(c); });
+        req.on('end', () => {
+          if (dead) return;
+          let o; try { o = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch (_) { return bad(res, 400, 'json'); }
+          return R(grupos.photo(p, g, o && o.th));
+        });
+        return;
+      }
       if (a === 'new') {
         const r = grupos.create(p, { n: sp.get('n'), pn: sp.get('pn'), lat: parseFloat(sp.get('x')), lng: parseFloat(sp.get('y')), r: sp.get('r'), at: sp.get('at'), w: sp.get('w'), ap: sp.get('ap'), inv: sp.get('inv'), nick: sp.get('nick') });
         return r.code === 200 ? json(res, 200, { id: r.id, k: r.k }) : bad(res, r.code, r.why || 'nao');

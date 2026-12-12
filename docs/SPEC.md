@@ -35,11 +35,16 @@ recados "estou indo", "vem você" e "cheguei" são recusados. "Agora não" é s�
 sem prazo. Se as duas partes têm mulher (ou o casal tem), as duas precisam aceitar. Num encontro sem mulher, a
 aproximação já nasce ligada. Só vale na versão por link (PWA e servidor); o app Android ainda não tem a linha.
 
-## Grupos de amigas (aba Grupos, sem conta e sem foto)
+## Grupos de amigas (aba Grupos, sem conta)
 
 Amigas (ou amigos) que vão juntas a um ponto de encontro, com dia e horário aproximados. Não precisa de conta: o link de
-convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido da noite. **No grupo não existe foto,
-só nomes.**
+convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido da noite.
+
+- **Fotos, só entre membros.** Antes do dia do encontro vale uma **foto provisória** (a última que a pessoa tinha, enviada
+  ao entrar, e que ela pode atualizar). A partir do **dia** (12 h antes do horário) a provisória deixa de valer e é
+  apagada: vale a **foto do dia**, a que ela tira na hora para entrar no radar, e que se atualiza sozinha sempre que
+  ela refaz a foto. Quem não é do grupo nunca recebe foto, nome nem lista. A lista de grupos não carrega fotos (elas vêm
+  numa chamada à parte, só para membros).
 
 - **O criador decide e pode mudar a qualquer momento:** entrada com aprovação ou livre; só ele convida ou qualquer
   membro convida; fechar e reabrir o grupo; remover membros (quem sai assim não volta); trocar o link (o antigo morre);
@@ -47,7 +52,7 @@ só nomes.**
 - **Privacidade:** quem abre o link só vê nome, lugar e horário. Só membros veem a lista (apelidos). Quem não é do grupo
   não vê nada, nem contagem.
 - **No radar:** quem do grupo chega ao ponto (dentro do raio, na janela do horário) aparece como ponto com a cor do
-  grupo e o apelido, só para os outros membros. Antes de chegar aparece como qualquer pessoa. Bloqueio vale.
+  grupo, o apelido e a foto do dia, só para os outros membros. Antes de chegar aparece como qualquer pessoa. Bloqueio vale.
 - Até 3 grupos por criador, 30 membros. Tudo em memória; some 12 h depois do horário.
 
 Limites: 3 esquemas ativos, 12 por noite. Roupa ("como me reconhecer") e ponto só aparecem depois do aceite.

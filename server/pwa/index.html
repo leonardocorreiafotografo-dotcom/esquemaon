@@ -224,20 +224,36 @@ async function shareInvite() {
 // ---------------------------------------------------------------- grupos de amigas (sem conta, sem foto: só apelidos)
 // O criador escolhe como se entra (aprovando ou livre), quem convida e pode fechar, trocar o link e remover gente.
 // Quem do grupo chega ao ponto de encontro aparece no radar com a cor do grupo, só para os outros membros.
-S.grp = []; S.gnear = []; S.gk = (location.hash.match(/grupo=([0-9a-f]{24})/) || [])[1] || store.get('gk', '');
+// Fotos, só entre membros: antes do dia vale uma foto provisória; no dia vale a foto do dia (a que se tira na hora), que se atualiza sozinha.
+S.grp = []; S.gnear = []; S.gpics = {}; S.gsent = new Set(); S.gk = (location.hash.match(/grupo=([0-9a-f]{24})/) || [])[1] || store.get('gk', '');
 if (location.hash.includes('grupo=')) history.replaceState(null, '', location.pathname);
 if (S.gk) store.set('gk', S.gk);
 const fmtWhen = (at) => new Date(at).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const gLink = (k) => location.origin + location.pathname + '#grupo=' + k;
 async function shareGroup(g) {
   if (!g.k) return; const url = gLink(g.k);
-  const text = 'Bora juntas? Entra no grupo "' + g.n + '" no EsquemaOn (' + fmtWhen(g.at) + (g.pn ? ' · ' + g.pn : '') + '). Aqui ninguém vê sua foto: ' + url;
+  const text = 'Bora juntas? Entra no grupo "' + g.n + '" no EsquemaOn (' + fmtWhen(g.at) + (g.pn ? ' · ' + g.pn : '') + '). Só as amigas do grupo veem sua foto: ' + url;
   try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn · ' + g.n, text, url }); return; } } catch (_) { return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
 }
+const dayStart = (g) => g.at - 12 * 3600000;                                  // a partir daqui vale só a foto do dia
+/** Manda a minha última foto como provisória (só antes do dia; no dia vale a que eu tirar na hora). */
+async function sendGroupPhoto(g, force) {
+  if (S.sim || !S.tonight.photo || Date.now() >= dayStart(g)) return false;
+  if (!force && S.gsent.has(g.id)) return false; S.gsent.add(g.id);
+  const r = await api('POST', '/v1/grupo/photo?g=' + g.id, { th: S.tonight.photo }); return !!(r && r.status === 204);
+}
+async function loadGroupPics(g) {
+  if (S.sim || !g.mem.some((m) => m.ph)) return;
+  const r = await api('GET', '/v1/grupo/pics?g=' + g.id); if (!r || !r.ok) return;
+  S.gpics[g.id] = await r.json();
+  document.querySelectorAll(`[data-gav^="${g.id}|"]`).forEach((im) => { const u = S.gpics[g.id][im.dataset.gav.split('|')[1]]; if (u) { im.src = u; im.style.display = ''; im.nextElementSibling && (im.nextElementSibling.style.display = 'none'); } });
+}
 async function loadGroups() {
   if (S.sim) return; const r = await api('GET', '/v1/grupo/mine'); if (!r || !r.ok) return;
-  const l = await r.json(); const j = JSON.stringify(l); if (j === S.gj) return; S.gj = j; S.grp = l;
+  const l = await r.json();
+  for (const g of l) if (g.st === 'in') { const me = g.mem.find((m) => m.id === P); if (me && me.ph === 0) sendGroupPhoto(g); }   // entrou sem foto: manda a provisória
+  const j = JSON.stringify(l); if (j === S.gj) return; S.gj = j; S.grp = l;
   if (S.tab === 'grp' && S.step === 'app' && !$('#sheet').classList.contains('open')) render();
 }
 async function gcall(path, msg) { const r = await api('POST', '/v1/grupo/' + path); if (r && (r.status === 204 || r.ok)) { if (msg) toast(msg); await loadGroups(); S.gj = ''; await loadGroups(); render(); return r; } toast(r && r.status === 403 ? 'Só o criador faz isso.' : r && r.status === 429 ? 'Limite atingido.' : 'Não foi agora. Tente de novo.'); return null; }
@@ -245,7 +261,8 @@ function drawGroups(v) {
   const h = S.grp.map((g) => {
     if (g.st === 'pending') return `<div class="card"><b>${esc(g.n)}</b><div class="mini">${esc(fmtWhen(g.at))}${g.pn ? ' · ' + esc(g.pn) : ''}</div><div class="tip">⏳ Aguardando o criador aprovar sua entrada.</div></div>`;
     const own = g.own;
-    const mem = g.mem.map((m) => `<div class="row" style="align-items:center;justify-content:space-between;margin:4px 0"><span>${esc(m.nick)}${m.own ? ' 👑' : ''}</span>${own && !m.own ? `<button class="chip" data-gkick="${g.id}|${m.id}">Remover</button>` : ''}</div>`).join('');
+    const av = (m) => `<img data-gav="${g.id}|${m.id}" alt="" style="${m.ph ? '' : 'display:none;'}width:38px;height:38px;border-radius:50%;object-fit:cover;flex:none;border:2px solid ${esc(g.color)}" ${S.gpics[g.id] && S.gpics[g.id][m.id] ? 'src="' + esc(S.gpics[g.id][m.id]) + '"' : ''}><span style="${m.ph ? 'display:none' : 'display:inline-flex'};width:38px;height:38px;border-radius:50%;flex:none;border:2px dashed ${esc(g.color)};align-items:center;justify-content:center;color:var(--t2)">${esc((m.nick || '?').slice(0, 1).toUpperCase())}</span>`;
+    const mem = g.mem.map((m) => `<div class="row" style="align-items:center;justify-content:space-between;margin:4px 0"><span style="display:flex;gap:10px;align-items:center">${av(m)}<span>${esc(m.nick)}${m.own ? ' 👑' : ''}<span class="mini" style="display:block;margin:0">${m.ph === 2 ? 'foto de hoje' : m.ph === 1 ? 'foto provisória' : 'sem foto'}</span></span></span>${own && !m.own ? `<button class="chip" data-gkick="${g.id}|${m.id}">Remover</button>` : ''}</div>`).join('');
     const pend = own && g.pend && g.pend.length ? `<div class="tip"><b>Querem entrar (${g.pend.length})</b>${g.pend.map((m) => `<div class="row" style="align-items:center;justify-content:space-between;margin:6px 0"><span>${esc(m.nick)}</span><span><button class="chip sel" data-gdec="${g.id}|${m.id}|1">Aceitar</button> <button class="chip" data-gdec="${g.id}|${m.id}|0">Recusar</button></span></div>`).join('')}</div>` : '';
     const rules = own ? `<div class="mini" style="margin-top:8px">Regras (você pode mudar quando quiser)</div><div class="chips">
       <button class="chip ${g.ap === 'approve' ? 'sel' : ''}" data-gset="${g.id}|ap|approve">Entrada com minha aprovação</button><button class="chip ${g.ap === 'open' ? 'sel' : ''}" data-gset="${g.id}|ap|open">Entrada livre</button></div><div class="chips">
@@ -253,14 +270,17 @@ function drawGroups(v) {
       <button class="chip ${g.closed ? 'sel' : ''}" data-gset="${g.id}|closed|${g.closed ? 0 : 1}">${g.closed ? '🔒 Fechado (reabrir)' : '🔓 Aberto (fechar)'}</button></div>` : `<div class="mini">${g.ap === 'open' ? 'Entrada livre' : 'Entrada com aprovação do criador'} · ${g.inv === 'members' ? 'qualquer membro convida' : 'só o criador convida'}${g.closed ? ' · fechado' : ''}</div>`;
     return `<div class="card"><div style="display:flex;gap:10px;align-items:center"><i style="width:14px;height:14px;border-radius:50%;background:${esc(g.color)};flex:none"></i><b style="font-size:17px">${esc(g.n)}</b></div>
       <div class="mini">📅 ${esc(fmtWhen(g.at))} (± ${g.w} min)${g.pn ? ' · 📍 ' + esc(g.pn) : ''}</div>
-      <div class="tip">Quem chegar ao local aparece no radar com a cor do grupo, só para vocês. Sem fotos: só os nomes.</div>
+      <div class="tip">Quem chegar ao local aparece no radar com a cor do grupo, só para vocês. Antes do dia vale uma foto provisória; no dia vale a foto do dia, e ela se atualiza sozinha.</div>
       ${pend}<div style="margin-top:8px"><b>Quem está (${g.mem.length})</b>${mem}</div>${rules}
+      ${Date.now() < dayStart(g) && S.tonight.photo ? `<div class="row"><button class="btn ghost" data-gph="${g.id}">Atualizar minha foto provisória</button></div>` : ''}
       <div class="row">${g.k ? `<button class="btn" data-gshare="${g.id}">Enviar convite no WhatsApp</button>` : ''}</div>
       <div class="row">${own ? `<button class="btn ghost" data-grot="${g.id}">Trocar link</button><button class="btn ghost" data-gend="${g.id}">Encerrar</button>` : `<button class="btn ghost" data-gleave="${g.id}">Sair do grupo</button>`}</div></div>`;
   }).join('');
-  v.innerHTML = `<h2>Grupos</h2><p class="sub">Amigas que vão juntas. Quem não é do grupo não vê ninguém, nem a cor.</p><button class="btn" id="gNew">＋ Criar grupo</button>` + (h || '<p class="mini center" style="margin-top:16px">Nenhum grupo ainda. Crie um e mande o link no WhatsApp.</p>');
+  v.innerHTML = `<h2>Grupos</h2><p class="sub">Amigas que vão juntas. Quem não é do grupo não vê ninguém: nem a cor, nem a foto.</p><button class="btn" id="gNew">＋ Criar grupo</button>` + (h || '<p class="mini center" style="margin-top:16px">Nenhum grupo ainda. Crie um e mande o link no WhatsApp.</p>');
   const by = (id) => S.grp.find((g) => g.id === id);
   $('#gNew').onclick = openGroupForm;
+  v.querySelectorAll('[data-gph]').forEach((b) => b.onclick = async () => { const g = by(b.dataset.gph); toast((await sendGroupPhoto(g, true)) ? 'Foto provisória atualizada. No dia vale a foto do dia.' : 'Não deu para atualizar agora.'); S.gj = ''; loadGroups(); });
+  S.grp.forEach((g) => { if (g.st === 'in') loadGroupPics(g); });
   v.querySelectorAll('[data-gshare]').forEach((b) => b.onclick = () => shareGroup(by(b.dataset.gshare)));
   v.querySelectorAll('[data-gset]').forEach((b) => b.onclick = () => { const [id, k, val] = b.dataset.gset.split('|'); gcall(`set?g=${id}&${k}=${val}`); });
   v.querySelectorAll('[data-gdec]').forEach((b) => b.onclick = () => { const [id, to, ok] = b.dataset.gdec.split('|'); gcall(`decide?g=${id}&to=${to}&ok=${ok}`, ok === '1' ? 'Entrou no grupo.' : 'Recusado.'); });
@@ -279,7 +299,7 @@ function openGroupForm() {
     <label class="l">Tolerância</label><select id="gw"><option value="30">± 30 min</option><option value="60" selected>± 1 hora</option><option value="120">± 2 horas</option></select>
     <label class="l">Entrada</label><div class="chips"><button class="chip sel" data-ga="approve">Com minha aprovação</button><button class="chip" data-ga="open">Livre</button></div>
     <label class="l">Quem convida</label><div class="chips"><button class="chip sel" data-gi="owner">Só eu</button><button class="chip" data-gi="members">Todas</button></div>
-    <div class="mini">Sem fotos no grupo: só os nomes. Você pode mudar tudo isso depois.</div>
+    <div class="mini">Só o grupo vê as fotos: provisória antes do dia, foto do dia no dia. Você pode mudar tudo isso depois.</div>
     <button class="btn" id="gGo">Criar e convidar</button><button class="btn ghost" id="close">Cancelar</button>`;
   let ap = 'approve', inv = 'owner';
   box.querySelectorAll('[data-ga]').forEach((b) => b.onclick = () => { ap = b.dataset.ga; box.querySelectorAll('[data-ga]').forEach((x) => x.classList.toggle('sel', x === b)); });
@@ -292,7 +312,7 @@ function openGroupForm() {
     const r = await api('POST', `/v1/grupo/new?n=${encodeURIComponent(n)}&pn=${encodeURIComponent(p.name || '')}&x=${p.lat}&y=${p.lng}&r=${Math.round(Math.max(40, (p.r || 10) + 30))}&at=${at}&w=${$('#gw').value}&ap=${ap}&inv=${inv}&nick=${encodeURIComponent(S.prof.nick)}`);
     if (!r || !r.ok) return toast(r && r.status === 429 ? 'Você já tem 3 grupos.' : r && r.status === 400 ? 'Nome ou dados inválidos (sem palavrões ou contatos).' : 'Não foi agora. Tente de novo.');
     const made = await r.json(); $('#sheet').classList.remove('open'); S.gj = ''; await loadGroups(); render(); toast('Grupo criado. Mande o convite.');
-    const g = S.grp.find((x) => x.id === made.id); if (g) shareGroup(g);
+    const g = S.grp.find((x) => x.id === made.id); if (g) { await sendGroupPhoto(g); shareGroup(g); }
   };
 }
 /** Abriu um convite (#grupo=...): mostra o grupo (nome, lugar, horário; nunca gente) e deixa entrar. */
@@ -302,7 +322,7 @@ async function checkGroupInvite() {
   if (!r || !r.ok) { toast('Convite inválido ou expirado.'); return; }
   const g = await r.json(); const box = $('#sheetIn'); box.className = 'in';
   box.innerHTML = `<h2>Convite de grupo</h2><div class="card"><b style="font-size:18px">${esc(g.n)}</b><div class="mini">📅 ${esc(fmtWhen(g.at))} (± ${g.w} min)${g.pn ? ' · 📍 ' + esc(g.pn) : ''}</div></div>
-    <div class="tip">Você entra como <b>${esc(S.prof.nick)}</b>. Neste grupo não existe foto: só os nomes. ${g.ap === 'approve' ? 'O criador precisa aprovar sua entrada.' : ''}</div>
+    <div class="tip">Você entra como <b>${esc(S.prof.nick)}</b>. Só as pessoas do grupo veem sua foto: antes do dia, uma provisória; no dia, a foto do dia. ${g.ap === 'approve' ? 'O criador precisa aprovar sua entrada.' : ''}</div>
     ${g.closed ? '<div class="warn">Este grupo está fechado para novas entradas.</div>' : '<button class="btn" id="gJoin">' + (g.ap === 'approve' ? 'Pedir para entrar' : 'Entrar no grupo') + '</button>'}<button class="btn ghost" id="close">Agora não</button>`;
   $('#sheet').classList.add('open'); $('#close').onclick = () => $('#sheet').classList.remove('open');
   const j = $('#gJoin'); if (j) j.onclick = async () => {
@@ -759,8 +779,9 @@ function frame(now) {
   for (const L of live) if (L.x.d.gr) {                                 // do MEU grupo e já no ponto de encontro: cor do grupo e nome, sem foto
     const c = /^#[0-9a-f]{6}$/i.test(L.x.d.gc || '') ? L.x.d.gc : '#B388FF'; const pu = ((t + L.x.ph1) % 1.8) / 1.8;
     ctx.globalAlpha = L.x.a * (1 - pu) * 0.8; ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(L.sx, L.sy, 9 + pu * 14, 0, 7); ctx.stroke();
-    ctx.globalAlpha = L.x.a; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(L.sx, L.sy, 9, 0, 7); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
-    pillText(String(L.x.d.gn || ''), L.sx, L.sy - 20, c, '#0D0E12'); ctx.globalAlpha = 1;
+    ctx.globalAlpha = L.x.a; const gim = img(L.x.d.gth);
+    if (gim) photo(gim, L.sx, L.sy, 14, c, 3.5); else { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(L.sx, L.sy, 9, 0, 7); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); }   // foto do dia, só para o grupo
+    pillText(String(L.x.d.gn || ''), L.sx, L.sy - (gim ? 24 : 20), c, '#0D0E12'); ctx.globalAlpha = 1;
   }
   for (const L of live) if (!L.x.d.ph && !L.x.d.gr) {                  // pontos sem nome (invisíveis)
     ctx.globalAlpha = L.x.a * 0.9; ctx.fillStyle = '#9CA3AF'; ctx.beginPath(); ctx.arc(L.sx, L.sy, 5.5, 0, 7); ctx.fill();
@@ -1568,7 +1589,7 @@ $('#sheet').onclick = (e) => { if (e.target.id === 'sheet') closeSheet(); };
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; });
 
 let started = false;
-async function go() { if (started) return; started = true; setTimeout(sendPics, 1500); S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); loadGroups().then(checkGroupInvite); setInterval(loadGroups, 20000); }
+async function go() { if (started) return; started = true; setTimeout(sendPics, 1500); S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); loadGroups().then(checkGroupInvite); setInterval(loadGroups, 20000); setInterval(() => { if (S.tab === 'grp') S.grp.forEach((g) => g.st === 'in' && loadGroupPics(g)); }, 60000); }
 render();
 if (S.step === 'app') go();
 if (S.step === 'photo') setTimeout(() => { if ($('#openCam')) openCam(); }, 300);
