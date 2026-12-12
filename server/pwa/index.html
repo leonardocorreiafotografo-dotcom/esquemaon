@@ -97,6 +97,11 @@
   .sheet.open{display:flex}
   .sheet .in{width:100%;max-width:440px;background:var(--elev);border-radius:22px 22px 0 0;padding:20px 18px calc(24px + env(safe-area-inset-bottom));border-top:1px solid var(--line);max-height:94vh;overflow-y:auto}
   .sheet .in.match{background:radial-gradient(circle at 50% 0,#3b2a7a,var(--elev) 70%)}
+  .mhead{display:flex;gap:12px;align-items:center;margin-bottom:6px} .mhead .mtx{flex:1;min-width:0} .mhead h1{font-size:20px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .mst{font-size:13px;color:#e5d2ff}
+  .mph{width:56px;height:56px;border-radius:50%;object-fit:cover;flex:none;background:var(--card);display:block} .duo2{display:flex;width:auto;background:none} .duo2 img{width:42px;height:42px;border-radius:50%;object-fit:cover;border:2px solid #3b2a7a} .duo2 img+img{margin-left:-14px}
+  .mx{border:0;background:rgba(255,255,255,.1);color:#fff;width:36px;height:36px;border-radius:50%;font-size:16px;cursor:pointer;flex:none}
+  .mseg button{position:relative} .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#ff6bd6;margin-left:6px;vertical-align:middle} .dot.hide{display:none}
+  .colrow{display:flex;gap:14px;align-items:center;margin:10px 0} .colrow .color{margin:0;width:64px;height:64px;flex:none}
   .bigph{width:180px;height:180px;border-radius:24px;object-fit:cover;display:block;margin:0 auto 10px;background:var(--card)}
   .bigduo{display:flex;gap:8px;justify-content:center} .bigduo img{width:46%;max-width:170px;aspect-ratio:1;border-radius:20px;object-fit:cover;background:var(--card)}
   .color{width:76px;height:76px;border-radius:50%;margin:12px auto}
@@ -109,7 +114,7 @@
   .hide{display:none!important}
   /* chat do encontro */
   .chat{background:rgba(13,14,18,.55);border:1px solid var(--line);border-radius:16px;padding:10px 12px;margin:10px 0}
-  .chat .log{display:flex;flex-direction:column;gap:6px;max-height:230px;overflow-y:auto;margin:6px 0 8px}
+  .chat .log{display:flex;flex-direction:column;gap:6px;max-height:34vh;min-height:90px;overflow-y:auto;margin:6px 0 8px}
   .chat .b{max-width:84%;padding:8px 11px;border-radius:14px;font-size:14px;line-height:1.3;overflow-wrap:anywhere}
   .chat .b.me{align-self:flex-end;background:#5b3fd1;color:#fff;border-bottom-right-radius:4px}
   .chat .b.ot{align-self:flex-start;background:var(--card);border:1px solid var(--line);border-bottom-left-radius:4px}
@@ -1615,17 +1620,19 @@ function sugFor(step, p) {
 function drawMatch() {
   const id = S.sheetFor; const p = S.people.get(id); const col = pairColor(S.eid || P, id); const box = $('#sheetIn'); box.className = 'in match';
   const done = S.done.has(id); const nm = p ? esc(nameOf(p)) : 'seu esquema';
-  box.innerHTML = `<div class="center"><div style="font-size:15px;color:#e5d2ff">${done ? 'Encontro concluído 🎉' : 'Deu esquema 💜'}</div>
-  ${p ? (p.th2 ? `<div class="bigduo" style="margin-top:10px"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></div>` : `<img class="bigph" style="width:104px;height:104px;border-radius:50%;margin-top:10px" src="${esc(p.th)}" alt="">`) : ''}
-  <h1>Você e ${nm}</h1>
-  <div class="color" style="background:${col};color:${col}"></div>
-  <button class="chip" id="full">⛶ Cor em tela cheia</button>
-  <div class="mini">A cor de vocês: os dois veem a mesma. Em tela cheia, levante o celular para se acharem.</div></div>
-  ${apHtml(id, p, done)}
-  <div class="tip" id="where">${whereTxt(p)}</div>
-  <div class="chat"><div class="mini" id="stepT" style="margin:0"></div><div class="steps" id="steps"></div><div class="log" id="log"></div><div id="sayBox"></div></div>
-  ${done ? '' : (S.ap.has(id) ? '<button class="btn" id="toMap">📍 Ver no mapa</button>' : '') + '<div class="row"><button class="btn fr" id="met">🎉 Nos encontramos</button><button class="btn ghost" id="bye">Desisti</button></div>'}
-  <button class="btn ghost" id="close">Fechar</button>`;
+  if (S.mtabFor !== id) { S.mtabFor = id; S.mtab = S.ask.has(id) ? 'enc' : 'chat'; S.mseen = (S.chat.get(id) || []).length; }   // quem precisa aceitar a aproximação já abre em "Encontro"
+  const tab = S.mtab === 'enc' ? 'enc' : 'chat'; const need = S.ask.has(id) && !done;
+  const ph = p ? (p.th2 ? `<span class="mph duo2"><img src="${esc(p.th)}" alt=""><img src="${esc(p.th2)}" alt=""></span>` : `<img class="mph" src="${esc(p.th)}" alt="">`) : '<span class="mph"></span>';
+  box.innerHTML = `<div class="mhead">${ph}<div class="mtx"><div class="mst">${done ? 'Encontro concluído 🎉' : 'Deu esquema 💜'}</div><h1>Você e ${nm}</h1></div><button class="mx" id="close" aria-label="Fechar">✕</button></div>
+  <div class="seg mseg"><button data-mt="chat" class="${tab === 'chat' ? 'sel' : ''}">💬 Conversa<i class="dot hide" id="chatDot"></i></button><button data-mt="enc" class="${tab === 'enc' ? 'sel' : ''}">📍 Encontro${need ? '<i class="dot"></i>' : ''}</button></div>
+  <div id="paneChat" class="${tab === 'chat' ? '' : 'hide'}"><div class="chat"><div class="mini" id="stepT" style="margin:0"></div><div class="steps" id="steps"></div><div class="log" id="log"></div><div id="sayBox"></div></div></div>
+  <div id="paneEnc" class="${tab === 'enc' ? '' : 'hide'}">
+    ${apHtml(id, p, done)}
+    <div class="tip" id="where">${whereTxt(p)}</div>
+    <div class="colrow"><div class="color" style="background:${col};color:${col}"></div><div><b>A cor de vocês</b><div class="mini" style="margin:2px 0 6px">Os dois veem a mesma. Em tela cheia, levante o celular para se acharem.</div><button class="chip" id="full">⛶ Cor em tela cheia</button></div></div>
+    ${done ? '' : (S.ap.has(id) ? '<button class="btn" id="toMap">📍 Ver no mapa</button>' : '') + '<div class="row"><button class="btn fr" id="met">🎉 Nos encontramos</button><button class="btn ghost" id="bye">Desisti</button></div>'}
+  </div>`;
+  box.querySelectorAll('[data-mt]').forEach((b) => b.onclick = () => { S.mtab = b.dataset.mt; if (S.mtab === 'chat') S.mseen = (S.chat.get(id) || []).length; drawMatch(); });
   drawChat();
   const act = async (a, msg) => { if (S.sim) { simAct(id, a); if (msg) toast(msg); return true; } const r = await api('POST', `/v1/radar/act?to=${id}&a=${a}`); if (r && r.status === 204) { if (msg) toast(msg); return true; } toast('Esse esquema já terminou.'); return false; };
   const AOK = $('#apOk'); if (AOK) AOK.onclick = async () => { AOK.disabled = true; if (await act('ok', 'Pronto: a linha no mapa liga quando os dois lados aceitarem.')) { S.ask.delete(id); if (S.sim) simApOk(id); else { await loadMine(); } drawMatch(); render(); } else AOK.disabled = false; };
@@ -1642,6 +1649,7 @@ function drawChat() {
   const l = S.chat.get(id) || []; const mine = l.filter((x) => x.me).length; const done = S.done.has(id);
   log.innerHTML = l.length ? l.map((x) => `<div class="b ${x.me ? 'me' : 'ot'}">${esc(x.t)}</div>`).join('') : '<div class="mini center" style="margin:0">Comece pelo quebra-gelo 👇</div>';
   log.scrollTop = log.scrollHeight;
+  const cdot = $('#chatDot'); if (cdot) { if (S.mtab !== 'enc') S.mseen = l.length; cdot.classList.toggle('hide', !(S.mtab === 'enc' && l.length > (S.mseen || 0))); }
   $('#steps').innerHTML = STEPS.map((_, i) => `<i class="${i < mine ? 'on' : ''}"></i>`).join('');
   $('#stepT').innerHTML = done ? 'Chat encerrado: vocês se encontraram 🎉' : mine >= 5 ? 'Você usou suas 5 mensagens. Agora é pessoalmente 💜' : `💬 <b>Passo ${mine + 1} de 5: ${STEPS[mine]}</b> · ${5 - mine === 1 ? 'última mensagem' : 'restam ' + (5 - mine) + ' mensagens'}`;
   const sb = $('#sayBox'); const k = done || mine >= 5 ? 'x' : 's' + mine; if (sb.dataset.k === k) return; sb.dataset.k = k;
@@ -1680,7 +1688,7 @@ function apHtml(id, p, done) {
   return `<div class="tip" id="apBox"><b>📍 Aproximação</b><br>Aguardando ${p ? esc(nameOf(p)) : 'a pessoa'} aceitar a aproximação. Até lá vocês só conversam: o ponto exato e a linha no mapa ficam desligados.</div>`;
 }
 function refreshSheet() { const cd = $('#cd'); if (cd && +cd.dataset.u) { if (+cd.dataset.u <= Date.now()) { purge(); closeSheet(); return; } cd.textContent = left(+cd.dataset.u); } if (S.sheetFor && S.sheetMatch) { const d = $('#where'); if (d) d.innerHTML = whereTxt(S.people.get(S.sheetFor)); } }
-function closeSheet() { $('#sheet').classList.remove('open'); S.sheetFor = null; S.sheetMatch = false; render(); }
+function closeSheet() { $('#sheet').classList.remove('open'); S.sheetFor = null; S.mtabFor = null; S.sheetMatch = false; render(); }
 
 // ---------------------------------------------------------------- botões
 function readCad() { const n = $('#nick'), a = $('#age'); if (n) S.prof.nick = n.value.trim(); if (a) S.prof.age = a.value; }
