@@ -85,7 +85,7 @@ function dono(opts) {
       }
       if (sub === 'editar') {
         const r = acct.edit(me, String(b.id || ''), b.n, num(b.lat), num(b.lng));
-        return r.code === 204 ? done(204) : fail(res, r.code, r.why || 'pedido');
+        return r.code === 204 ? done(204) : fail(res, r.code, r.why || (r.code === 402 ? 'plano' : 'pedido'));
       }
       if (sub === 'plano') { const c = acct.choosePlan(me, String(b.id || ''), String(b.plan || ''), b.from != null ? { from: num(b.from), until: num(b.until) } : null); return c === 204 ? done(204) : fail(res, c, 'pedido'); }
       if (sub === 'festa') { const r = acct.setEventInfo(me, String(b.id || ''), b.info, b.link); return r.code === 204 ? done(204) : fail(res, r.code, r.why || 'pedido'); }

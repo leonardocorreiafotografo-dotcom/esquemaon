@@ -162,6 +162,7 @@ function createAccounts(opts = {}) {
   /** Corrige nome e posição (dono ou gerente do lugar). Nome com até 5 palavras e o mesmo filtro. */
   function edit(u, id, name, lat, lng) {
     if (!canEdit(u, id)) return { code: 403 };
+    if (!planOf(id)) return { code: 402 };                  // a edição só é liberada depois do pagamento do plano
     let n; if (name != null && name !== '') { const nm = cleanName(name, 5); if (!nm.ok) return { code: 400, why: nm.why }; n = nm.name; }
     const code = places.rename(id, n, lat, lng); return { code };
   }

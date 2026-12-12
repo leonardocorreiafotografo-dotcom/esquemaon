@@ -58,13 +58,14 @@
   .bcam{position:fixed;inset:0;z-index:28;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
   .bcam video{width:min(92vw,420px);aspect-ratio:2/3;object-fit:cover;border-radius:16px;background:#111} .bcam .cd{position:absolute;font-size:96px;font-weight:800;color:#fff;text-shadow:0 0 20px #000}
   .bcam .row{width:min(92vw,420px)} .bstrip{display:flex;gap:8px;justify-content:center;margin:4px 0 10px} .bstrip img{width:30%;max-width:120px;aspect-ratio:2/3;object-fit:cover;border-radius:12px;cursor:pointer;background:var(--card)}
+  .loctab{margin-left:auto;border:1px solid var(--line);background:transparent;color:var(--t2);border-radius:999px;padding:6px 11px;font-size:12px;cursor:pointer;opacity:.75} .loctab+.pill{margin-left:8px}
   .gcard{padding:18px;border-radius:20px}
   .gcard hr{border:0;border-top:1px solid var(--line);margin:14px 0}
   .gh{display:flex;gap:12px;align-items:center;justify-content:space-between} .gh b{font-size:22px}
   .gdot{width:18px;height:18px;border-radius:50%;flex:none}
   .gmore{border:1.5px solid var(--line);background:transparent;color:var(--tx);border-radius:12px;width:46px;height:42px;font-size:20px;cursor:pointer}
   .gmeta{display:flex;gap:16px;flex-wrap:wrap;color:var(--t2);font-size:14px;margin:10px 0}
-  .pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:14px;color:var(--t2);background:transparent}
+  .gpill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:8px 14px;font-size:14px;color:var(--t2);background:transparent}
   .chip.big{padding:11px 16px;font-size:15px}
   .addf{display:block;width:100%;border:1.5px dashed var(--line);border-radius:14px;padding:17px;font-size:17px;background:none;color:var(--tx);margin-top:14px;cursor:pointer}
   .btn.wa{background:#25D366;color:#06210f}
@@ -153,7 +154,7 @@
 </head>
 <body>
 <div class="app">
-  <header><img src="icon-192.png" alt=""><b>EsquemaOn</b><button class="pill hide" id="pill"></button></header>
+  <header><img src="icon-192.png" alt=""><b>EsquemaOn</b><button class="loctab" id="locTab" aria-label="Locais: cadastrar ou reivindicar meu local">🏢 Local</button><button class="pill hide" id="pill"></button></header>
   <main>
     <div id="top"></div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -311,7 +312,7 @@ function drawGroups(v) {
       : `<div class="mini" style="margin-top:12px">${g.ap === 'open' ? 'Entrada livre' : 'Entrada com aprovação do criador'} · ${g.inv === 'members' ? 'todos podem convidar' : 'só o criador convida'}${g.closed ? ' · grupo fechado' : ''}</div>`;
     return `<div class="card gcard"><div class="gh"><span style="display:flex;gap:12px;align-items:center"><i class="gdot" style="background:${esc(g.color)}"></i><b>${esc(g.n)}</b></span><button class="gmore" data-gmenu="${g.id}" aria-label="Mais opções">⋯</button></div>
       <div class="gmeta"><span>📅 ${esc(fmtWhen(g.at))}</span>${g.pn ? '<span>📍 ' + esc(g.pn) + '</span>' : ''}</div>
-      <span class="pill">Visível apenas para membros • ${Date.now() >= dayStart(g) ? 'Foto do dia ativa' : 'Foto provisória'}</span>
+      <span class="gpill">Visível apenas para membros • ${Date.now() >= dayStart(g) ? 'Foto do dia ativa' : 'Foto provisória'}</span>
       <hr>${pend}<div style="font-size:18px"><b>Quem está (${g.mem.length})</b></div>${mem}${cv}${rules}
       ${may ? `<button class="btn ghost" data-gadd="${g.id}">＋ Chamar amigos(as) para o grupo</button>` : ''}
       ${g.k ? `<button class="btn wa" data-gshare="${g.id}">💬 Enviar convite no WhatsApp</button>` : ''}
@@ -431,6 +432,28 @@ async function checkSaidaInvite() {
   const send = async (ok) => { const y = await api('POST', `/v1/saida/resp?k=${k}&ok=${ok}&nick=${encodeURIComponent(S.prof.nick)}`); closeSheet(); toast(!y || !(y.status === 204 || y.ok) ? 'Não deu para responder. O convite pode ter expirado.' : ok ? '✅ Combinado! Quem te chamou foi avisado.' : 'Tudo bem, fica para outro dia.'); };
   $('#sYes').onclick = () => send(1); $('#sNo').onclick = () => send(0);
 }
+// ---------------------------------------------------------------- aba discreta "Local": radar de locais, marcar o meu local, login, registro e acesso
+const donoOpen = (h) => { window.open('/v1/dono' + (h ? '#' + h : ''), '_blank', 'noopener'); };
+const getPos = () => new Promise((ok) => { if (!navigator.geolocation) return ok(null); navigator.geolocation.getCurrentPosition((p) => ok([p.coords.latitude, p.coords.longitude]), () => ok(null), { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }); });
+async function openLocais() {
+  const box = $('#sheetIn'); box.className = 'in'; S.sheetFor = null; S.sheetMatch = false;
+  box.innerHTML = '<h2>🏢 Locais</h2><p class="sub">Procurando locais perto de você…</p>'; $('#sheet').classList.add('open');
+  const loc = S.loc || (S.sim ? null : await getPos()); let list = [];
+  if (S.sim) list = S.places.slice();
+  else if (loc) { const r = await api('GET', `/v1/places?lat=${loc[0]}&lng=${loc[1]}&r=1`); if (r && r.ok) list = (await r.json()).filter((o) => o.k !== 'a').map((o) => ({ id: o.id, name: o.n || 'Lugar', lat: o.lat, lng: o.lng, cred: !!o.cred, lvl: o.lvl || 0 })); }
+  const ref = loc || S.loc; list = list.filter((q) => q.lat != null && ref).map((q) => ({ ...q, d: meters(ref, [q.lat, q.lng]) })).sort((a, b) => a.d - b.d).slice(0, 12);
+  const row = (q) => { return `<div class="card" style="margin:8px 0"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span><b>${esc(q.name)}</b><span class="mini" style="display:block;margin:2px 0 0">a ${fmtD(q.d)} · ${q.cred ? '✓ Credenciado' : 'Sem dono ainda'}</span></span>${q.cred ? '' : `<button class="chip sel" data-lcl="${esc(q.id)}">Reivindicar</button>`}</div></div>`; };
+  box.innerHTML = `<h2>🏢 Locais</h2><p class="sub">Radar de locais perto de você. Quem tem um bar, balada ou festa marca o local aqui.</p>
+    ${list.length ? list.map(row).join('') : `<div class="tip">${ref ? 'Nenhum local cadastrado por perto.' : 'Ligue a localização para ver os locais perto de você.'}</div>`}
+    <div class="card"><b>📍 Marcar meu local</b><label class="l">Nome do local ou da festa</label><input id="lcN" maxlength="40" placeholder="Ex.: Bar do Zé" autocomplete="off"><button class="btn" id="lcMark">Marcar meu local aqui</button><div class="mini">Use estando dentro do local: a posição vem do seu GPS. Depois você confirma o cadastro no painel.</div></div>
+    <div class="card"><b>🔑 Acesso do dono ou gerente</b><div class="row"><button class="btn ghost" id="lcIn">Entrar</button><button class="btn ghost" id="lcReg">Registrar</button></div><button class="btn ghost" id="lcPanel">Acessar meu painel</button><div class="mini">Reivindicar não exige estar no local. Cadastro e pedido são conferidos pela equipe, e a edição de nome e posição, a marca e o QR abrem depois do pagamento do plano.</div></div>
+    <button class="btn ghost" id="close">Fechar</button>`;
+  $('#close').onclick = closeSheet;
+  box.querySelectorAll('[data-lcl]').forEach((b) => b.onclick = () => { const q = list.find((x) => x.id === b.dataset.lcl); if (q) donoOpen('claim=' + q.id + '&n=' + encodeURIComponent(q.name)); });
+  $('#lcMark').onclick = () => { const n = $('#lcN').value.trim(); if (n.length < 2) return toast('Escreva o nome do local.'); if (!ref) return toast('Ligue a localização para marcar o local aqui.'); donoOpen('novo&n=' + encodeURIComponent(n) + '&x=' + ref[0].toFixed(5) + '&y=' + ref[1].toFixed(5)); };
+  $('#lcIn').onclick = () => donoOpen('entrar'); $('#lcReg').onclick = () => donoOpen('criar'); $('#lcPanel').onclick = () => donoOpen('');
+}
+$('#locTab').onclick = openLocais;
 /** Toque num ponto do mapa (sem lugar nem pessoa): chamar para sair ali. */
 function openMapPoint(lat, lng) {
   const d = S.loc ? meters(S.loc, [lat, lng]) : null; const box = $('#sheetIn'); box.className = 'in'; S.sheetFor = null; S.sheetMatch = false;
@@ -1852,10 +1875,12 @@ function openPlace(p) {
   ${!dentro && p.ev && Date.now() < p.ev.from ? `<button class="btn ${S.vou[p.id] ? 'ghost' : ''}" id="plVou">${S.vou[p.id] ? '✓ Você vai nessa festa (desmarcar)' : '📅 Vou nessa festa'}</button><p class="mini">Entra só como número: quem olha vê quantos vão, nunca quem.</p>` : ''}
   ${!dentro && (!p.ev || Date.now() >= p.ev.from - 3600_000) ? (going() && S.going.id === p.id ? '<button class="btn ghost" id="plNoGo">🚶 Indo para cá · cancelar</button>' : '<button class="btn ghost" id="plGo">🚶 Vou pra lá</button><p class="mini">Você aparece no mapa como um ponto indo (sem nome) por 1 hora, e o lugar mostra quantos estão chegando.</p>') : ''}
   ${dentro ? '<button class="btn ghost" id="plOut">Sair do lugar</button>' : ph && ph.id === p.id ? '<button class="btn" id="plIn">Entrar</button>' : S.sim && d != null && d < 250 ? '<button class="btn ghost" id="plWalk">🚶 Ir até lá (simulação)</button><p class="mini">Para entrar, é preciso estar dentro ou bem perto (até 20 m). Na simulação, você anda até lá.</p>' : '<p class="mini">Para entrar, chegue ao lugar: o botão Entrar aparece quando o GPS mostra que você está lá.</p>'}
+  ${p.cred ? '' : `<button class="btn ghost" id="plClaim">🏢 Reivindicar este local</button><p class="mini">Não precisa estar no local. Depois do pedido, escolha o plano: a edição de nome e posição abre com o pagamento.</p>`}
   <button class="btn ghost" id="plSai">🚪 Convidar pra sair</button>
   <button class="btn ghost" id="close">Fechar</button>`;
   $('#sheet').classList.add('open');
   $('#plSai').onclick = () => openSaida({ name: p.name, lat: p.lat, lng: p.lng });
+  const pc = $('#plClaim'); if (pc) pc.onclick = () => donoOpen('claim=' + p.id + '&n=' + encodeURIComponent(p.name));
   const a = $('#plIn'); if (a) a.onclick = () => enterPlace(p);
   const pm = $('#plMap'); if (pm) pm.onclick = () => { centerOn(p); closeSheet(); toast('📍 ' + p.name + ' no meio do mapa.'); };
   const wk = $('#plWalk'); if (wk) wk.onclick = () => simWalk(p);

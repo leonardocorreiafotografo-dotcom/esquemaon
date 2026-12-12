@@ -73,7 +73,7 @@ svg.bars{width:100%;height:auto;display:block}
 const $ = (i) => document.getElementById(i); let TOKEN = sessionStorage.getItem('eo_dono') || '', ME = null;
 const H = (t, a, ...k) => { const e = document.createElement(t); for (const [n, v] of Object.entries(a || {})) { if (n === 'on') for (const [ev, f] of Object.entries(v)) e.addEventListener(ev, f); else if (n === 'class') e.className = v; else e.setAttribute(n, v); } for (const c of k.flat()) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c)); return e; };
 async function api(path, body) { const r = await fetch('/v1/dono/' + path, { method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', ...(TOKEN ? { authorization: 'Bearer ' + TOKEN } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) }); let j = {}; try { j = await r.json(); } catch (_) { } return { ok: r.ok, status: r.status, j }; }
-const MSG = { email: 'E-mail inválido.', usuario: 'Usuário: 3 a 24 letras minúsculas, números, _ ou .', senha: 'A senha precisa de 8 caracteres ou mais.', existe: 'Já existe uma conta com esse e-mail ou usuário.', dados: 'Usuário ou senha incorretos.', espere: 'Muitas tentativas. Espere 10 minutos.', cheio: 'Cadastros indisponíveis agora.',
+const MSG = { plano: 'A edição é liberada depois do pagamento do plano. Escolha o plano abaixo.', email: 'E-mail inválido.', usuario: 'Usuário: 3 a 24 letras minúsculas, números, _ ou .', senha: 'A senha precisa de 8 caracteres ou mais.', existe: 'Já existe uma conta com esse e-mail ou usuário.', dados: 'Usuário ou senha incorretos.', espere: 'Muitas tentativas. Espere 10 minutos.', cheio: 'Cadastros indisponíveis agora.',
   curto: 'O nome é curto demais.', longo: 'O nome é longo demais.', palavras: 'Use no máximo 5 palavras.', caracteres: 'Use só letras e números.', contato: 'Não vale telefone, e-mail nem link no nome.', impropria: 'Esse nome não é aceito.', limite: 'Limite de logins atingido.', permissao: 'Sem permissão.', periodo: 'Período inválido para o plano: começa em até 180 dias; a Festa básica dura até 1 dia, as outras até 7 dias.', info_longa: 'Detalhes com no máximo 280 letras.', link: 'O link do ingresso precisa ser um endereço https válido.', contato_falta: 'Informe um telefone ou CNPJ para conferir.' };
 const say = (id, t, ok) => { const e = $(id); e.textContent = t || ''; if (ok != null) e.className = ok ? 'ok' : 'err'; };
 
@@ -107,10 +107,10 @@ function card(p) {
     c.append(H('h2', { style: 'margin-top:14px' }, 'Detalhes da festa'), H('label', {}, 'Texto que aparece no app'), ti, H('label', {}, 'Link de compra do ingresso'), li,
       H('button', { on: { click: async () => { const r = await api('festa', { id: p.id, info: ti.value, link: li.value }); fm.className = r.ok ? 'ok' : 'err'; fm.textContent = r.ok ? 'Salvo. Já aparece no app.' : (MSG[r.j.err] || 'Não deu para salvar.'); } } }, 'Salvar detalhes'), fm);
   }
-  const n = H('input', { maxlength: 40, value: p.n }); const ms = H('p', { class: 'err' });
+  const pago = !!(s.active || s.grace); const n = H('input', { maxlength: 40, value: p.n, ...(pago ? {} : { disabled: 'disabled' }) }); const ms = H('p', { class: 'err' });
   const box = H('div', {}); const mp = picker(box, p.lat, p.lng, p.rad, p.marca.col);
-  c.append(H('h2', { style: 'margin-top:14px' }, 'Dados do local'), H('label', {}, 'Nome correto'), n, H('p', { class: 'mut', style: 'margin:10px 0 0' }, 'Posição: busque pelo CEP, use o GPS estando no local ou toque no mapa para apontar o lugar exato.'), box,
-    H('button', { on: { click: async () => { const g = mp.get(); const r = await api('editar', { id: p.id, n: n.value, lat: g[0], lng: g[1] }); ms.className = r.ok ? 'ok' : 'err'; ms.textContent = r.ok ? 'Salvo.' : (MSG[r.j.err] || 'Não deu para salvar.'); if (r.ok) setTimeout(load, 900); } } }, 'Salvar nome e posição'), ms);
+  c.append(H('h2', { style: 'margin-top:14px' }, 'Dados do local'), pago ? null : H('p', { class: 'err', style: 'margin:0 0 8px' }, '🔒 A edição de nome e posição é liberada depois do pagamento do plano. Escolha o plano na seção de plano abaixo e, confirmado o pagamento, ela abre aqui.'), H('label', {}, 'Nome correto'), n, H('p', { class: 'mut', style: 'margin:10px 0 0' }, 'Posição: busque pelo CEP, use o GPS estando no local ou toque no mapa para apontar o lugar exato.'), box,
+    H('button', { ...(pago ? {} : { disabled: 'disabled' }), on: { click: async () => { const g = mp.get(); const r = await api('editar', { id: p.id, n: n.value, lat: g[0], lng: g[1] }); ms.className = r.ok ? 'ok' : 'err'; ms.textContent = r.ok ? 'Salvo.' : (MSG[r.j.err] || 'Não deu para salvar.'); if (r.ok) setTimeout(load, 900); } } }, 'Salvar nome e posição'), ms);
   // --- tamanho (raio) conforme o plano
   const pa = ME.planos.find((x) => x.id === s.plan); const ativo = (s.active || s.grace) && pa;
   c.append(H('h2', { style: 'margin-top:18px' }, 'Tamanho no mapa'), H('p', { class: 's', style: 'margin:0 0 8px' }, ativo ? 'Raio inicial do círculo. Ele cresce sozinho quando entra mais gente.' : 'Sem plano ativo o local fica com 10 m de raio, em branco. Os planos liberam 20 a 50 m.'));
@@ -255,4 +255,15 @@ async function equipe() {
 }
 $('gAdd').onclick = async () => { const r = await api('equipe', { user: $('gu').value, pass: $('gp').value }); if (r.ok) { say('oEq', 'Login criado. Passe o usuário e a senha ao gerente.', true); say('eEq', ''); $('gu').value = ''; $('gp').value = ''; load(); } else say('eEq', MSG[r.j.err] || 'Não deu certo.', false); };
 load();
+// vindo do app (#entrar, #criar, #claim=<id>&n=<nome>, #novo&n=<nome>&x=<lat>&y=<lng>): abre a aba certa e já deixa o local à vista
+(async () => {
+  const h = new URLSearchParams(location.hash.slice(1)); if (!h.toString()) return;
+  if (h.has('criar')) $('tCriar').click();
+  const n = (h.get('n') || '').slice(0, 40); let t = 0;
+  while (!ME && t++ < 40) await new Promise((r) => setTimeout(r, 250));          // espera o login (se já estiver entrado, é na hora)
+  if (!ME || ME.me.role !== 'dono') return;
+  $('novo').scrollIntoView();
+  if (h.has('claim') && n) { $('q').value = n; $('bBuscar').click(); }
+  if (h.has('novo')) { $('novoDet').open = true; if (n) $('nn').value = n; const la = parseFloat(h.get('x')), lo = parseFloat(h.get('y')); setTimeout(() => { if (novoMapa && Math.abs(la) <= 90 && Math.abs(lo) <= 180) novoMapa.set(la, lo); }, 400); }
+})();
 </script></main></body></html>

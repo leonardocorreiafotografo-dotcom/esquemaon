@@ -30,12 +30,13 @@ server.listen(0, '127.0.0.1', async () => {
     assert.strictEqual((await jr(port, 'GET', '/v1/admin/contas')).code, 403);
     const ct = await jr(port, 'GET', '/v1/admin/contas', undefined, null, ADMIN); assert.strictEqual(ct.j.claims.filter((c) => c.st === 'novo').length, 1);
     assert.strictEqual((await jr(port, 'POST', '/v1/admin/conta/aprovar?cid=' + ct.j.claims[0].cid, undefined, null, ADMIN)).code, 200);
-    // editar, plano, pagamento, marca
-    assert.strictEqual((await jr(port, 'POST', '/v1/dono/editar', { id, n: 'Bar do Zé Oficial' }, T)).code, 204);
-    assert.strictEqual((await jr(port, 'POST', '/v1/dono/editar', { id, n: 'Puta Bar' }, T)).code, 400);
+    // editar só depois do pagamento; plano, pagamento, marca
+    assert.strictEqual((await jr(port, 'POST', '/v1/dono/editar', { id, n: 'Bar do Zé Oficial' }, T)).code, 402);
     assert.strictEqual((await jr(port, 'POST', '/v1/dono/marca', { id, col: '#ff2d55' }, T)).code, 402);
     assert.strictEqual((await jr(port, 'POST', '/v1/dono/plano', { id, plan: 'marca' }, T)).code, 204);
     assert.strictEqual((await jr(port, 'POST', `/v1/admin/pago?id=${id}&plan=marca&dias=30`, undefined, null, ADMIN)).code, 204);
+    assert.strictEqual((await jr(port, 'POST', '/v1/dono/editar', { id, n: 'Bar do Zé Oficial' }, T)).code, 204);
+    assert.strictEqual((await jr(port, 'POST', '/v1/dono/editar', { id, n: 'Puta Bar' }, T)).code, 400);
     const PNG = 'data:image/png;base64,' + Buffer.concat([Buffer.from('89504e47', 'hex'), Buffer.alloc(200, 7)]).toString('base64');
     assert.strictEqual((await jr(port, 'POST', '/v1/dono/marca', { id, col: '#ff2d55', logo: PNG }, T)).code, 204);
     assert.strictEqual((await jr(port, 'GET', '/v1/logo?id=' + id)).code, 404);                    // logo só depois de aprovada
