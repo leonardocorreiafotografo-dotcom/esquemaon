@@ -42,6 +42,14 @@
   .cam{width:220px;height:220px;border-radius:50%;margin:12px auto;overflow:hidden;background:var(--card);border:3px solid var(--on);display:flex;align-items:center;justify-content:center;font-size:60px}
   .cam video,.cam img{width:100%;height:100%;object-fit:cover} .cam video{transform:scaleX(-1)}
   .cam.wait{border-color:var(--amber)} .cam.ok{border-color:var(--on);box-shadow:0 0 18px rgba(0,230,118,.5)}
+  .sw{display:flex;align-items:center;justify-content:center;gap:10px;margin:8px 0 2px;font-size:14px;color:var(--t2);cursor:pointer;user-select:none}
+  .sw input{display:none} .sw i{width:44px;height:26px;border-radius:13px;background:var(--line);position:relative;transition:.2s;flex:0 0 44px}
+  .sw i::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:.2s;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .sw input:checked+i{background:var(--on)} .sw input:checked+i::after{left:21px}
+  .camwrap.lit{position:fixed;inset:0;z-index:27;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px}
+  .camwrap.lit .cam{width:min(70vw,300px);height:min(70vw,300px)} .camwrap.lit .fst{color:#333} .camwrap.lit .fst.ok{color:#00a152}
+  .camwrap.lit .btn{width:min(92vw,420px)} .camwrap.lit .btn.ghost{color:#111;border-color:#ccc} .camwrap.lit .sw{color:#111} .camwrap.lit .sw i{background:#ccc} .camwrap.lit .sw input:checked+i{background:#00a152}
+  .bcam.lit{background:#fff} .bcam.lit .mini{color:#333!important} .bcam.lit .btn.ghost{color:#111;border-color:#ccc} .bcam.lit .sw{color:#111}
   .fst{text-align:center;font-size:14px;color:var(--t2);min-height:20px;margin:-4px 0 6px} .fst.ok{color:var(--on);font-weight:700}
   .bodies{display:flex;gap:12px;margin:6px 0;justify-content:center} .bslot{flex:0 0 112px;aspect-ratio:2/3;border:2px dashed var(--line);border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--t2);font-size:13px;cursor:pointer;overflow:hidden;position:relative;background:var(--card)}
   .bslot img{width:100%;height:100%;object-fit:cover} .bslot .rm{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border:0;border-radius:50%;width:26px;height:26px;font-size:14px;cursor:pointer}
@@ -474,11 +482,13 @@ function snap() {
 async function bodyCam(i) {
   stopCam(); let facing = 'user', bs = null;
   const d = document.createElement('div'); d.className = 'bcam';
-  d.innerHTML = '<video playsinline muted></video><div class="cd hide"></div><div class="mini" style="color:#ccc;text-align:center">Corpo inteiro, de pé. Só pela câmera, na hora.</div><div class="row"><button class="btn ghost" id="bFlip">🔄 Virar</button><button class="btn" id="bShot">Tirar em 3 s</button></div><button class="btn ghost" id="bClose" style="width:min(92vw,420px)">Cancelar</button>';
-  document.body.appendChild(d); const v = d.querySelector('video');
+  d.innerHTML = '<video playsinline muted></video><div class="cd hide"></div><div class="mini" style="color:#ccc;text-align:center">Corpo inteiro, de pé. Só pela câmera, na hora.</div>' + litSw('bLit') + '<div class="row"><button class="btn ghost" id="bFlip">🔄 Virar</button><button class="btn" id="bShot">Tirar em 3 s</button></div><button class="btn ghost" id="bClose" style="width:min(92vw,420px)">Cancelar</button>';
+  document.body.appendChild(d); const v = d.querySelector('video'); const lw = d.querySelector('.sw'), li = d.querySelector('#bLit');
+  const light = () => { const sf = facing === 'user'; lw.classList.toggle('hide', !sf); d.classList.toggle('lit', sf && S.lit); };
+  li.onchange = () => { S.lit = li.checked; light(); }; light();
   const start = async () => { if (bs) bs.getTracks().forEach((t) => t.stop()); try { bs = await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing, width: { ideal: 960 }, height: { ideal: 1280 } }, audio: false }); v.srcObject = bs; v.style.transform = facing === 'user' ? 'scaleX(-1)' : ''; await v.play(); } catch (_) { toast('Não consegui abrir a câmera.'); close(); } };
   const close = () => { if (bs) bs.getTracks().forEach((t) => t.stop()); d.remove(); render(); if ($('#vid')) openCam(); };
-  d.querySelector('#bFlip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; start(); };
+  d.querySelector('#bFlip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; light(); start(); };
   d.querySelector('#bClose').onclick = close;
   d.querySelector('#bShot').onclick = () => {
     const cd = d.querySelector('.cd'); let n = 3; cd.classList.remove('hide'); cd.textContent = n;
@@ -495,6 +505,8 @@ async function bodyCam(i) {
   start();
 }
 async function sendPics() { if (S.step !== 'app' && !started) return; const b = (S.tonight.b || []).filter(Boolean); await api('POST', '/v1/radar/pics', { b }); }
+// Interruptor de luz: a tela fica toda branca para iluminar o rosto no escuro (só na selfie)
+const litSw = (id) => `<label class="sw"><input type="checkbox" id="${id}" ${S.lit ? 'checked' : ''}><i></i>💡 Tela branca para iluminar o rosto</label>`;
 const bodySlots = () => `<div class="bodies">${[0, 1].map((i) => { const u = (S.tonight.b || [])[i]; return `<div class="bslot" data-bs="${i}">${u ? `<img src="${esc(u)}" alt=""><button class="rm" data-brm="${i}" aria-label="Tirar">✕</button>` : '<span style="font-size:30px">🧍</span>Foto de corpo inteiro'}</div>`; }).join('')}</div>`;
 
 // ================================================================ MAPA (como no app): lugares, pessoas andando, eu
@@ -1032,9 +1044,9 @@ function render() {
   if (S.step === 'photo') {
     const ok = tn.photo && tn.fv;
     v.innerHTML = `<h1>Sua foto de hoje</h1><p class="sub">Foto do rosto, só pela câmera, na hora: nada da galeria nem editado. O app confere que é um rosto de verdade, ao vivo. Sem isso, não dá para entrar. Some no fim da noite.</p>
-    <div class="cam ${ok ? 'ok' : ''}">${ok ? `<img src="${tn.photo}" alt="">` : '<video id="vid" playsinline muted></video>'}</div>
+    <div class="camwrap ${!ok && S.lit ? 'lit' : ''}"><div class="cam ${ok ? 'ok' : ''}">${ok ? `<img src="${tn.photo}" alt="">` : '<video id="vid" playsinline muted></video>'}</div>
     <div class="fst ${ok ? 'ok' : ''}" id="fst">${ok ? '✓ Rosto real verificado' : ''}</div>
-    ${ok ? '<button class="btn ghost" id="redo">Tirar outra</button>' : '<button class="btn ghost" id="openCam">📷 Abrir câmera</button><button class="btn" id="snap" disabled>Tirar foto</button>'}
+    ${ok ? '<button class="btn ghost" id="redo">Tirar outra</button>' : `${litSw('lit')}<button class="btn ghost" id="openCam">📷 Abrir câmera</button><button class="btn" id="snap" disabled>Tirar foto</button>`}</div>
     <label class="l">Mais 2 fotos, de corpo inteiro (opcional)</label>${bodySlots()}<p class="mini" style="margin-top:0">Também só pela câmera. Aparecem no seu perfil para quem combina com você.</p>
     <label class="l">Como te reconhecer hoje (só quem der esquema vê)</label><input type="text" id="rc" maxlength="40" value="${esc(tn.rc)}" placeholder="Ex.: camisa azul, boné preto">
     <button class="btn" id="goPhoto" ${ok ? '' : 'disabled'}>Continuar</button>
@@ -1274,6 +1286,7 @@ function bind() {
     S.step = S.tonight.photo && S.tonight.fv ? (S.tonight.signal ? 'app' : 'signal') : 'photo'; render(); if (S.step === 'app') go(); if (S.step === 'photo') openCam();
   };
   const oc = $('#openCam'); if (oc) oc.onclick = openCam;
+  const lt = $('#lit'); if (lt) lt.onchange = () => { S.lit = lt.checked; const w = $('.camwrap'); if (w) w.classList.toggle('lit', S.lit); };
   const sn = $('#snap'); if (sn) sn.onclick = snap;
   const rd = $('#redo'); if (rd) rd.onclick = () => { S.tonight.photo = ''; S.tonight.fv = 0; render(); openCam(); };
   document.querySelectorAll('[data-bs]').forEach((b) => b.onclick = () => bodyCam(+b.dataset.bs));
