@@ -27,6 +27,14 @@ Um seletor só, no topo do Radar: **Invisível** (padrão de cada noite), **Disc
 5. **Esquema feito** → vira uma **conexão** (guardada só neste aparelho) e o app volta Invisível. **Não deu certo** →
    os dois deixam de se ver nesta noite.
 
+## Aproximação (a linha só liga com o sim dela)
+
+Depois do esquema, o chat funciona, mas o **ponto exato e a linha no mapa ficam desligados** até a mulher do encontro
+tocar **"Aceito me aproximar"**. Antes disso ninguém vê o ponto exato nem a roupa ("como reconhecer") do outro, e os
+recados "estou indo", "vem você" e "cheguei" são recusados. "Agora não" é só não tocar: ela segue no chat, sem aviso e
+sem prazo. Se as duas partes têm mulher (ou o casal tem), as duas precisam aceitar. Num encontro sem mulher, a
+aproximação já nasce ligada. Só vale na versão por link (PWA e servidor); o app Android ainda não tem a linha.
+
 Limites: 3 esquemas ativos, 12 por noite. Roupa ("como me reconhecer") e ponto só aparecem depois do aceite.
 
 ## Apresentar pessoas (consensual)

@@ -26,7 +26,8 @@
  *   POST /v1/radar/hide?p&t&to    "agora não" / ocultar: um some para o outro (quem marcou só percebe no fim do prazo)
  *   POST /v1/radar/unlike?p&t&to  desiste do interesse (e desfaz o esquema)
  *   GET  /v1/tile/z/x/y           mapa de fundo (ruas), repassado e guardado aqui: o celular não fala com o serviço de mapas
- *   POST /v1/radar/act?p&t&to&a=going|come|here|bye|met   recado entre quem deu esquema (met: encontro concluído)
+ *   POST /v1/radar/act?p&t&to&a=ok|going|come|here|bye|met   recado entre quem deu esquema (ok: ela aceita se aproximar,
+ *        e só então liga o ponto exato e a linha; going|come|here antes disso respondem 409; met: encontro concluído)
  *   POST /v1/radar/pics?p&t       corpo JSON {b:[jpeg, jpeg]}: até 2 fotos de corpo inteiro da noite (só memória, 12 h)
  *   GET  /v1/radar/pics?p&t&to    as fotos de corpo inteiro de quem eu posso ver no radar (ou com quem deu esquema)
  *   POST /v1/radar/say?p&t&to&x   chat do encontro: 5 mensagens de cada lado, até 140 caracteres
@@ -60,6 +61,7 @@ places.setRadius((pl) => acct.radiusOf(pl));                 // tamanho do lugar
 const esquema = createEsquema({
   notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')),
   groups: { entityId: (p) => radar.entityId(p), members: (e) => radar.members(e) },
+  needs: (e) => radar.hasWoman(e),                             // a aproximação só liga depois do sim dela
 });
 const radar = createRadar({ rel: esquema, goingOf: (p) => places.going(p) });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');

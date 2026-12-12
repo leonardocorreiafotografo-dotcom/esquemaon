@@ -63,6 +63,7 @@ function fits(A, B) {
 function createRadar(opts = {}) {
   const now = opts.now || (() => Date.now());
   const rel = opts.rel || { matched: () => false, blocked: () => false };
+  const near2 = (a, b) => !!(rel.approached && rel.approached(a, b));   // aproximação ligada: ela aceitou
   const goingOf = opts.goingOf || (() => null);                          // apelido -> lugar para onde disse que vai (ou null)
   const hid = (a, b) => !!(rel.hidden && rel.hidden(a, b));             // recusou, ocultou ou o prazo venceu
   const ppl = new Map();       // apelido -> { lat, lng, at, nick, thumb, fn, fe, seed }
@@ -138,6 +139,8 @@ function createRadar(opts = {}) {
     if (fresh(e, t) && e.sg && e.sg.w === 'c') { const x = entityOf(eid, t); if (x) return x.ents.map(([q]) => q); }
     return [eid];
   }
+  /** A entidade tem mulher (sozinha, ou alguém do casal): é ela quem libera a aproximação. */
+  function hasWoman(eid) { const x = entities(now()).find((y) => y.id === eid); return !!x && (x.kind === 'c' ? x.mb.some((m) => m.g === 'm') : x.g === 'm'); }
   /** 0 = não sou casal, 1 = casal esperando o par entrar, 2 = casal completo. */
   function coupleState(p) { const t = now(); const e = ppl.get(p); if (!fresh(e, t) || !e.sg || e.sg.w !== 'c') return 0; return entityOf(p, t) ? 2 : 1; }
 
@@ -175,7 +178,7 @@ function createRadar(opts = {}) {
     const out = [];
     for (const E of all) {
       if (E === V || rel.blocked(V.id, E.id) || hid(V.id, E.id)) continue;
-      const L = E.lead; const esq = rel.matched(V.id, E.id);
+      const L = E.lead; const esq = rel.matched(V.id, E.id); const ap = esq && near2(V.id, E.id);
       if (!esq && !link(me, L)) {                                          // dentro e fora (quem deu esquema continua se vendo)
         // eu estou dentro "só aqui dentro" e a pessoa não se opõe (está fora ou ligou "dentro e fora"): vira ponto sem nome e sem foto
         if (!(L.pl && L.pub !== true) && meters(lat, lng, L.lat, L.lng) <= VIEW_M && !rel.blocked(V.id, E.id) && !hid(V.id, E.id)) {
@@ -186,18 +189,20 @@ function createRadar(opts = {}) {
       }
       if (meters(lat, lng, L.lat, L.lng) > (sameIn(me, L) ? 2 * VIEW_M : VIEW_M)) continue;
       if (!fits(V, E)) continue;
-      const [bl, bo] = esq ? [L.lat, L.lng] : blurred(L, t); const [ex, ny] = offset(lat, lng, bl, bo);
+      const [bl, bo] = ap ? [L.lat, L.lng] : blurred(L, t); const [ex, ny] = offset(lat, lng, bl, bo);   // ponto exato só depois do sim dela
       const o = { id: E.id, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: L.pl ? 1 : 0, ph: 1, w: typ(E), tp: E.tp, sk: E.sk };
       if (E.kind === 'c') {
         let [[, a], [, b]] = E.ents; let mb = E.mb;
         if (b.sg.g === 'm' && a.sg.g !== 'm') { [a, b] = [b, a]; mb = [mb[1], mb[0]]; }      // ela primeiro
         o.th = a.thumb; o.th2 = b.thumb; o.mb = mb;
-        if (esq) { o.nick = a.nick + ' & ' + b.nick; o.rc = [a.sg.rc, b.sg.rc].filter(Boolean).join(' / '); }   // nome só depois do esquema
+        if (esq) o.nick = a.nick + ' & ' + b.nick;                         // nome só depois do esquema
+        if (ap) o.rc = [a.sg.rc, b.sg.rc].filter(Boolean).join(' / ');   // como reconhecer: só depois do sim dela
       } else {
         o.th = L.thumb; o.a = E.a; if (E.sk.includes('c')) o.cr = E.cr;
-        if (esq) { o.nick = L.nick; o.rc = L.sg.rc; }                     // nome só depois do esquema
+        if (esq) o.nick = L.nick;                                          // nome só depois do esquema
+        if (ap) o.rc = L.sg.rc;                                          // como reconhecer: só depois do sim dela
       }
-      if (esq) o.m = 1;
+      if (ap) o.m = 1;                                                    // m=1: ponto exato (e a linha no mapa)
       if (E.ents.some(([q]) => goingOf(q))) o.go = 1;
       if (me.pl && L.pl === me.pl) o.pl = L.pl;                           // no mesmo lugar que eu: desenho dentro dele
       out.push(o);
@@ -247,7 +252,7 @@ function createRadar(opts = {}) {
     const t = now(); const all = entities(t); const V = entityOf(p, t, all); const E = all.find((x) => x.id === q);
     return !!(V && E && V !== E && fits(V, E) && !hid(V.id, E.id) && link(ppl.get(p), E.lead) && meters(V.lead.lat, V.lead.lng, E.lead.lat, E.lead.lng) <= 2 * VIEW_M);
   }
-  return { on, off, near, tick, count, sees, entityId, members, coupleState, _ppl: ppl, _blurred: blurred };
+  return { on, off, near, tick, count, sees, entityId, members, coupleState, hasWoman, _ppl: ppl, _blurred: blurred };
 }
 
 module.exports = { createRadar, VIEW_M, HOP_M, FIXED_M };

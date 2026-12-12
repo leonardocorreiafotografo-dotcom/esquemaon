@@ -200,7 +200,7 @@ const S = {
   prof: Object.assign({ nick: '', age: '', who: invite ? 'c' : '', tp: [], sk: [], cr: [], g: '', rl: [], cs: '' }, prof || {}),
   tonight: tonight || { photo: '', rc: '', signal: '' },
   tab: 'here', mode: store.get('mode', 'map'),
-  loc: null, acc: 1e9, locErr: '', people: new Map(), dots: 0, likes: new Set(), matches: new Set(), par: new Set(), done: new Set(), chat: new Map(),
+  loc: null, acc: 1e9, locErr: '', people: new Map(), dots: 0, likes: new Set(), matches: new Set(), par: new Set(), done: new Set(), chat: new Map(), ap: new Set(), ask: new Set(),
   lastOn: 0, onAt: null, ck: '', cp: 0, eid: null, invite, online: true, onErr: '', unread: 0, sheetFor: null, sheetMatch: false,
   until: new Map(), inc: new Map(), mins: store.get('mins', 10), places: [], areas: [], placesR: 0, sim: null, out: store.get('out', false), inPlace: store.get('inPlace', null), going: store.get('going', null), vou: Object.fromEntries(Object.entries(store.get('vou', {})).filter(([, u]) => u > Date.now())), focusPl: (location.hash.match(/pl=([0-9a-f]{12})/) || [])[1] || '', skipPlace: '', placesAt: 0, hereAt: 0, zoom: 0, pan: [0, 0],
 };
@@ -427,18 +427,23 @@ let es = null;
 function listen() {
   if (es) return;
   es = new EventSource(`/v1/stream?${q()}`);
-  es.onmessage = (ev) => {
+  es.onmessage = async (ev) => {
     let o; try { o = JSON.parse(decodeURIComponent(escape(atob(ev.data)))); } catch (_) { return; }
     if (!o || typeof o.k !== 'string' || !/^[0-9a-f]{8}$/.test(o.id || '')) return;
     if (S.sim) { if (o.k === 'esq' || o.k === 'int') { vibrate([80, 60, 160]); toast(o.k === 'esq' ? 'Deu esquema DE VERDADE! Saia da simulação para ver.' : 'Alguém quer te conhecer DE VERDADE! Saia da simulação para ver.'); } return; }
     const p = S.people.get(o.id); const nick = p ? nameOf(p) : 'Seu esquema';
     if (o.k === 'int') { S.inc.set(o.id, Date.now() + (o.s || 600) * 1000); if (S.tab !== 'esq') S.unread++; heartFly(); render(); }   // só o coração sobe do ícone de Interesses
     if (o.k === 'xint') { S.inc.delete(o.id); render(); }
-    if (o.k === 'esq') { S.matches.add(o.id); S.likes.add(o.id); S.inc.delete(o.id); S.until.delete(o.id); dropPending(o.id); if (!S.chat.has(o.id)) S.chat.set(o.id, []); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(o.id); render(); }
+    if (o.k === 'esq') { await loadMine(); S.matches.add(o.id); S.likes.add(o.id); S.inc.delete(o.id); S.until.delete(o.id); dropPending(o.id); if (!S.chat.has(o.id)) S.chat.set(o.id, []); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(o.id); render(); }
+    if (o.k === 'ap') {                                                   // ela aceitou se aproximar: liga o ponto exato e a linha
+      if (o.on) { S.ap.add(o.id); S.ask.delete(o.id); if (!o.me) { vibrate([80, 60, 160]); toast('📍 ' + nick + ' aceitou se aproximar. A linha no mapa ligou.'); } }
+      else if (!o.me) toast(nick + ' aceitou se aproximar. Falta o seu sim.');
+      if (S.sheetMatch && S.sheetFor === o.id) drawMatch(); render();
+    }
     if (o.k === 'msg') { addMsg(o.id, o.me ? 1 : 0, String(o.t || '')); if (!o.me) { vibrate(80); if (!(S.sheetMatch && S.sheetFor === o.id)) { toast('💬 ' + nick + ': ' + String(o.t || '').slice(0, 60)); if (S.tab !== 'esq') S.unread++; render(); } } }
     if (o.k === 'met') { vibrate([60, 40, 160]); afterMet(o.id); }
     if (o.k === 'par') { S.par.add(o.id); vibrate(60); toast('Seu par curtiu ' + nick + '. Veja e marque também, se topar: o esquema do casal só vale com o sim dos dois.'); render(); }
-    if (o.k === 'fim') { S.matches.delete(o.id); S.done.delete(o.id); S.chat.delete(o.id); toast(nick + ' encerrou o esquema. Tudo bem, a noite continua.'); render(); }
+    if (o.k === 'fim') { S.matches.delete(o.id); S.done.delete(o.id); S.ap.delete(o.id); S.ask.delete(o.id); S.chat.delete(o.id); toast(nick + ' encerrou o esquema. Tudo bem, a noite continua.'); render(); }
     if (o.k === 'act') {
       vibrate(120);
       if (o.par) { toast('Seu par avisou ' + nick + ': ' + ({ going: 'está indo até lá', come: 'pediu para virem até vocês', here: 'chegou' }[o.a] || 'mandou um recado') + '.'); return; }
@@ -453,7 +458,8 @@ async function loadMine() {
     const o = await r.json(); const t = Date.now();
     S.likes = new Set(o.likes.map((x) => x.id)); S.until = new Map(o.likes.map((x) => [x.id, t + x.s * 1000])); S.inc = new Map((o.inc || []).map((x) => [x.id, t + x.s * 1000]));
     S.matches = new Set(o.matches); S.par = new Set(o.par || []); S.cp = o.cp || 0; S.eid = o.me || null;
-    S.done = new Set(o.done || []); S.chat = new Map(Object.entries(o.chat || {})); }
+    S.done = new Set(o.done || []); S.chat = new Map(Object.entries(o.chat || {}));
+    S.ap = new Set(o.ap || []); S.ask = new Set(o.ask || []); }
 }
 
 // ---------------------------------------------------------------- câmera (só ao vivo, nunca galeria)
@@ -661,7 +667,7 @@ function frame(now) {
   const r = pp < 0.5 ? 7 : pp < 1.2 ? 11 : Math.max(15, Math.min(26, 10 + pp * 1.1));
   // encontro em andamento: os dois viram balões vermelhos ligados por uma linha reta; os outros ficam como balões pequenos
   const esqId = curEsq(); const me = inside(0, 0); const mx = X(me[0]), my = Y(me[1]);
-  const tgt = esqId && live.find((L) => L.x.id === esqId && !L.x.gone);
+  const tgt = esqId && S.ap.has(esqId) && live.find((L) => L.x.id === esqId && !L.x.gone);   // a linha só liga depois do sim dela
   if (tgt) {
     const dm = Math.hypot(tgt.x.te, tgt.x.tn);
     ctx.strokeStyle = 'rgba(255,45,85,0.35)'; ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(mx, my); ctx.lineTo(tgt.sx, tgt.sy); ctx.stroke();
@@ -895,8 +901,8 @@ async function simStart() {
   if (S.sim) return;
   if (!simFaces) { try { simFaces = (await (await fetch('sim.json')).json()).f; } catch (_) { return toast('Não consegui baixar a simulação agora.'); } }
   const fake = !S.loc; const loc = S.loc || [-23.5613, -46.6565]; if (fake) { S.loc = loc; S.acc = 10; }
-  S.sim = { loc, fake, ppl: [], real: { until: S.until, inc: S.inc, people: S.people, likes: S.likes, matches: S.matches, par: S.par, done: S.done, chat: S.chat, places: S.places, areas: S.areas, inPlace: S.inPlace, dots: S.dots, skip: S.skipPlace } };
-  S.people = new Map(); S.likes = new Set(); S.until = new Map(); S.inc = new Map(); S.matches = new Set(); S.par = new Set(); S.done = new Set(); S.chat = new Map(); S.inPlace = null; S.skipPlace = ''; objs.clear();
+  S.sim = { loc, fake, ppl: [], real: { until: S.until, inc: S.inc, people: S.people, likes: S.likes, matches: S.matches, par: S.par, done: S.done, ap: S.ap, ask: S.ask, chat: S.chat, places: S.places, areas: S.areas, inPlace: S.inPlace, dots: S.dots, skip: S.skipPlace } };
+  S.people = new Map(); S.likes = new Set(); S.until = new Map(); S.inc = new Map(); S.matches = new Set(); S.par = new Set(); S.done = new Set(); S.ap = new Set(); S.ask = new Set(); S.chat = new Map(); S.inPlace = null; S.skipPlace = ''; objs.clear();
   simPlaces();                                                       // lugares e aglomerações em volta de onde você está
   // quem aparece: só quem combina com o que você quer conhecer (como de verdade)
   const sk = S.prof.sk.length ? S.prof.sk : ['m', 'h'];
@@ -931,7 +937,7 @@ function simPlaces() {
 }
 function simStop() {
   if (!S.sim) return; const R = S.sim.real;
-  clearTimeout(S.sim.incT); Object.assign(S, { until: R.until, inc: R.inc, people: R.people, likes: R.likes, matches: R.matches, par: R.par, done: R.done, chat: R.chat, places: R.places, areas: R.areas, inPlace: R.inPlace, dots: R.dots, skipPlace: R.skip });
+  clearTimeout(S.sim.incT); Object.assign(S, { until: R.until, inc: R.inc, people: R.people, likes: R.likes, matches: R.matches, par: R.par, done: R.done, ap: R.ap, ask: R.ask, chat: R.chat, places: R.places, areas: R.areas, inPlace: R.inPlace, dots: R.dots, skipPlace: R.skip });
   if (S.sim.at) S.loc = S.sim.gps || (S.sim.fake ? null : S.loc);
   else if (S.sim.fake && S.loc === S.sim.loc) S.loc = null;
   S.sim = null; S.festas = null; objs.clear(); S.zoom = 0; S.pan = [0, 0]; S.placesAt = 0; S.lastOn = 0;
@@ -957,7 +963,7 @@ function simStep() {
     if (!S.matches.has(q.id) && !sameIn) { if (q.pl && !q.out) continue; if (meIn && !S.out) asDot = true; }
     if (q.dot || !open() || asDot) { list.push({ id: q.id, e, n, ph: 0, pl, go: q.go ? 1 : undefined }); dots++; continue; }
     const o = { id: q.id, e, n, ph: 1, w: q.w, nick: S.matches.has(q.id) ? q.nick : undefined, a: q.a, th: q.th, th2: q.th2, tp: q.tp, sk: q.sk, mb: q.mb, pl };
-    if (S.matches.has(q.id)) { o.m = 1; o.rc = q.rc; }
+    if (S.matches.has(q.id) && S.ap.has(q.id)) { o.m = 1; o.rc = q.rc; }
     list.push(o); people.set(q.id, o);
   }
   S.people = people; S.dots = dots; mapUpdate(list);
@@ -965,8 +971,25 @@ function simStep() {
 }
 function simMatch(id) {
   if (!S.sim) return; S.likes.add(id); S.matches.add(id); S.inc.delete(id); S.until.delete(id); dropPending(id); S.chat.set(id, []);
-  simStep(); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(id); render();
+  simAp(id); simStep(); vibrate([80, 60, 160]); if (S.tab !== 'esq') S.unread++; showMatch(id); render();
   setTimeout(() => simReply(id), 3500);                              // ela começa o quebra-gelo
+}
+/** Simulação da aproximação: quem é mulher no encontro precisa aceitar. Ela (simulada) aceita sozinha depois de uns segundos. */
+const simNeedMe = () => S.prof.who === 'm' || (S.prof.who === 'c' && S.prof.g === 'm');
+const simNeedHer = (q) => q.w === 'm' || !!(q.mb && q.mb.some((m) => m.g === 'm'));
+function simAp(id) {
+  const q = S.sim && S.sim.ppl.find((x) => x.id === id); if (!q) return;
+  q.apMe = !simNeedMe(); q.apHer = !simNeedHer(q);
+  if (simNeedMe()) S.ask.add(id);
+  if (!q.apHer) setTimeout(() => { if (S.sim && S.matches.has(id)) { q.apHer = true; simApCheck(id, true); } }, 7000);
+  simApCheck(id);
+}
+function simApOk(id) { const q = S.sim && S.sim.ppl.find((x) => x.id === id); if (q) { q.apMe = true; simApCheck(id, true); } }
+function simApCheck(id, say) {
+  const q = S.sim && S.sim.ppl.find((x) => x.id === id); if (!q || !S.matches.has(id) || S.ap.has(id)) return;
+  if (!(q.apMe && q.apHer)) { if (say && q.apHer) toast('📍 ' + q.nick + ' aceitou se aproximar. Falta o seu sim.'); return; }
+  S.ap.add(id); S.ask.delete(id); if ((S.chat.get(id) || []).filter((x) => !x.me).length >= 4) q.toMe = true; if (say) { vibrate([80, 60, 160]); toast('📍 Aproximação ligada: a linha no mapa apareceu.'); }
+  if (S.sheetMatch && S.sheetFor === id) drawMatch(); render();
 }
 /** A pessoa da simulação responde no chat, um passo por vez; no 4º passo vem até você. */
 function simReply(id) {
@@ -975,7 +998,7 @@ function simReply(id) {
   if (hers >= 5 || hers > mine) return;
   addMsg(id, 0, SIMMSG(q)[hers]); vibrate(80);
   if (!(S.sheetMatch && S.sheetFor === id)) toast('💬 ' + q.nick + ': ' + SIMMSG(q)[hers]);
-  if (hers === 3) q.toMe = true;
+  if (hers === 3 && S.ap.has(id)) q.toMe = true;        // ela só vem até você depois da aproximação ligada
 }
 /** Simulação: você anda até perto do lugar (o GPS de verdade fica guardado e volta ao sair da simulação). */
 function simWalk(p) {
@@ -1300,7 +1323,7 @@ function sugFor(step, p) {
   return [ice,
     ['Estou perto do balcão 🍹', 'Estou na pista 💃', 'Estou perto da entrada 🚪', 'Estou numa mesa 🪑'],
     [S.tonight.rc ? 'Estou de ' + S.tonight.rc : '', 'Vou mostrar nossa cor na tela 📱'].filter(Boolean),
-    [{ t: 'Tô indo até você 🚶', a: 'going' }, { t: 'Vem você, estou aqui 📍', a: 'come' }, 'Te encontro em 5 min ⏱️'],
+    S.ap.has(S.sheetFor) ? [{ t: 'Tô indo até você 🚶', a: 'going' }, { t: 'Vem você, estou aqui 📍', a: 'come' }, 'Te encontro em 5 min ⏱️'] : ['Me conta onde você está 💬', 'Te encontro em 5 min ⏱️'],
     ['Cheguei! 👋', 'Te vi 😊', 'Tô te procurando 👀'],
   ][step] || [];
 }
@@ -1313,12 +1336,15 @@ function drawMatch() {
   <div class="color" style="background:${col};color:${col}"></div>
   <button class="chip" id="full">⛶ Cor em tela cheia</button>
   <div class="mini">A cor de vocês: os dois veem a mesma. Em tela cheia, levante o celular para se acharem.</div></div>
+  ${apHtml(id, p, done)}
   <div class="tip" id="where">${whereTxt(p)}</div>
   <div class="chat"><div class="mini" id="stepT" style="margin:0"></div><div class="steps" id="steps"></div><div class="log" id="log"></div><div id="sayBox"></div></div>
-  ${done ? '' : '<button class="btn" id="toMap">📍 Ver no mapa</button><div class="row"><button class="btn fr" id="met">🎉 Nos encontramos</button><button class="btn ghost" id="bye">Desisti</button></div>'}
+  ${done ? '' : (S.ap.has(id) ? '<button class="btn" id="toMap">📍 Ver no mapa</button>' : '') + '<div class="row"><button class="btn fr" id="met">🎉 Nos encontramos</button><button class="btn ghost" id="bye">Desisti</button></div>'}
   <button class="btn ghost" id="close">Fechar</button>`;
   drawChat();
   const act = async (a, msg) => { if (S.sim) { simAct(id, a); if (msg) toast(msg); return true; } const r = await api('POST', `/v1/radar/act?to=${id}&a=${a}`); if (r && r.status === 204) { if (msg) toast(msg); return true; } toast('Esse esquema já terminou.'); return false; };
+  const AOK = $('#apOk'); if (AOK) AOK.onclick = async () => { AOK.disabled = true; if (await act('ok', 'Pronto: a linha no mapa liga quando os dois lados aceitarem.')) { S.ask.delete(id); if (S.sim) simApOk(id); else { await loadMine(); } drawMatch(); render(); } else AOK.disabled = false; };
+  const ANO = $('#apNo'); if (ANO) ANO.onclick = () => { toast('Sem pressa. Quando quiser, aceite por aqui. Vocês seguem no chat.'); };
   $('#full').onclick = () => fullColor(id);
   const TM = $('#toMap'); if (TM) TM.onclick = () => { S.mode = 'map'; store.set('mode', 'map'); S.tab = 'here'; S.follow = true; selTab(); closeSheet(); };
   const ME = $('#met'); if (ME) ME.onclick = async () => { if (!confirm('Vocês se encontraram? Isso conclui o encontro: você volta ao radar invisível e pode marcar outro interesse.')) return; if (await act('met')) afterMet(id); };
@@ -1361,7 +1387,13 @@ function fullColor(id) {
   try { d.requestFullscreen && d.requestFullscreen().catch(() => {}); } catch (_) {}
   d.onclick = () => { try { if (document.fullscreenElement) document.exitFullscreen(); } catch (_) {} if (wl) wl.release().catch(() => {}); d.remove(); };
 }
-const whereTxt = (p) => (p ? `📍 <b>Onde:</b> a ~${dist(p)} m${p.rc ? ' · ' + esc(p.rc) : ''}. No mapa, vocês dois ficam em vermelho, ligados por uma linha.` : '📍 Fora do alcance do radar por agora.');
+const whereTxt = (p) => (!p ? '📍 Fora do alcance do radar por agora.' : !S.ap.has(p.id) ? '📍 <b>Onde:</b> o ponto exato e a linha no mapa só ligam depois que ela aceitar a aproximação.' : `📍 <b>Onde:</b> a ~${dist(p)} m${p.rc ? ' · ' + esc(p.rc) : ''}. No mapa, vocês dois ficam em vermelho, ligados por uma linha.`);
+/** Aproximação: ela libera o ponto exato e a linha. Quem precisa decidir vê o botão; o outro lado espera. */
+function apHtml(id, p, done) {
+  if (done || S.ap.has(id)) return '';
+  if (S.ask.has(id)) return `<div class="tip" id="apBox"><b>📍 Aproximação</b><br>Só você libera. Enquanto não aceitar, ${p ? esc(nameOf(p)) : 'a pessoa'} não vê seu ponto exato nem a linha no mapa, e ninguém pode dizer "estou indo". Vocês seguem conversando.<div class="row" style="margin-top:8px"><button class="btn fr" id="apOk">Aceito me aproximar</button><button class="btn ghost" id="apNo">Agora não</button></div></div>`;
+  return `<div class="tip" id="apBox"><b>📍 Aproximação</b><br>Aguardando ${p ? esc(nameOf(p)) : 'a pessoa'} aceitar a aproximação. Até lá vocês só conversam: o ponto exato e a linha no mapa ficam desligados.</div>`;
+}
 function refreshSheet() { const cd = $('#cd'); if (cd && +cd.dataset.u) { if (+cd.dataset.u <= Date.now()) { purge(); closeSheet(); return; } cd.textContent = left(+cd.dataset.u); } if (S.sheetFor && S.sheetMatch) { const d = $('#where'); if (d) d.innerHTML = whereTxt(S.people.get(S.sheetFor)); } }
 function closeSheet() { $('#sheet').classList.remove('open'); S.sheetFor = null; S.sheetMatch = false; render(); }
 
