@@ -29,6 +29,9 @@
  *   POST /v1/radar/act?p&t&to&a=ok|going|come|here|bye|met   recado entre quem deu esquema (ok: ela aceita se aproximar,
  *        e só então liga o ponto exato e a linha; going|come|here antes disso respondem 409; met: encontro concluído)
  *   POST /v1/radar/pics?p&t       corpo JSON {b:[jpeg, jpeg]}: até 2 fotos de corpo inteiro da noite (só memória, 12 h)
+ *   Grupos de amigas (sem conta, sem foto; só apelidos): GET /v1/grupo/mine · GET /v1/grupo/peek?k · POST /v1/grupo/new
+ *        (n, pn, x, y, r, at, w, ap=approve|open, inv=owner|members, nick) · join?k&nick · decide?g&to&ok · kick?g&to · leave?g
+ *        · set?g&ap&inv&closed=1|0 · rotate?g · end?g. Ver grupos.js.
  *   GET  /v1/radar/pics?p&t&to    as fotos de corpo inteiro de quem eu posso ver no radar (ou com quem deu esquema)
  *   POST /v1/radar/say?p&t&to&x   chat do encontro: 5 mensagens de cada lado, até 140 caracteres
  *        Um interesse por vez: like responde 423 {busy:'int'|'esq', id} se já há um esperando ou um encontro em andamento
@@ -48,6 +51,7 @@ const path = require('path');
 const { createPlaces } = require('./places.js');
 const { createRadar } = require('./radar.js');
 const { createEsquema } = require('./esquema.js');
+const { createGrupos } = require('./grupos.js');
 const { panels: makePanels } = require('./panels.js');
 const { createAccounts } = require('./accounts.js');
 const { dono: makeDono } = require('./dono.js');
@@ -63,7 +67,8 @@ const esquema = createEsquema({
   groups: { entityId: (p) => radar.entityId(p), members: (e) => radar.members(e) },
   needs: (e) => radar.hasWoman(e),                             // a aproximação só liga depois do sim dela
 });
-const radar = createRadar({ rel: esquema, goingOf: (p) => places.going(p) });
+const grupos = createGrupos({ notify: (to, o) => push(to, Buffer.from(JSON.stringify(o)).toString('base64')) });
+const radar = createRadar({ rel: esquema, grupos, goingOf: (p) => places.going(p) });
 const PWA_DIR = process.env.PWA_DIR || path.join(__dirname, 'pwa');
 const STATIC = { 'index.html': 'text/html; charset=utf-8', 'demo.html': 'text/html; charset=utf-8', 'sim.json': 'application/json', 'face.js': 'text/javascript; charset=utf-8', 'facefinder.bin': 'application/octet-stream', 'manifest.webmanifest': 'application/manifest+json', 'sw.js': 'text/javascript; charset=utf-8', 'icon-192.png': 'image/png', 'icon-512.png': 'image/png', 'logo.png': 'image/png' };
 const PLACE_ID = /^[0-9a-f]{12}$/;
@@ -284,11 +289,33 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'GET' && u.pathname.startsWith('/v1/tile/')) return tile(req, res, u);
 
-  if (u.pathname.startsWith('/v1/radar/')) {
+  if (u.pathname.startsWith('/v1/radar/') || u.pathname.startsWith('/v1/grupo/')) {
     const p = u.searchParams.get('p'); const h = tokenOk(p, u.searchParams.get('t'));
     if (!h) return bad(res, 400, 'parametros');
     if (!bind(p, h)) return bad(res, 403, 'apelido em uso');
     if (limited(p)) return bad(res, 429, 'devagar');
+    if (u.pathname.startsWith('/v1/grupo/')) {                                // grupos de amigas (sem conta, sem foto)
+      const sp = u.searchParams; const g = sp.get('g') || ''; const to = sp.get('to') || ''; const k = sp.get('k') || '';
+      const gOk = /^[0-9a-f]{12}$/.test(g), kOk = /^[0-9a-f]{24}$/.test(k), toOk = PSEUDO.test(to);
+      const R = (code) => (code === 204 ? (res.writeHead(204), res.end()) : bad(res, code, 'nao'));
+      const a = u.pathname.slice('/v1/grupo/'.length);
+      if (req.method === 'GET' && a === 'mine') return json(res, 200, grupos.mine(p));
+      if (req.method === 'GET' && a === 'peek') { const o = kOk && grupos.peek(k); return o ? json(res, 200, o) : bad(res, 404, 'nao'); }
+      if (req.method !== 'POST') return bad(res, 404, 'nao');
+      if (a === 'new') {
+        const r = grupos.create(p, { n: sp.get('n'), pn: sp.get('pn'), lat: parseFloat(sp.get('x')), lng: parseFloat(sp.get('y')), r: sp.get('r'), at: sp.get('at'), w: sp.get('w'), ap: sp.get('ap'), inv: sp.get('inv'), nick: sp.get('nick') });
+        return r.code === 200 ? json(res, 200, { id: r.id, k: r.k }) : bad(res, r.code, r.why || 'nao');
+      }
+      if (a === 'join') { if (!kOk) return bad(res, 404, 'nao'); const r = grupos.join(p, sp.get('nick'), k); return r.code === 200 ? json(res, 200, { st: r.st, id: r.id }) : bad(res, r.code, 'nao'); }
+      if (!gOk) return bad(res, 400, 'parametros');
+      if (a === 'decide') return toOk ? R(grupos.decide(p, g, to, sp.get('ok') === '1')) : bad(res, 400, 'parametros');
+      if (a === 'kick') return toOk ? R(grupos.kick(p, g, to)) : bad(res, 400, 'parametros');
+      if (a === 'leave') return R(grupos.leave(p, g));
+      if (a === 'end') return R(grupos.end(p, g));
+      if (a === 'set') { const c = sp.get('closed'); return R(grupos.set(p, g, { ap: sp.get('ap'), inv: sp.get('inv'), closed: c === '1' ? true : c === '0' ? false : undefined })); }
+      if (a === 'rotate') { const r = grupos.rotate(p, g); return r.code === 200 ? json(res, 200, { k: r.k }) : bad(res, r.code, 'nao'); }
+      return bad(res, 404, 'nao');
+    }
     if (req.method === 'GET' && u.pathname === '/v1/radar/near') {
       const l = radar.near(p, parseFloat(u.searchParams.get('x')), parseFloat(u.searchParams.get('y')));
       return l ? json(res, 200, l) : bad(res, 400, 'parametros');
@@ -417,7 +444,7 @@ setInterval(() => {                                // bate-coração e limpeza
   for (const [p, o] of owners) if (now - o.at > OWNER_TTL_MS) owners.delete(p);
   for (const [p, r] of rate) if (now - r.t > RATE_WINDOW_MS) rate.delete(p);
   for (const [k, r] of ipRate) if (now - r.t > 60_000) ipRate.delete(k);
-  places.tick(); acct.tick(); radar.tick(); esquema.tick();
+  places.tick(); acct.tick(); radar.tick(); esquema.tick(); grupos.tick();
 }, 20_000).unref();
 
 panels = makePanels({ places, acct, json, bad, ipLimited });
@@ -427,4 +454,4 @@ if (require.main === module) {
   server.listen(PORT, HOST, () => console.log(`relay ouvindo em ${HOST}:${PORT}`));
 }
 process.on('SIGTERM', () => { places.save(); acct.save(); process.exit(0); });
-module.exports = { server, stats, places, radar, topics, esquema, acct };
+module.exports = { server, stats, places, radar, topics, esquema, grupos, acct };

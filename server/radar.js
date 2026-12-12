@@ -64,6 +64,7 @@ function createRadar(opts = {}) {
   const now = opts.now || (() => Date.now());
   const rel = opts.rel || { matched: () => false, blocked: () => false };
   const near2 = (a, b) => !!(rel.approached && rel.approached(a, b));   // aproximação ligada: ela aceitou
+  const grupos = opts.grupos || null;                                     // grupos de amigas: quem chegou ao ponto aparece colorido, só para o grupo
   const goingOf = opts.goingOf || (() => null);                          // apelido -> lugar para onde disse que vai (ou null)
   const hid = (a, b) => !!(rel.hidden && rel.hidden(a, b));             // recusou, ocultou ou o prazo venceu
   const ppl = new Map();       // apelido -> { lat, lng, at, nick, thumb, fn, fe, seed }
@@ -172,6 +173,32 @@ function createRadar(opts = {}) {
     return out;
   }
 
+  /**
+   * Camada dos grupos: quem do MEU grupo já chegou ao ponto de encontro aparece com a cor do grupo e o apelido, só para
+   * os outros membros. Nunca foto. Vale o bloqueio. Antes de chegar, a pessoa aparece como qualquer outra.
+   */
+  function groupLayer(p, lat, lng, t, out) {
+    if (!grupos) return out;
+    for (const g of grupos.of(p)) {
+      if (t < g.from || t > g.to) continue;
+      for (const [q, nick] of g.members) {
+        if (q === p) continue;
+        const e = ppl.get(q); if (!fresh(e, t) || rel.blocked(p, q)) continue;
+        if (meters(e.lat, e.lng, g.lat, g.lng) > g.r) continue;            // ainda não chegou ao ponto
+        if (meters(lat, lng, e.lat, e.lng) > 2 * VIEW_M) continue;
+        const eid = entityId(q) || q;
+        let o = out.find((x) => x.id === eid);
+        if (!o) {
+          const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
+          o = { id: eid, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 }; out.push(o);
+        }
+        if (o.ph && !o.m) { for (const f of ['th', 'th2', 'w', 'tp', 'sk', 'a', 'mb', 'cr', 'nick', 'rc']) delete o[f]; o.ph = 0; }   // amiga do grupo: sem foto nem perfil de paquera
+        o.gr = g.id; o.gc = g.color; o.gn = nick;
+      }
+    }
+    return out;
+  }
+
   function nearSg(p, lat, lng, t) {
     const me = ppl.get(p);
     const all = entities(t); const V = entityOf(p, t, all); if (!V) return dots(p, lat, lng, t, new Set(), []);
@@ -213,7 +240,7 @@ function createRadar(opts = {}) {
   function near(p, lat, lng) {
     if (!okLat(lat) || !okLng(lng)) return null;
     const t = now(); const me = ppl.get(p); const out = [];
-    if (fresh(me, t) && me.sg) return nearSg(p, lat, lng, t);
+    if (fresh(me, t) && me.sg) return groupLayer(p, lat, lng, t, nearSg(p, lat, lng, t));
     for (const [q, e] of ppl) {
       if (t - e.at > TTL_MS) { ppl.delete(q); continue; }
       if (q === p) continue;

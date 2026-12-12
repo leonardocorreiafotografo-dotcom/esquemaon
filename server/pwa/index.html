@@ -29,6 +29,7 @@
   .chips{display:flex;flex-wrap:wrap;gap:8px}
   .chip{border:1px solid var(--line);background:transparent;color:var(--tx);border-radius:999px;padding:9px 14px;font-size:14px;cursor:pointer}
   .chip.sel{background:var(--on);border-color:var(--on);color:var(--bg);font-weight:600}
+  #sheetIn input:not([type=checkbox]),#sheetIn select{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:12px;padding:12px;font-size:16px;color-scheme:dark}
   input[type=text],input[type=number]{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--tx);border-radius:12px;padding:12px;font-size:16px}
   label.l{display:block;color:var(--t2);font-size:13px;margin:12px 0 6px}
   .check{display:flex;gap:10px;align-items:flex-start;margin-top:12px;color:var(--tx);font-size:14px} .check input{margin-top:3px;width:18px;height:18px;accent-color:var(--on)}
@@ -146,6 +147,7 @@
   <nav id="nav" class="hide">
     <button data-t="here" class="sel"><span>📍</span>Aqui</button>
     <button data-t="esq" id="tabEsq"><span>💜</span>Interesses<em id="badge" class="hide"></em></button>
+    <button data-t="grp" id="tabGrp"><span>👯</span>Grupos</button>
     <button data-t="me"><span>🙂</span>Eu</button>
   </nav>
 </div>
@@ -217,6 +219,99 @@ async function shareInvite() {
   const url = inviteLink(); const text = 'Vamos aparecer como casal no EsquemaOn? Abre este link no seu celular e tira sua foto: ' + url;
   try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn · casal', text, url }); return; } } catch (_) { return; }
   location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+}
+
+// ---------------------------------------------------------------- grupos de amigas (sem conta, sem foto: só apelidos)
+// O criador escolhe como se entra (aprovando ou livre), quem convida e pode fechar, trocar o link e remover gente.
+// Quem do grupo chega ao ponto de encontro aparece no radar com a cor do grupo, só para os outros membros.
+S.grp = []; S.gnear = []; S.gk = (location.hash.match(/grupo=([0-9a-f]{24})/) || [])[1] || store.get('gk', '');
+if (location.hash.includes('grupo=')) history.replaceState(null, '', location.pathname);
+if (S.gk) store.set('gk', S.gk);
+const fmtWhen = (at) => new Date(at).toLocaleString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const gLink = (k) => location.origin + location.pathname + '#grupo=' + k;
+async function shareGroup(g) {
+  if (!g.k) return; const url = gLink(g.k);
+  const text = 'Bora juntas? Entra no grupo "' + g.n + '" no EsquemaOn (' + fmtWhen(g.at) + (g.pn ? ' · ' + g.pn : '') + '). Aqui ninguém vê sua foto: ' + url;
+  try { if (navigator.share) { await navigator.share({ title: 'EsquemaOn · ' + g.n, text, url }); return; } } catch (_) { return; }
+  location.href = 'https://wa.me/?text=' + encodeURIComponent(text);
+}
+async function loadGroups() {
+  if (S.sim) return; const r = await api('GET', '/v1/grupo/mine'); if (!r || !r.ok) return;
+  const l = await r.json(); const j = JSON.stringify(l); if (j === S.gj) return; S.gj = j; S.grp = l;
+  if (S.tab === 'grp' && S.step === 'app' && !$('#sheet').classList.contains('open')) render();
+}
+async function gcall(path, msg) { const r = await api('POST', '/v1/grupo/' + path); if (r && (r.status === 204 || r.ok)) { if (msg) toast(msg); await loadGroups(); S.gj = ''; await loadGroups(); render(); return r; } toast(r && r.status === 403 ? 'Só o criador faz isso.' : r && r.status === 429 ? 'Limite atingido.' : 'Não foi agora. Tente de novo.'); return null; }
+function drawGroups(v) {
+  const h = S.grp.map((g) => {
+    if (g.st === 'pending') return `<div class="card"><b>${esc(g.n)}</b><div class="mini">${esc(fmtWhen(g.at))}${g.pn ? ' · ' + esc(g.pn) : ''}</div><div class="tip">⏳ Aguardando o criador aprovar sua entrada.</div></div>`;
+    const own = g.own;
+    const mem = g.mem.map((m) => `<div class="row" style="align-items:center;justify-content:space-between;margin:4px 0"><span>${esc(m.nick)}${m.own ? ' 👑' : ''}</span>${own && !m.own ? `<button class="chip" data-gkick="${g.id}|${m.id}">Remover</button>` : ''}</div>`).join('');
+    const pend = own && g.pend && g.pend.length ? `<div class="tip"><b>Querem entrar (${g.pend.length})</b>${g.pend.map((m) => `<div class="row" style="align-items:center;justify-content:space-between;margin:6px 0"><span>${esc(m.nick)}</span><span><button class="chip sel" data-gdec="${g.id}|${m.id}|1">Aceitar</button> <button class="chip" data-gdec="${g.id}|${m.id}|0">Recusar</button></span></div>`).join('')}</div>` : '';
+    const rules = own ? `<div class="mini" style="margin-top:8px">Regras (você pode mudar quando quiser)</div><div class="chips">
+      <button class="chip ${g.ap === 'approve' ? 'sel' : ''}" data-gset="${g.id}|ap|approve">Entrada com minha aprovação</button><button class="chip ${g.ap === 'open' ? 'sel' : ''}" data-gset="${g.id}|ap|open">Entrada livre</button></div><div class="chips">
+      <button class="chip ${g.inv === 'owner' ? 'sel' : ''}" data-gset="${g.id}|inv|owner">Só eu convido</button><button class="chip ${g.inv === 'members' ? 'sel' : ''}" data-gset="${g.id}|inv|members">Todas podem convidar</button></div><div class="chips">
+      <button class="chip ${g.closed ? 'sel' : ''}" data-gset="${g.id}|closed|${g.closed ? 0 : 1}">${g.closed ? '🔒 Fechado (reabrir)' : '🔓 Aberto (fechar)'}</button></div>` : `<div class="mini">${g.ap === 'open' ? 'Entrada livre' : 'Entrada com aprovação do criador'} · ${g.inv === 'members' ? 'qualquer membro convida' : 'só o criador convida'}${g.closed ? ' · fechado' : ''}</div>`;
+    return `<div class="card"><div style="display:flex;gap:10px;align-items:center"><i style="width:14px;height:14px;border-radius:50%;background:${esc(g.color)};flex:none"></i><b style="font-size:17px">${esc(g.n)}</b></div>
+      <div class="mini">📅 ${esc(fmtWhen(g.at))} (± ${g.w} min)${g.pn ? ' · 📍 ' + esc(g.pn) : ''}</div>
+      <div class="tip">Quem chegar ao local aparece no radar com a cor do grupo, só para vocês. Sem fotos: só os nomes.</div>
+      ${pend}<div style="margin-top:8px"><b>Quem está (${g.mem.length})</b>${mem}</div>${rules}
+      <div class="row">${g.k ? `<button class="btn" data-gshare="${g.id}">Enviar convite no WhatsApp</button>` : ''}</div>
+      <div class="row">${own ? `<button class="btn ghost" data-grot="${g.id}">Trocar link</button><button class="btn ghost" data-gend="${g.id}">Encerrar</button>` : `<button class="btn ghost" data-gleave="${g.id}">Sair do grupo</button>`}</div></div>`;
+  }).join('');
+  v.innerHTML = `<h2>Grupos</h2><p class="sub">Amigas que vão juntas. Quem não é do grupo não vê ninguém, nem a cor.</p><button class="btn" id="gNew">＋ Criar grupo</button>` + (h || '<p class="mini center" style="margin-top:16px">Nenhum grupo ainda. Crie um e mande o link no WhatsApp.</p>');
+  const by = (id) => S.grp.find((g) => g.id === id);
+  $('#gNew').onclick = openGroupForm;
+  v.querySelectorAll('[data-gshare]').forEach((b) => b.onclick = () => shareGroup(by(b.dataset.gshare)));
+  v.querySelectorAll('[data-gset]').forEach((b) => b.onclick = () => { const [id, k, val] = b.dataset.gset.split('|'); gcall(`set?g=${id}&${k}=${val}`); });
+  v.querySelectorAll('[data-gdec]').forEach((b) => b.onclick = () => { const [id, to, ok] = b.dataset.gdec.split('|'); gcall(`decide?g=${id}&to=${to}&ok=${ok}`, ok === '1' ? 'Entrou no grupo.' : 'Recusado.'); });
+  v.querySelectorAll('[data-gkick]').forEach((b) => b.onclick = () => { if (!confirm('Remover do grupo? A pessoa não volta pelo link.')) return; const [id, to] = b.dataset.gkick.split('|'); gcall(`kick?g=${id}&to=${to}`, 'Removida.'); });
+  v.querySelectorAll('[data-gleave]').forEach((b) => b.onclick = () => { if (confirm('Sair do grupo?')) gcall('leave?g=' + b.dataset.gleave, 'Você saiu do grupo.'); });
+  v.querySelectorAll('[data-gend]').forEach((b) => b.onclick = () => { if (confirm('Encerrar o grupo para todos?')) gcall('end?g=' + b.dataset.gend, 'Grupo encerrado.'); });
+  v.querySelectorAll('[data-grot]').forEach((b) => b.onclick = () => { if (confirm('Trocar o link? O antigo deixa de funcionar.')) gcall('rotate?g=' + b.dataset.grot, 'Link novo gerado. Reenvie o convite.'); });
+}
+function openGroupForm() {
+  const pl = S.places.filter((p) => p.lat != null); const d = new Date(Date.now() + 2 * 3600000); d.setMinutes(0, 0, 0);
+  const iso = new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const box = $('#sheetIn'); box.className = 'in';
+  box.innerHTML = `<h2>Criar grupo</h2><label class="l">Nome do grupo</label><input id="gn" maxlength="40" placeholder="Ex.: Amigas da Vila" autocomplete="off">
+    <label class="l">Ponto de encontro</label><select id="gp">${S.loc ? '<option value="here">Onde estou agora</option>' : pl.length ? '' : '<option value="">Ligue a localização para escolher o ponto</option>'}${pl.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select>
+    <label class="l">Dia e horário (aproximado)</label><input id="gt" type="datetime-local" value="${iso}">
+    <label class="l">Tolerância</label><select id="gw"><option value="30">± 30 min</option><option value="60" selected>± 1 hora</option><option value="120">± 2 horas</option></select>
+    <label class="l">Entrada</label><div class="chips"><button class="chip sel" data-ga="approve">Com minha aprovação</button><button class="chip" data-ga="open">Livre</button></div>
+    <label class="l">Quem convida</label><div class="chips"><button class="chip sel" data-gi="owner">Só eu</button><button class="chip" data-gi="members">Todas</button></div>
+    <div class="mini">Sem fotos no grupo: só os nomes. Você pode mudar tudo isso depois.</div>
+    <button class="btn" id="gGo">Criar e convidar</button><button class="btn ghost" id="close">Cancelar</button>`;
+  let ap = 'approve', inv = 'owner';
+  box.querySelectorAll('[data-ga]').forEach((b) => b.onclick = () => { ap = b.dataset.ga; box.querySelectorAll('[data-ga]').forEach((x) => x.classList.toggle('sel', x === b)); });
+  box.querySelectorAll('[data-gi]').forEach((b) => b.onclick = () => { inv = b.dataset.gi; box.querySelectorAll('[data-gi]').forEach((x) => x.classList.toggle('sel', x === b)); });
+  $('#sheet').classList.add('open'); $('#close').onclick = () => $('#sheet').classList.remove('open');
+  $('#gGo').onclick = async () => {
+    const n = $('#gn').value.trim(); const sel = $('#gp').value; const at = new Date($('#gt').value).getTime();
+    if (n.length < 2) return toast('Dê um nome ao grupo.'); if (!(at > 0)) return toast('Escolha dia e horário.');
+    const p = sel === 'here' ? { name: 'Local combinado', lat: S.loc[0], lng: S.loc[1] } : S.places.find((x) => x.id === sel); if (!p) return toast('Escolha o ponto de encontro.');
+    const r = await api('POST', `/v1/grupo/new?n=${encodeURIComponent(n)}&pn=${encodeURIComponent(p.name || '')}&x=${p.lat}&y=${p.lng}&r=${Math.round(Math.max(40, (p.r || 10) + 30))}&at=${at}&w=${$('#gw').value}&ap=${ap}&inv=${inv}&nick=${encodeURIComponent(S.prof.nick)}`);
+    if (!r || !r.ok) return toast(r && r.status === 429 ? 'Você já tem 3 grupos.' : r && r.status === 400 ? 'Nome ou dados inválidos (sem palavrões ou contatos).' : 'Não foi agora. Tente de novo.');
+    const made = await r.json(); $('#sheet').classList.remove('open'); S.gj = ''; await loadGroups(); render(); toast('Grupo criado. Mande o convite.');
+    const g = S.grp.find((x) => x.id === made.id); if (g) shareGroup(g);
+  };
+}
+/** Abriu um convite (#grupo=...): mostra o grupo (nome, lugar, horário; nunca gente) e deixa entrar. */
+async function checkGroupInvite() {
+  const k = S.gk; if (!k || S.step !== 'app') return;
+  const r = await api('GET', '/v1/grupo/peek?k=' + k); store.set('gk', ''); S.gk = '';
+  if (!r || !r.ok) { toast('Convite inválido ou expirado.'); return; }
+  const g = await r.json(); const box = $('#sheetIn'); box.className = 'in';
+  box.innerHTML = `<h2>Convite de grupo</h2><div class="card"><b style="font-size:18px">${esc(g.n)}</b><div class="mini">📅 ${esc(fmtWhen(g.at))} (± ${g.w} min)${g.pn ? ' · 📍 ' + esc(g.pn) : ''}</div></div>
+    <div class="tip">Você entra como <b>${esc(S.prof.nick)}</b>. Neste grupo não existe foto: só os nomes. ${g.ap === 'approve' ? 'O criador precisa aprovar sua entrada.' : ''}</div>
+    ${g.closed ? '<div class="warn">Este grupo está fechado para novas entradas.</div>' : '<button class="btn" id="gJoin">' + (g.ap === 'approve' ? 'Pedir para entrar' : 'Entrar no grupo') + '</button>'}<button class="btn ghost" id="close">Agora não</button>`;
+  $('#sheet').classList.add('open'); $('#close').onclick = () => $('#sheet').classList.remove('open');
+  const j = $('#gJoin'); if (j) j.onclick = async () => {
+    const x = await api('POST', `/v1/grupo/join?k=${k}&nick=${encodeURIComponent(S.prof.nick)}`);
+    $('#sheet').classList.remove('open');
+    if (!x || !x.ok) { toast(x && x.status === 403 ? 'Você não pode entrar neste grupo.' : x && x.status === 423 ? 'O grupo está fechado.' : 'Não deu para entrar.'); return; }
+    const o = await x.json(); toast(o.st === 'in' ? 'Você entrou no grupo 👯' : 'Pedido enviado. Aguarde o criador aprovar.');
+    S.tab = 'grp'; selTab(); S.gj = ''; await loadGroups(); render();
+  };
 }
 
 // ---------------------------------------------------------------- rede
@@ -412,7 +507,8 @@ async function tick() {
     const r = await api('GET', `/v1/radar/near?x=${S.loc[0]}&y=${S.loc[1]}`);
     if (r && r.ok) {
       const list = await r.json(); const m = new Map(); let dots = 0;
-      for (const o of list) { if (o.ph && o.th && o.w) m.set(o.id, o); else dots++; }
+      for (const o of list) { if (o.ph && o.th && o.w) m.set(o.id, o); else if (!o.gr) dots++; }
+      S.gnear = list.filter((o) => o.gr);
       S.people = m; S.dots = dots; mapUpdate(list);
     }
   } finally {
@@ -430,6 +526,10 @@ function listen() {
   es.onmessage = async (ev) => {
     let o; try { o = JSON.parse(decodeURIComponent(escape(atob(ev.data)))); } catch (_) { return; }
     if (!o || typeof o.k !== 'string' || !/^[0-9a-f]{8}$/.test(o.id || '')) return;
+    if (o.k === 'gpend' || o.k === 'gjoin' || o.k === 'gin' || o.k === 'gout') {
+      const m = { gpend: 'Alguém pediu para entrar no seu grupo. Veja na aba Grupos.', gjoin: 'Mais uma pessoa entrou no seu grupo.', gin: 'Você entrou no grupo 👯', gout: 'Você não está mais em um grupo.' }[o.k];
+      vibrate(80); toast(m); S.gj = ''; loadGroups(); return;
+    }
     if (S.sim) { if (o.k === 'esq' || o.k === 'int') { vibrate([80, 60, 160]); toast(o.k === 'esq' ? 'Deu esquema DE VERDADE! Saia da simulação para ver.' : 'Alguém quer te conhecer DE VERDADE! Saia da simulação para ver.'); } return; }
     const p = S.people.get(o.id); const nick = p ? nameOf(p) : 'Seu esquema';
     if (o.k === 'int') { S.inc.set(o.id, Date.now() + (o.s || 600) * 1000); if (S.tab !== 'esq') S.unread++; heartFly(); render(); }   // só o coração sobe do ícone de Interesses
@@ -656,7 +756,13 @@ function frame(now) {
     if (rect && x.d.pl && x.d.pl === ip.id) [e, n] = inside(e, n);
     live.push({ x, sx: X(e), sy: Y(n) });
   }
-  for (const L of live) if (!L.x.d.ph) {                                // pontos sem nome (invisíveis)
+  for (const L of live) if (L.x.d.gr) {                                 // do MEU grupo e já no ponto de encontro: cor do grupo e nome, sem foto
+    const c = /^#[0-9a-f]{6}$/i.test(L.x.d.gc || '') ? L.x.d.gc : '#B388FF'; const pu = ((t + L.x.ph1) % 1.8) / 1.8;
+    ctx.globalAlpha = L.x.a * (1 - pu) * 0.8; ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(L.sx, L.sy, 9 + pu * 14, 0, 7); ctx.stroke();
+    ctx.globalAlpha = L.x.a; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(L.sx, L.sy, 9, 0, 7); ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+    pillText(String(L.x.d.gn || ''), L.sx, L.sy - 20, c, '#0D0E12'); ctx.globalAlpha = 1;
+  }
+  for (const L of live) if (!L.x.d.ph && !L.x.d.gr) {                  // pontos sem nome (invisíveis)
     ctx.globalAlpha = L.x.a * 0.9; ctx.fillStyle = '#9CA3AF'; ctx.beginPath(); ctx.arc(L.sx, L.sy, 5.5, 0, 7); ctx.fill();
     ctx.strokeStyle = 'rgba(244,244,246,0.55)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1;
   }
@@ -1151,7 +1257,8 @@ function renderApp(v) {
         : !list.length && S.loc ? '<p class="mini center">Ninguém que combina com você por perto ainda. O mapa se atualiza sozinho. <a href="#" id="simLink" style="color:var(--on)">Ver simulação</a></p>' : '';
       if (v.innerHTML !== h) v.innerHTML = h; return;
     }
-    const dots = S.dots ? `<p class="mini center">+ ${S.dots} ponto${S.dots > 1 ? 's' : ''} sem nome por perto (gente invisível).</p>` : '';
+    const gl = S.gnear.length ? `<div class="card"><b>👯 Do seu grupo no local</b><div class="mini">${S.gnear.map((o) => esc(o.gn)).join(', ')}</div></div>` : '';
+    const dots = gl + (S.dots ? `<p class="mini center">+ ${S.dots} ponto${S.dots > 1 ? 's' : ''} sem nome por perto (gente invisível).</p>` : '');
     if (!open()) { v.innerHTML = `<div class="card center"><h2>👻 Você está invisível</h2><p class="sub">Você vê as pessoas só como pontos, e ninguém sabe quem você é.</p><button class="btn" id="goOpen">Ficar aberto(a) a conhecer</button></div>` + dots; return; }
     const empty = !list.length ? `<div class="card center"><p class="sub" style="margin:0">Ninguém aberto e que combina com você por perto agora. A lista se atualiza sozinha.</p><button class="btn ghost" id="simLink">Ver simulação</button></div>` : '';
     v.innerHTML = empty + list.sort((a, b) => (b.m || 0) - (a.m || 0) || dist(a) - dist(b)).map((p) => `<div class="person" data-p="${p.id}">${photos(p)}<div class="info"><b>${esc(nameOf(p))}</b><div class="meta">${about(p)}</div><div>${tags(p)}${S.par.has(p.id) && !S.likes.has(p.id) ? '<span class="tag fr">seu par curtiu</span>' : ''}${S.inPlace && p.pl === S.inPlace.id ? '<span class="tag same">aqui dentro</span>' : ''}</div></div><div class="heart">${S.matches.has(p.id) ? '💜' : S.likes.has(p.id) ? '⏳' : '♡'}</div>${S.matches.has(p.id) ? '' : `<button class="x" data-hide="${p.id}" aria-label="Ocultar">✕</button>`}</div>`).join('') + dots + (list.length ? '<p class="mini center">✕ oculta a pessoa para você e você para ela, em silêncio.</p>' : '');
@@ -1175,6 +1282,7 @@ function renderApp(v) {
     if (!h) h = '<p class="sub" style="margin-top:16px">Nada por aqui ainda. Quando alguém quiser te conhecer, um coração roxo sobe deste ícone.</p>';
     v.innerHTML = h;
   }
+  if (S.tab === 'grp') { drawGroups(v); return; }
   if (S.tab === 'me') {
     const pf = S.prof, tn = S.tonight; const ios = /iPhone|iPad|iPod/.test(navigator.userAgent); const inst = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
     v.innerHTML = `<h2>Eu</h2><div class="card center"><img class="bigph" style="width:110px;height:110px;border-radius:50%;border:3px solid var(--on)" src="${esc(tn.photo)}" alt=""><b>${esc(pf.nick)}</b><div class="mini">${pf.who === 'c' ? 'Casal · ' + g2(pf.g) + ', ' + esc(pf.age) + ' · fica com ' + lower(pf.rl.map((x) => REL[x])) : WHO[pf.who] + ', ' + esc(pf.age)} · ${pf.tp.map((k) => WANTS[k]).join(', ') || '—'}</div><div class="mini">${pf.who === 'c' ? 'O casal sai com: ' + lower(pf.sk.map((k) => C_SEEK[k])) : 'Quero conhecer: ' + pf.sk.map((k) => WHO_SEEK[k]).join(', ')}</div></div>
@@ -1460,7 +1568,7 @@ $('#sheet').onclick = (e) => { if (e.target.id === 'sheet') closeSheet(); };
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); S.installEvt = e; });
 
 let started = false;
-async function go() { if (started) return; started = true; setTimeout(sendPics, 1500); S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); }
+async function go() { if (started) return; started = true; setTimeout(sendPics, 1500); S.ck = await coupleKey(S.prof.who === 'c' ? S.prof.cs : ''); startGps(); listen(); await loadMine(); tick(); loadGroups().then(checkGroupInvite); setInterval(loadGroups, 20000); }
 render();
 if (S.step === 'app') go();
 if (S.step === 'photo') setTimeout(() => { if ($('#openCam')) openCam(); }, 300);

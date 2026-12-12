@@ -35,6 +35,21 @@ recados "estou indo", "vem você" e "cheguei" são recusados. "Agora não" é s�
 sem prazo. Se as duas partes têm mulher (ou o casal tem), as duas precisam aceitar. Num encontro sem mulher, a
 aproximação já nasce ligada. Só vale na versão por link (PWA e servidor); o app Android ainda não tem a linha.
 
+## Grupos de amigas (aba Grupos, sem conta e sem foto)
+
+Amigas (ou amigos) que vão juntas a um ponto de encontro, com dia e horário aproximados. Não precisa de conta: o link de
+convite do WhatsApp (`#grupo=...`) leva ao grupo e a pessoa entra com o apelido da noite. **No grupo não existe foto,
+só nomes.**
+
+- **O criador decide e pode mudar a qualquer momento:** entrada com aprovação ou livre; só ele convida ou qualquer
+  membro convida; fechar e reabrir o grupo; remover membros (quem sai assim não volta); trocar o link (o antigo morre);
+  encerrar. Voltar para "só eu convido" também troca o link. Passar para "livre" admite quem estava esperando.
+- **Privacidade:** quem abre o link só vê nome, lugar e horário. Só membros veem a lista (apelidos). Quem não é do grupo
+  não vê nada, nem contagem.
+- **No radar:** quem do grupo chega ao ponto (dentro do raio, na janela do horário) aparece como ponto com a cor do
+  grupo e o apelido, só para os outros membros. Antes de chegar aparece como qualquer pessoa. Bloqueio vale.
+- Até 3 grupos por criador, 30 membros. Tudo em memória; some 12 h depois do horário.
+
 Limites: 3 esquemas ativos, 12 por noite. Roupa ("como me reconhecer") e ponto só aparecem depois do aceite.
 
 ## Apresentar pessoas (consensual)
