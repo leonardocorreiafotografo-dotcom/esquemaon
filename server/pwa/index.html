@@ -898,8 +898,10 @@ function simStep() {
     if (Math.hypot(e, n) > 100) continue;
     // dentro e fora: no mesmo lugar sempre se veem; senão, quem está dentro precisa ter ligado "dentro e fora"
     const meIn = !!ip, sameIn = meIn && q.pl === ip.id; const pl = sameIn ? ip.id : undefined;
-    if (!S.matches.has(q.id) && !sameIn && ((meIn && !S.out) || (q.pl && !q.out))) continue;
-    if (q.dot || !open()) { list.push({ id: q.id, e, n, ph: 0, pl }); dots++; continue; }
+    // "só aqui dentro": quem está fora vira ponto sem nome e sem foto; quem pediu para não ser visto some
+    let asDot = false;
+    if (!S.matches.has(q.id) && !sameIn) { if (q.pl && !q.out) continue; if (meIn && !S.out) asDot = true; }
+    if (q.dot || !open() || asDot) { list.push({ id: q.id, e, n, ph: 0, pl }); dots++; continue; }
     const o = { id: q.id, e, n, ph: 1, w: q.w, nick: S.matches.has(q.id) ? q.nick : undefined, a: q.a, th: q.th, th2: q.th2, tp: q.tp, sk: q.sk, mb: q.mb, pl };
     if (S.matches.has(q.id)) { o.m = 1; o.rc = q.rc; }
     list.push(o); people.set(q.id, o);
@@ -1129,7 +1131,8 @@ function openPlace(p) {
 // fotos de corpo inteiro de quem eu vejo (guardadas 2 min neste celular)
 const picsC = new Map();
 async function loadPics(id) {
-  if (S.sim) return; let c = picsC.get(id);
+  if (S.sim) { const q = S.sim.ppl.find((x) => x.id === id); const e0 = $('#bp'); if (q && q.th && e0 && S.sheetFor === id) { e0.innerHTML = `<div class="bstrip">${[q.th, q.th].map((u) => `<img src="${esc(u)}" alt="Foto extra (simulação)">`).join('')}</div>`; e0.querySelectorAll('img').forEach((im) => im.onclick = () => bigPic(im.src)); } return; }
+  let c = picsC.get(id);
   if (!c || Date.now() - c.at > 120000) { const r = await api('GET', '/v1/radar/pics?to=' + id); if (!r || !r.ok) return; c = { b: ((await r.json()).b || []).filter((u) => /^data:image\/jpeg;base64,/.test(u)), at: Date.now() }; picsC.set(id, c); }
   const e = $('#bp'); if (!e || S.sheetFor !== id || !c.b.length) return;
   e.innerHTML = `<div class="bstrip">${c.b.map((u) => `<img src="${esc(u)}" alt="Foto de corpo inteiro">`).join('')}</div>`;

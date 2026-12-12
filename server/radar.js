@@ -157,7 +157,7 @@ function createRadar(opts = {}) {
     for (const [q, e] of ppl) {
       if (q === p || skip.has(q) || !fresh(e, t)) continue;
       if (e.sg && e.vis) continue;                                         // quem está aberto aparece com foto (para quem combina)
-      if (me && !link(me, e)) continue;
+      if (me && !link(me, e) && (e.pl && e.pub !== true)) continue;        // só some se a OUTRA pessoa pediu para não ser vista
       if (meters(lat, lng, e.lat, e.lng) > (me && sameIn(me, e) ? 2 * VIEW_M : VIEW_M)) continue;
       const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
       const o = { id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 };
@@ -174,7 +174,14 @@ function createRadar(opts = {}) {
     for (const E of all) {
       if (E === V || rel.blocked(V.id, E.id) || hid(V.id, E.id)) continue;
       const L = E.lead; const esq = rel.matched(V.id, E.id);
-      if (!esq && !link(me, L)) continue;                                  // dentro e fora (quem deu esquema continua se vendo)
+      if (!esq && !link(me, L)) {                                          // dentro e fora (quem deu esquema continua se vendo)
+        // eu estou dentro "só aqui dentro" e a pessoa não se opõe (está fora ou ligou "dentro e fora"): vira ponto sem nome e sem foto
+        if (!(L.pl && L.pub !== true) && meters(lat, lng, L.lat, L.lng) <= VIEW_M && !rel.blocked(V.id, E.id) && !hid(V.id, E.id)) {
+          const [bl, bo] = blurred(L, t); const [ex, ny] = offset(lat, lng, bl, bo);
+          for (const [q] of E.ents) if (q !== p) out.push({ id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: L.pl ? 1 : 0, ph: 0 });
+        }
+        continue;
+      }
       if (meters(lat, lng, L.lat, L.lng) > (sameIn(me, L) ? 2 * VIEW_M : VIEW_M)) continue;
       if (!fits(V, E)) continue;
       const [bl, bo] = esq ? [L.lat, L.lng] : blurred(L, t); const [ex, ny] = offset(lat, lng, bl, bo);
@@ -205,7 +212,7 @@ function createRadar(opts = {}) {
       if (rel.blocked(p, q)) continue;
       const mine = me && t - me.at <= TTL_MS ? me : null;
       if (e.sg) {                                                          // quem usa o sinal: para quem está invisível, é só um ponto
-        if (mine && !link(mine, e)) continue;
+        if (mine && !link(mine, e) && e.pl && e.pub !== true) continue;   // só some se a OUTRA pessoa pediu para não ser vista
         if (meters(lat, lng, e.lat, e.lng) > (mine && sameIn(mine, e) ? 2 * VIEW_M : VIEW_M)) continue;
         const [bl, bo] = blurred(e, t); const [ex, ny] = offset(lat, lng, bl, bo);
         const o = { id: q, e: Math.round(ex * 10) / 10, n: Math.round(ny * 10) / 10, in: e.pl ? 1 : 0, ph: 0 };
